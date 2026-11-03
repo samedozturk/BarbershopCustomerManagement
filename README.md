@@ -11,6 +11,7 @@ BarbershopCustomerManagement/
 ├── backend/
 │   ├── cmd/api/main.go                 # Uygulamayı başlatır; veritabanı ve HTTP yollarını bağlar
 │   ├── internal/
+│   │   ├── auth/                       # Kayıt, giriş ve token üretimi
 │   │   ├── health/handler.go           # Sağlık kontrolü HTTP endpoint'i
 │   │   ├── platform/database/          # PostgreSQL bağlantı havuzu ve ortak altyapı
 │   │   ├── customer/                   # Sonra: müşteri uçları, kuralları ve sorguları
@@ -25,6 +26,9 @@ BarbershopCustomerManagement/
 ├── reports/                            # Haftalık raporlar; Git tarafından izlenmez
 │   └── 1. hafta/
 ├── .env.example                        # Ortam değişkenleri için örnek şablon
+├── AGENTS.md                            # Kod katkıları için kalıcı proje kuralları
+├── docs/decisions/                      # Kabul edilen mimari karar kayıtları
+│   └── 0001-modular-monolith.md
 ├── compose.yaml                        # Yerel PostgreSQL/pgvector
 └── README.md
 ```
@@ -39,6 +43,7 @@ BarbershopCustomerManagement/
 - Ortak kod yalnızca gerçek tekrar oluştuğunda çıkarılır; genel amaçlı `utils`/`common` klasörü açılmaz.
 - İşletmeye ait sorgular `business_id` ile kapsamlandırılır; başka işletmenin verisine erişim API'de engellenir.
 - Veritabanı yapısı migration dosyalarıyla değiştirilir. Hassas/ortama özel değerler `.env` içindedir; repoya eklenmez.
+- Kabul edilen mimari kararlar `docs/decisions/` içinde tutulur; yeni kararlarda ilgili kayıt eklenir.
 
 ## Çalıştırma
 
@@ -60,3 +65,5 @@ BarbershopCustomerManagement/
 - Arayüz: `cd frontend && npm install && npm run dev`
 
 Şu an müşteri veya gelir kaydı yapılmıyor. Bunları sonraki küçük adımlarda ekleyeceğiz.
+
+İlk açılışta `.env` içindeki `JWT_SECRET` değerini `openssl rand -hex 32` çıktısıyla doldur. Hesap uçları `POST /api/auth/register` ve `POST /api/auth/login` adresleridir; ikisi de `{ "email": "...", "password": "..." }` JSON gövdesi alır. Kayıt şu an kullanıcı hesabı oluşturur; işletme oluşturma ve rol atama sonraki adımdır.
