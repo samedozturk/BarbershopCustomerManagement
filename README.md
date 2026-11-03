@@ -44,7 +44,18 @@ BarbershopCustomerManagement/
 
 - Ortam değişkenleri: `cp .env.example .env` (gerekli değerleri `.env` içinde düzenle)
 - Veritabanı: `docker compose up -d --wait db`
-- İlk şema: `set -a && source .env && set +a && docker compose exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < backend/migrations/001_initial.sql`
+- Yeni/boş veritabanında, proje kök dizininde tüm migration'ları sırayla uygula:
+
+  ```bash
+  set -a
+  source .env
+  set +a
+  for migration in backend/migrations/*.sql; do
+    docker compose exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$migration" || exit 1
+  done
+  ```
+
+- Mevcut veritabanını yükseltirken daha önce uygulanmış migration'ları tekrar çalıştırma; yalnızca yeni migration dosyalarını sırayla uygula. Uygulanan migration dosyalarını değiştirme.
 - API: `cd backend && set -a && source ../.env && set +a && go run ./cmd/api` (`http://localhost:8080/api/health`)
 - Arayüz: `cd frontend && npm install && npm run dev`
 
