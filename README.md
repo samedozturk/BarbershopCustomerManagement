@@ -1,12 +1,51 @@
 # Berber Müşteri ve Gelir Takibi
 
-İlk adım: Go API, React arayüzü ve PostgreSQL geliştirme veritabanı iskeleti.
+Berber işletmelerinin müşteri, ziyaret ve gelir takibi için geliştirilen çok işletmeli uygulama.
+
+## Mimari
+
+Backend tek bir Go uygulaması olarak kalır (**modüler monolit**). Kod, teknik katmanlar için dev genel klasörlere değil, özelliklerine göre düzenlenir. Bir özellik gerektiğinde kendi `handler.go`, `service.go` ve `repository.go` dosyalarını alır; kullanılmayan katmanlar önceden oluşturulmaz.
+
+```text
+BarbershopCustomerManagement/
+├── backend/
+│   ├── cmd/api/main.go                 # Uygulamayı başlatır; veritabanı ve HTTP yollarını bağlar
+│   ├── internal/
+│   │   ├── health/handler.go           # Sağlık kontrolü HTTP endpoint'i
+│   │   ├── platform/database/          # PostgreSQL bağlantı havuzu ve ortak altyapı
+│   │   ├── customer/                   # Sonra: müşteri uçları, kuralları ve sorguları
+│   │   ├── visit/                      # Sonra: ziyaret ve hizmet kayıtları
+│   │   └── prediction/                 # Sonra: tahmin özelliğinin Go tarafı
+│   ├── migrations/                     # Sıralı SQL veritabanı değişiklikleri
+│   └── go.mod, go.sum                  # Go bağımlılıkları
+├── frontend/
+│   ├── src.jsx, style.css              # Şimdiki küçük arayüz
+│   └── package.json                    # React/Vite bağımlılıkları ve komutları
+├── analytics/                          # Sonra: Python analiz/tahmin servisi
+├── reports/                            # Haftalık raporlar; Git tarafından izlenmez
+│   └── 1. hafta/
+├── .env.example                        # Ortam değişkenleri için örnek şablon
+├── compose.yaml                        # Yerel PostgreSQL/pgvector
+└── README.md
+```
+
+`customer`, `visit`, `prediction` ve `analytics` klasörleri ihtiyaç doğduğunda açılacak; şimdilik planlanan yerlerini gösteriyor. AI tahminleri Python tarafında çalışır; Go `prediction` özelliği gerektiğinde Python servisiyle iletişim kurar.
+
+### Kod düzeni kuralları
+
+- Akış: **HTTP handler → özellik service'i → repository → PostgreSQL**. Service yalnızca iş kuralı gerektiğinde eklenir.
+- Her özellik kendi kodunu ve veritabanı sorgularını sahiplenir; müşteri kodu ziyaret veya tahmin paketine dağılmaz.
+- `cmd/api` bağımlılıkları kurar. İş kuralları başka özellikleri veya HTTP framework'ünü doğrudan başlatmaz.
+- Ortak kod yalnızca gerçek tekrar oluştuğunda çıkarılır; genel amaçlı `utils`/`common` klasörü açılmaz.
+- İşletmeye ait sorgular `business_id` ile kapsamlandırılır; başka işletmenin verisine erişim API'de engellenir.
+- Veritabanı yapısı migration dosyalarıyla değiştirilir. Hassas/ortama özel değerler `.env` içindedir; repoya eklenmez.
 
 ## Çalıştırma
 
+- Ortam değişkenleri: `cp .env.example .env` (gerekli değerleri `.env` içinde düzenle)
 - Veritabanı: `docker compose up -d --wait db`
-- İlk şema: `docker compose exec -T db psql -v ON_ERROR_STOP=1 -U barber -d barber < backend/migrations/001_initial.sql`
-- API: `cd backend && go run .` (`http://localhost:8080/api/health`)
+- İlk şema: `set -a && source .env && set +a && docker compose exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < backend/migrations/001_initial.sql`
+- API: `cd backend && set -a && source ../.env && set +a && go run ./cmd/api` (`http://localhost:8080/api/health`)
 - Arayüz: `cd frontend && npm install && npm run dev`
 
 Şu an müşteri veya gelir kaydı yapılmıyor. Bunları sonraki küçük adımlarda ekleyeceğiz.
