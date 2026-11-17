@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"log"
 	"net/http"
 )
 
@@ -24,6 +25,13 @@ type tokenResponse struct {
 	Type   string `json:"token_type"`
 }
 
+func (h *Handler) Me() http.Handler {
+	return h.RequireAuth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		id, _ := UserID(r.Context())
+		writeJSON(w, http.StatusOK, map[string]int64{"user_id": id})
+	}))
+}
+
 func (h *Handler) Register() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var input credentials
@@ -39,6 +47,7 @@ func (h *Handler) Register() http.Handler {
 			case errors.Is(err, errEmailExists):
 				writeError(w, http.StatusConflict, "account already exists")
 			default:
+				log.Printf("auth register failed: %v", err)
 				writeError(w, http.StatusInternalServerError, "could not create account")
 			}
 			return
@@ -60,6 +69,7 @@ func (h *Handler) Login() http.Handler {
 			return
 		}
 		if err != nil {
+			log.Printf("auth login failed: %v", err)
 			writeError(w, http.StatusInternalServerError, "could not log in")
 			return
 		}

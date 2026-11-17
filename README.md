@@ -13,18 +13,24 @@ BarbershopCustomerManagement/
 │   ├── internal/
 │   │   ├── auth/                       # Kayıt, giriş ve token üretimi
 │   │   ├── health/handler.go           # Sağlık kontrolü HTTP endpoint'i
+│   │   ├── swagger/                    # OpenAPI tanımı ve Swagger UI sayfası
 │   │   ├── platform/database/          # PostgreSQL bağlantı havuzu ve ortak altyapı
 │   │   ├── customer/                   # Sonra: müşteri uçları, kuralları ve sorguları
 │   │   ├── visit/                      # Sonra: ziyaret ve hizmet kayıtları
 │   │   └── prediction/                 # Sonra: tahmin özelliğinin Go tarafı
 │   ├── migrations/                     # Sıralı SQL veritabanı değişiklikleri
 │   └── go.mod, go.sum                  # Go bağımlılıkları
+├── scripts/
+│   ├── backend.sh                      # Veritabanı ve API'yi başlatır
+│   ├── frontend.sh                     # Arayüzü başlatır
+│   └── migrate.sh                      # SQL migration'larını uygular
 ├── frontend/
 │   ├── src.jsx, style.css              # Şimdiki küçük arayüz
 │   └── package.json                    # React/Vite bağımlılıkları ve komutları
 ├── analytics/                          # Sonra: Python analiz/tahmin servisi
 ├── reports/                            # Haftalık raporlar; Git tarafından izlenmez
 │   └── 1. hafta/
+├── postman/                            # Yerel API test koleksiyonu; Git tarafından izlenmez
 ├── .env.example                        # Ortam değişkenleri için örnek şablon
 ├── AGENTS.md                            # Kod katkıları için kalıcı proje kuralları
 ├── docs/decisions/                      # Kabul edilen mimari karar kayıtları
@@ -47,23 +53,20 @@ BarbershopCustomerManagement/
 
 ## Çalıştırma
 
-- Ortam değişkenleri: `cp .env.example .env` (gerekli değerleri `.env` içinde düzenle)
-- Veritabanı: `docker compose up -d --wait db`
-- Yeni/boş veritabanında, proje kök dizininde tüm migration'ları sırayla uygula:
+- İlk kurulumda `.env.example` dosyasını `.env` olarak kopyala, değerleri düzenle ve `.env` içindeki `JWT_SECRET` değerini `openssl rand -hex 32` çıktısıyla doldur.
+- Yeni/boş veritabanında tüm migration'ları sırayla uygula:
 
   ```bash
-  set -a
-  source .env
-  set +a
-  for migration in backend/migrations/*.sql; do
-    docker compose exec -T db psql -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" < "$migration" || exit 1
-  done
+  ./scripts/migrate.sh --all
   ```
 
-- Mevcut veritabanını yükseltirken daha önce uygulanmış migration'ları tekrar çalıştırma; yalnızca yeni migration dosyalarını sırayla uygula. Uygulanan migration dosyalarını değiştirme.
-- API: `cd backend && set -a && source ../.env && set +a && go run ./cmd/api` (`http://localhost:8080/api/health`)
-- Arayüz: `cd frontend && npm install && npm run dev`
+- Mevcut veritabanını yükseltirken yalnızca uygulanmamış dosyayı ver: `./scripts/migrate.sh 002_join_requests.sql`. Uygulanmış migration dosyalarını değiştirme.
+- Backend ve veritabanı için bir terminalde `./scripts/backend.sh`; arayüz için ikinci terminalde `./scripts/frontend.sh` çalıştır. Durdurmak için ilgili terminalde `Ctrl+C` kullan. Veritabanı verisi Docker volume'unda kalır.
+
+API isteklerini Postman'de denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Önce `Authentication / Register` isteğini çalıştır; yeni test hesabı ve token oluşturur. Sonra `Login` ve `Me` isteklerini dene. Test parolasını Postman koleksiyon değişkenlerinden ayarla.
+
+API uçlarını Swagger UI ile inceleyip denemek için backend çalışırken `http://localhost:8080/swagger/` adresini aç. OpenAPI tanımı `backend/internal/swagger/openapi.yaml` dosyasındadır. Swagger UI arayüzü CDN'den yüklendiği için sayfanın arayüzü internet bağlantısı gerektirir.
 
 Şu an müşteri veya gelir kaydı yapılmıyor. Bunları sonraki küçük adımlarda ekleyeceğiz.
 
-İlk açılışta `.env` içindeki `JWT_SECRET` değerini `openssl rand -hex 32` çıktısıyla doldur. Hesap uçları `POST /api/auth/register` ve `POST /api/auth/login` adresleridir; ikisi de `{ "email": "...", "password": "..." }` JSON gövdesi alır. Kayıt şu an kullanıcı hesabı oluşturur; işletme oluşturma ve rol atama sonraki adımdır.
+`POST /api/auth/register` ve `POST /api/auth/login` uçları `{ "email": "...", "password": "..." }` JSON gövdesi alır. `GET /api/auth/me`, `Authorization: Bearer <token>` başlığını doğrular. Kayıt şu an kullanıcı hesabı oluşturur; işletme oluşturma ve rol atama sonraki adımdır.

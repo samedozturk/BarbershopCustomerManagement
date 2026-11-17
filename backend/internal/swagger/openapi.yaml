@@ -1,0 +1,129 @@
+openapi: 3.0.3
+info:
+  title: Berber Müşteri ve Gelir Takibi API
+  version: 1.0.0
+  description: Yerel geliştirme API'si.
+servers:
+  - url: http://localhost:8080
+tags:
+  - name: Health
+  - name: Authentication
+paths:
+  /api/health:
+    get:
+      tags: [Health]
+      summary: API ve veritabanı durumunu kontrol eder
+      responses:
+        '200':
+          description: API ve veritabanı erişilebilir
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  status: { type: string, example: ok }
+                  database: { type: string, example: ok }
+        '503':
+          description: Veritabanına erişilemiyor
+  /api/auth/register:
+    post:
+      tags: [Authentication]
+      summary: Yeni kullanıcı hesabı oluşturur
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '201':
+          description: Hesap oluşturuldu ve token üretildi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '409':
+          description: Bu e-posta ile hesap zaten var
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/auth/login:
+    post:
+      tags: [Authentication]
+      summary: Kullanıcı girişi yapar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/Credentials'
+      responses:
+        '200':
+          description: Giriş başarılı ve token üretildi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TokenResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: E-posta veya parola hatalı
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/auth/me:
+    get:
+      tags: [Authentication]
+      summary: Giriş yapan kullanıcının kimliğini döndürür
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Kimliği doğrulanmış kullanıcı
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  user_id: { type: integer, format: int64, example: 1 }
+        '401':
+          description: Token eksik, geçersiz veya süresi dolmuş
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  schemas:
+    Credentials:
+      type: object
+      required: [email, password]
+      properties:
+        email: { type: string, format: email, example: samet@example.com }
+        password: { type: string, minLength: 12, example: guclu-bir-parola-123 }
+    TokenResponse:
+      type: object
+      properties:
+        user_id: { type: integer, format: int64, example: 1 }
+        token: { type: string }
+        token_type: { type: string, example: Bearer }
+    Error:
+      type: object
+      properties:
+        error: { type: string }
+  responses:
+    BadRequest:
+      description: İstek gövdesi veya alanlar geçersiz
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }
+    ServerError:
+      description: Sunucu hatası
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Error' }

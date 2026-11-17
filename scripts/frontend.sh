@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+ROOT_DIR="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.." && pwd)"
+cd "$ROOT_DIR/frontend"
+
+if [[ ! -d node_modules ]]; then
+	npm install
+fi
+exec npm run dev -- --host 0.0.0.0

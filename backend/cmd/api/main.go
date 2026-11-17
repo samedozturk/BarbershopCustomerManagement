@@ -9,6 +9,7 @@ import (
 	"barbershop/internal/auth"
 	"barbershop/internal/health"
 	"barbershop/internal/platform/database"
+	"barbershop/internal/swagger"
 )
 
 func main() {
@@ -31,9 +32,11 @@ func run() error {
 
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/health", health.NewHandler(db))
+	mux.Handle("GET /swagger/", http.StripPrefix("/swagger/", swagger.NewHandler()))
 	authHandler := auth.NewHandler(db, os.Getenv("JWT_SECRET"))
 	mux.Handle("POST /api/auth/register", authHandler.Register())
 	mux.Handle("POST /api/auth/login", authHandler.Login())
+	mux.Handle("GET /api/auth/me", authHandler.Me())
 
 	log.Println("API http://localhost:8080 adresinde çalışıyor")
 	return http.ListenAndServe(":8080", mux)
