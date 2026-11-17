@@ -4,7 +4,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 )
 
@@ -47,7 +47,7 @@ func (h *Handler) Register() http.Handler {
 			case errors.Is(err, errEmailExists):
 				writeError(w, http.StatusConflict, "account already exists")
 			default:
-				log.Printf("auth register failed: %v", err)
+				slog.ErrorContext(r.Context(), "auth register failed", "error", err)
 				writeError(w, http.StatusInternalServerError, "could not create account")
 			}
 			return
@@ -69,7 +69,7 @@ func (h *Handler) Login() http.Handler {
 			return
 		}
 		if err != nil {
-			log.Printf("auth login failed: %v", err)
+			slog.ErrorContext(r.Context(), "auth login failed", "error", err)
 			writeError(w, http.StatusInternalServerError, "could not log in")
 			return
 		}

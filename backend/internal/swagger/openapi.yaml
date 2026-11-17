@@ -8,6 +8,8 @@ servers:
 tags:
   - name: Health
   - name: Authentication
+  - name: Businesses
+  - name: Invitations
 paths:
   /api/health:
     get:
@@ -93,6 +95,170 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+  /api/businesses:
+    get:
+      tags: [Businesses]
+      summary: Giriş yapan kullanıcının üye olduğu işletmeleri listeler
+      security:
+        - bearerAuth: []
+      responses:
+        '200':
+          description: Kullanıcının işletme üyelikleri
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/BusinessResponse'
+        '401':
+          description: Giriş gerekli veya token geçersiz
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/ServerError' }
+    post:
+      tags: [Businesses]
+      summary: İşletme oluşturur ve giriş yapan kullanıcıyı owner yapar
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/BusinessCreate'
+      responses:
+        '201':
+          description: İşletme oluşturuldu ve kullanıcı owner olarak eklendi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/BusinessResponse'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: Giriş gerekli veya token geçersiz
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}:
+    delete:
+      tags: [Businesses]
+      summary: İşletmeyi ve ilişkili kayıtlarını kalıcı olarak siler
+      description: Yalnızca işletme sahibi kullanabilir. Müşteri, ziyaret, hizmet, davet ve üyelik kayıtları da silinir.
+      security:
+        - bearerAuth: []
+      parameters:
+        - name: businessID
+          in: path
+          required: true
+          schema: { type: integer, format: int64 }
+      responses:
+        '204': { description: İşletme ve ilişkili kayıtları silindi }
+        '401':
+          description: Giriş gerekli veya token geçersiz
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: İşletme bulunamadı veya kullanıcı owner değil
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/invitations:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [Invitations]
+      summary: İşletme sahibinin tek kullanımlık çalışan daveti oluşturması
+      security:
+        - bearerAuth: []
+      responses:
+        '201':
+          description: Davet oluşturuldu; token yalnızca bu yanıtta verilir
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationResponse'
+        '401':
+          description: Giriş gerekli veya token geçersiz
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '403':
+          description: Kullanıcı bu işletmenin sahibi değil
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/invitations/{invitationID}:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+      - name: invitationID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    delete:
+      tags: [Invitations]
+      summary: Kullanılmamış daveti iptal eder
+      security:
+        - bearerAuth: []
+      responses:
+        '204': { description: Davet iptal edildi }
+        '401':
+          description: Giriş gerekli veya token geçersiz
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '404':
+          description: Aktif davet bulunamadı veya kullanıcı işletme sahibi değil
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/invitations/accept:
+    post:
+      tags: [Invitations]
+      summary: Giriş yapan kullanıcının daveti kabul etmesi
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InvitationAccept'
+      responses:
+        '200':
+          description: Kullanıcı işletmeye employee olarak eklendi
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/InvitationAccepted'
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401':
+          description: Giriş gerekli veya token geçersiz
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '409':
+          description: Kullanıcı bu işletmenin zaten üyesi
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '410':
+          description: Davet geçersiz, süresi dolmuş veya kullanılmış
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Error' }
+        '500': { $ref: '#/components/responses/ServerError' }
 components:
   securitySchemes:
     bearerAuth:
@@ -100,6 +266,33 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    BusinessCreate:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1, example: Samet Berber }
+    BusinessResponse:
+      type: object
+      properties:
+        business_id: { type: integer, format: int64, example: 1 }
+        name: { type: string, example: Samet Berber }
+        role: { type: string, enum: [owner], example: owner }
+    InvitationResponse:
+      type: object
+      properties:
+        invitation_id: { type: integer, format: int64, example: 1 }
+        token: { type: string, description: Davet bağlantısında kullanılacak tek seferlik sır }
+        expires_at: { type: string, format: date-time }
+    InvitationAccept:
+      type: object
+      required: [token]
+      properties:
+        token: { type: string }
+    InvitationAccepted:
+      type: object
+      properties:
+        business_id: { type: integer, format: int64, example: 1 }
+        role: { type: string, enum: [employee], example: employee }
     Credentials:
       type: object
       required: [email, password]

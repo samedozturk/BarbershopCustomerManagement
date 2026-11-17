@@ -12,6 +12,7 @@ BarbershopCustomerManagement/
 │   ├── cmd/api/main.go                 # Uygulamayı başlatır; veritabanı ve HTTP yollarını bağlar
 │   ├── internal/
 │   │   ├── auth/                       # Kayıt, giriş ve token üretimi
+│   │   ├── business/                   # İşletme, üyelik ve davet işlemleri
 │   │   ├── health/handler.go           # Sağlık kontrolü HTTP endpoint'i
 │   │   ├── swagger/                    # OpenAPI tanımı ve Swagger UI sayfası
 │   │   ├── platform/database/          # PostgreSQL bağlantı havuzu ve ortak altyapı
@@ -60,13 +61,15 @@ BarbershopCustomerManagement/
   ./scripts/migrate.sh --all
   ```
 
-- Mevcut veritabanını yükseltirken yalnızca uygulanmamış dosyayı ver: `./scripts/migrate.sh 002_join_requests.sql`. Uygulanmış migration dosyalarını değiştirme.
+- Mevcut veritabanını yükseltirken yalnızca uygulanmamış dosyayı ver: `./scripts/migrate.sh 003_business_invitations.sql`. Uygulanmış migration dosyalarını değiştirme.
 - Backend ve veritabanı için bir terminalde `./scripts/backend.sh`; arayüz için ikinci terminalde `./scripts/frontend.sh` çalıştır. Durdurmak için ilgili terminalde `Ctrl+C` kullan. Veritabanı verisi Docker volume'unda kalır.
 
-API isteklerini Postman'de denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Önce `Authentication / Register` isteğini çalıştır; yeni test hesabı ve token oluşturur. Sonra `Login` ve `Me` isteklerini dene. Test parolasını Postman koleksiyon değişkenlerinden ayarla.
+API isteklerini Postman'de denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Önce `Authentication / Register` isteğini çalıştır; yeni test hesabı ve token oluşturur. `Businesses / Create business (owner)` ile işletme oluşturup kullanıcıyı owner olarak ekle; ardından `List my businesses` isteğiyle üyeliklerini gör. Davet akışını `Create employee invitation`, `Register invited employee` ve `Accept invitation` istekleriyle dene. En sondaki `Cleanup (destructive)` grubu işletmeyi ve ilişkili verileri kalıcı olarak siler. Test parolasını Postman koleksiyon değişkenlerinden ayarla.
 
 API uçlarını Swagger UI ile inceleyip denemek için backend çalışırken `http://localhost:8080/swagger/` adresini aç. OpenAPI tanımı `backend/internal/swagger/openapi.yaml` dosyasındadır. Swagger UI arayüzü CDN'den yüklendiği için sayfanın arayüzü internet bağlantısı gerektirir.
 
+API istekleri ve uygulama hataları backend terminaline JSON biçiminde yazılır; şu an loglar dosyaya kaydedilmez. Parola ve token gibi gizli bilgiler loglanmaz.
+
 Şu an müşteri veya gelir kaydı yapılmıyor. Bunları sonraki küçük adımlarda ekleyeceğiz.
 
-`POST /api/auth/register` ve `POST /api/auth/login` uçları `{ "email": "...", "password": "..." }` JSON gövdesi alır. `GET /api/auth/me`, `Authorization: Bearer <token>` başlığını doğrular. Kayıt şu an kullanıcı hesabı oluşturur; işletme oluşturma ve rol atama sonraki adımdır.
+`POST /api/auth/register` ve `POST /api/auth/login` uçları `{ "email": "...", "password": "..." }` JSON gövdesi alır. `GET /api/auth/me`, `Authorization: Bearer <token>` başlığını doğrular. `POST /api/businesses`, `{ "name": "..." }` gövdesiyle işletme oluşturur ve token sahibini aynı veritabanı işlemi içinde `owner` olarak ekler. `GET /api/businesses`, yalnızca token sahibinin üye olduğu işletmeleri döndürür. İşletme sahibi 72 saat geçerli tek kullanımlık davet oluşturabilir; giriş yapan çalışan token’ı kabul ederek `employee` olarak eklenir. Kullanılmamış davet iptal edilebilir. `DELETE /api/businesses/{businessID}` yalnızca owner tarafından çağrılabilir ve işletmenin ilişkili müşteri, ziyaret, hizmet, üyelik ve davet verilerini kalıcı olarak siler.
