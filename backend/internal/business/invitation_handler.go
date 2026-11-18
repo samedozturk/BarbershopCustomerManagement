@@ -41,6 +41,32 @@ func (h *Handler) CreateInvitation() http.Handler {
 	})
 }
 
+func (h *Handler) ListInvitations() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, err := strconv.ParseInt(r.PathValue("businessID"), 10, 64)
+		if err != nil || businessID < 1 {
+			writeError(w, http.StatusBadRequest, "invalid business id")
+			return
+		}
+		userID, ok := auth.UserID(r.Context())
+		if !ok {
+			writeError(w, http.StatusUnauthorized, "authentication required")
+			return
+		}
+		invitations, err := h.invitations.list(r.Context(), businessID, userID)
+		if errors.Is(err, errNotBusinessOwner) {
+			writeError(w, http.StatusForbidden, "business owner access required")
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "business invitation listing failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not list invitations")
+			return
+		}
+		writeJSON(w, http.StatusOK, invitations)
+	})
+}
+
 func (h *Handler) AcceptInvitation() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		userID, ok := auth.UserID(r.Context())

@@ -10,6 +10,44 @@ import (
 
 type invitationRepository struct{ db store }
 
+type invitationSummary struct {
+	ID        int64     `json:"invitation_id"`
+	CreatedAt time.Time `json:"created_at"`
+	ExpiresAt time.Time `json:"expires_at"`
+	Status    string    `json:"status"`
+}
+
+func (r invitationRepository) list(ctx context.Context, businessID, userID int64) ([]invitationSummary, error) {
+	var owner bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner')`, businessID, userID).Scan(&owner); err != nil {
+		return nil, err
+	}
+	if !owner {
+		return nil, errNotBusinessOwner
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT id, created_at, expires_at,
+		       CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
+		            WHEN expires_at <= clock_timestamp() THEN 'expired'
+		            ELSE 'pending' END
+		FROM business_invitations
+		WHERE business_id = $1 AND accepted_at IS NULL
+		ORDER BY created_at DESC, id DESC`, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]invitationSummary, 0)
+	for rows.Next() {
+		var item invitationSummary
+		if err := rows.Scan(&item.ID, &item.CreatedAt, &item.ExpiresAt, &item.Status); err != nil {
+			return nil, err
+		}
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
 func (r invitationRepository) create(ctx context.Context, businessID, userID int64, tokenHash []byte, expiresAt time.Time) (int64, error) {
 	var id int64
 	err := r.db.QueryRow(ctx, `

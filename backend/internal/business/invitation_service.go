@@ -24,7 +24,7 @@ func (s invitationService) create(ctx context.Context, businessID, userID int64)
 		return 0, "", time.Time{}, errNotBusinessOwner
 	}
 
-	secret := make([]byte, 32)
+	secret := make([]byte, 6)
 	if _, err := rand.Read(secret); err != nil {
 		return 0, "", time.Time{}, err
 	}
@@ -48,4 +48,11 @@ func (s invitationService) revoke(ctx context.Context, businessID, invitationID,
 		return errInvalidInvitation
 	}
 	return s.repo.revoke(ctx, businessID, invitationID, userID)
+}
+
+func (s invitationService) list(ctx context.Context, businessID, userID int64) ([]invitationSummary, error) {
+	if businessID < 1 || userID < 1 {
+		return nil, errNotBusinessOwner
+	}
+	return s.repo.list(ctx, businessID, userID)
 }

@@ -11,6 +11,8 @@ import (
 	"barbershop/internal/business"
 	"barbershop/internal/health"
 	"barbershop/internal/platform/database"
+	"barbershop/internal/platform/ratelimit"
+	"barbershop/internal/services"
 	"barbershop/internal/swagger"
 )
 
@@ -39,15 +41,20 @@ func run() error {
 	mux.Handle("GET /swagger/", http.StripPrefix("/swagger/", swagger.NewHandler()))
 	authHandler := auth.NewHandler(db, os.Getenv("JWT_SECRET"))
 	businessHandler := business.NewHandler(db)
-	mux.Handle("POST /api/auth/register", authHandler.Register())
-	mux.Handle("POST /api/auth/login", authHandler.Login())
+	serviceHandler := services.NewHandler(db)
+	mux.Handle("POST /api/auth/register", ratelimit.New(5, time.Minute).Wrap(authHandler.Register()))
+	mux.Handle("POST /api/auth/login", ratelimit.New(10, time.Minute).Wrap(authHandler.Login()))
 	mux.Handle("GET /api/auth/me", authHandler.Me())
 	mux.Handle("GET /api/businesses", authHandler.RequireAuth(businessHandler.List()))
 	mux.Handle("POST /api/businesses", authHandler.RequireAuth(businessHandler.Create()))
 	mux.Handle("DELETE /api/businesses/{businessID}", authHandler.RequireAuth(businessHandler.Delete()))
 	mux.Handle("POST /api/businesses/{businessID}/invitations", authHandler.RequireAuth(businessHandler.CreateInvitation()))
+	mux.Handle("GET /api/businesses/{businessID}/invitations", authHandler.RequireAuth(businessHandler.ListInvitations()))
 	mux.Handle("DELETE /api/businesses/{businessID}/invitations/{invitationID}", authHandler.RequireAuth(businessHandler.RevokeInvitation()))
-	mux.Handle("POST /api/invitations/accept", authHandler.RequireAuth(businessHandler.AcceptInvitation()))
+	mux.Handle("POST /api/invitations/accept", ratelimit.New(10, time.Minute).Wrap(authHandler.RequireAuth(businessHandler.AcceptInvitation())))
+	mux.Handle("GET /api/businesses/{businessID}/services", authHandler.RequireAuth(serviceHandler.List()))
+	mux.Handle("POST /api/businesses/{businessID}/services", authHandler.RequireAuth(serviceHandler.Create()))
+	mux.Handle("PUT /api/businesses/{businessID}/services/{serviceID}", authHandler.RequireAuth(serviceHandler.Update()))
 
 	slog.Info("api started", "address", "http://localhost:8080")
 	return http.ListenAndServe(":8080", logRequests(mux))

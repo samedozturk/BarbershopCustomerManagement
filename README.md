@@ -13,6 +13,7 @@ BarbershopCustomerManagement/
 │   ├── internal/
 │   │   ├── auth/                       # Kayıt, giriş ve token üretimi
 │   │   ├── business/                   # İşletme, üyelik ve davet işlemleri
+│   │   ├── services/                   # İşletme hizmet kataloğu ve fiyatları
 │   │   ├── health/handler.go           # Sağlık kontrolü HTTP endpoint'i
 │   │   ├── swagger/                    # OpenAPI tanımı ve Swagger UI sayfası
 │   │   ├── platform/database/          # PostgreSQL bağlantı havuzu ve ortak altyapı
@@ -70,6 +71,8 @@ API uçlarını Swagger UI ile inceleyip denemek için backend çalışırken `h
 
 API istekleri ve uygulama hataları backend terminaline JSON biçiminde yazılır; şu an loglar dosyaya kaydedilmez. Parola ve token gibi gizli bilgiler loglanmaz.
 
+Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 istekle sınırlıdır. Limit süreç belleğinde tutulur; `429` yanıtındaki `Retry-After` başlığı bekleme süresini saniye olarak verir. İstemci IP'si `RemoteAddr` üzerinden alınır; güvenilir proxy yapılandırması yapılmadan `X-Forwarded-For` kullanılmaz.
+
 Şu an müşteri veya gelir kaydı yapılmıyor. Bunları sonraki küçük adımlarda ekleyeceğiz.
 
-`POST /api/auth/register` ve `POST /api/auth/login` uçları `{ "email": "...", "password": "..." }` JSON gövdesi alır. `GET /api/auth/me`, `Authorization: Bearer <token>` başlığını doğrular. `POST /api/businesses`, `{ "name": "..." }` gövdesiyle işletme oluşturur ve token sahibini aynı veritabanı işlemi içinde `owner` olarak ekler. `GET /api/businesses`, yalnızca token sahibinin üye olduğu işletmeleri döndürür. İşletme sahibi 72 saat geçerli tek kullanımlık davet oluşturabilir; giriş yapan çalışan token’ı kabul ederek `employee` olarak eklenir. Kullanılmamış davet iptal edilebilir. `DELETE /api/businesses/{businessID}` yalnızca owner tarafından çağrılabilir ve işletmenin ilişkili müşteri, ziyaret, hizmet, üyelik ve davet verilerini kalıcı olarak siler.
+`POST /api/auth/register` ve `POST /api/auth/login` uçları `{ "email": "...", "password": "..." }` JSON gövdesi alır. `GET /api/auth/me`, `Authorization: Bearer <token>` başlığını doğrular. `POST /api/businesses`, `{ "name": "..." }` gövdesiyle işletme oluşturur ve token sahibini aynı veritabanı işlemi içinde `owner` olarak ekler. `GET /api/businesses`, yalnızca token sahibinin üye olduğu işletmeleri döndürür. İşletme sahibi 72 saat geçerli tek kullanımlık davet oluşturabilir; `GET /api/businesses/{businessID}/invitations` kabul edilmemiş davetleri durumlarıyla listeler, token'ı döndürmez. Owner daveti bu listeden aldığı ID ile iptal edebilir; giriş yapan çalışan token’ı kabul ederek `employee` olarak eklenir. `GET /api/businesses/{businessID}/services` işletme üyelerine kataloğu gösterir; çalışanlar yalnızca aktif hizmetleri görür. Owner `POST` ile hizmet ekler, `PUT /api/businesses/{businessID}/services/{serviceID}` ile ad/fiyat/aktif durumunu günceller. `DELETE /api/businesses/{businessID}` yalnızca owner tarafından çağrılabilir ve işletmenin ilişkili müşteri, ziyaret, hizmet, üyelik ve davet verilerini kalıcı olarak siler.
