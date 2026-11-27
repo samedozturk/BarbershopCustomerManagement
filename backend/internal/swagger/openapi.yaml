@@ -11,6 +11,8 @@ tags:
   - name: Businesses
   - name: Invitations
   - name: Services
+  - name: Service sessions
+  - name: Visits
 paths:
   /api/health:
     get:
@@ -323,6 +325,133 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/service-sessions:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Service sessions]
+      summary: İşletmenin berber onayı bekleyen hizmet oturumlarını listeler
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Bekleyen oturumlar
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ServiceSession' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
+    post:
+      tags: [Service sessions]
+      summary: AI tarafından belirlenen tamamlanmış oturum için berber onayı bekleyen kayıt oluşturur
+      description: Başlangıç/bitiş zamanı ve isteğe bağlı müşteri eşleşme önerisi alır. Çağıran kullanıcı yine JWT üzerinden işletme üyesi olmalıdır.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceSessionCreate' }
+      responses:
+        '201':
+          description: Onay bekleyen oturum oluşturuldu
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id: { type: integer, format: int64 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme üyeliği veya önerilen müşteri bulunamadı }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/visits:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [Visits]
+      summary: Kamera kullanmadan manuel müşteri ziyareti kaydeder
+      description: Var olan müşteri veya yeni müşteri bilgisi ile en az bir aktif hizmet alır. Müşteri, ziyaret ve hizmetler tek transaction içinde oluşturulur; çalışan kimliği JWT üzerinden belirlenir.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/VisitCreate' }
+      responses:
+        '201':
+          description: Ziyaret kaydedildi
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  visit_id: { type: integer, format: int64 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme üyeliği, müşteri veya aktif hizmet bulunamadı }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/service-sessions/{sessionID}/confirm:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+      - name: sessionID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [Service sessions]
+      summary: Oturumu onaylayıp ziyaret ve hizmet kayıtlarını oluşturur
+      description: Müşteri, aktif hizmetler ve çalışan üyeliği aynı işletmeden doğrulanır; çalışan kimliği JWT üzerinden alınır ve tüm kayıtlar tek transaction içinde yazılır.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceSessionConfirm' }
+      responses:
+        '201':
+          description: Ziyaret oluşturuldu
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  visit_id: { type: integer, format: int64 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: Oturum, müşteri veya aktif hizmet bulunamadı }
+        '409': { description: Oturum artık beklemede değil }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+      - name: sessionID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [Service sessions]
+      summary: Hatalı algılanan bekleyen oturumu reddeder
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Oturum reddedildi }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: Oturum bulunamadı veya üyelik gerekli }
+        '409': { description: Oturum artık beklemede değil }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/invitations/accept:
     post:
       tags: [Invitations]
@@ -387,6 +516,54 @@ components:
         name: { type: string, minLength: 1, example: Saç kesimi }
         current_price: { type: number, minimum: 0, maximum: 99999999.99, example: 275.00 }
         active: { type: boolean, example: true }
+    ServiceSession:
+      type: object
+      properties:
+        session_id: { type: integer, format: int64 }
+        suggested_customer_id: { type: integer, format: int64, nullable: true }
+        suggested_customer_name: { type: string, nullable: true }
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+        created_at: { type: string, format: date-time }
+    ServiceSessionConfirm:
+      type: object
+      required: [service_ids]
+      properties:
+        customer_id: { type: integer, format: int64, description: Mevcut müşteriyi seçin; new_customer ile birlikte gönderilemez }
+        new_customer:
+          type: object
+          required: [name]
+          properties:
+            name: { type: string, minLength: 1 }
+            phone: { type: string, nullable: true }
+        service_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: integer, format: int64 }
+    ServiceSessionCreate:
+      type: object
+      required: [started_at, ended_at]
+      properties:
+        started_at: { type: string, format: date-time }
+        ended_at: { type: string, format: date-time }
+        suggested_customer_id: { type: integer, format: int64, nullable: true }
+    VisitCreate:
+      type: object
+      required: [service_ids]
+      properties:
+        customer_id: { type: integer, format: int64, description: Mevcut müşteriyi seçin; new_customer ile birlikte gönderilemez }
+        new_customer:
+          type: object
+          required: [name]
+          properties:
+            name: { type: string, minLength: 1 }
+            phone: { type: string, nullable: true }
+        service_ids:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: { type: integer, format: int64 }
     BusinessCreate:
       type: object
       required: [name]

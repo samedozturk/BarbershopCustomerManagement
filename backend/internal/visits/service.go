@@ -1,0 +1,105 @@
+package visits
+
+import (
+	"context"
+	"errors"
+	"strings"
+	"time"
+)
+
+var (
+	errNotMember    = errors.New("business membership required")
+	errNotFound     = errors.New("service session or related record not found")
+	errNotPending   = errors.New("service session is not pending")
+	errInvalidInput = errors.New("invalid confirmation input")
+)
+
+type service struct{ repo repository }
+
+func (s service) listSessions(ctx context.Context, businessID, userID int64) ([]sessionItem, error) {
+	if businessID < 1 || userID < 1 {
+		return nil, errNotMember
+	}
+	return s.repo.listSessions(ctx, businessID, userID)
+}
+
+func (s service) createManualVisit(ctx context.Context, businessID, userID int64, input confirmInput) (int64, error) {
+	if businessID < 1 || userID < 1 {
+		return 0, errNotMember
+	}
+	if err := validateRecordInput(&input); err != nil {
+		return 0, err
+	}
+	return s.repo.createManualVisit(ctx, businessID, userID, input)
+}
+
+func (s service) createSession(ctx context.Context, businessID, userID int64, input createSessionInput) (int64, error) {
+	if businessID < 1 || userID < 1 {
+		return 0, errNotMember
+	}
+	startedAt, err := time.Parse(time.RFC3339, input.StartedAt)
+	if err != nil {
+		return 0, errInvalidInput
+	}
+	endedAt, err := time.Parse(time.RFC3339, input.EndedAt)
+	if err != nil || !startedAt.Before(endedAt) {
+		return 0, errInvalidInput
+	}
+	if input.SuggestedCustomerID != nil && *input.SuggestedCustomerID < 1 {
+		return 0, errInvalidInput
+	}
+	return s.repo.createSession(ctx, businessID, userID, startedAt, endedAt, input.SuggestedCustomerID)
+}
+
+func (s service) confirmSession(ctx context.Context, businessID, userID, sessionID int64, input confirmInput) (int64, error) {
+	if businessID < 1 || userID < 1 {
+		return 0, errNotMember
+	}
+	if sessionID < 1 {
+		return 0, errInvalidInput
+	}
+	if err := validateRecordInput(&input); err != nil {
+		return 0, err
+	}
+	return s.repo.confirmSession(ctx, businessID, userID, sessionID, input)
+}
+
+func (s service) dismissSession(ctx context.Context, businessID, userID, sessionID int64) error {
+	if businessID < 1 || userID < 1 {
+		return errNotMember
+	}
+	if sessionID < 1 {
+		return errNotFound
+	}
+	return s.repo.dismissSession(ctx, businessID, userID, sessionID)
+}
+
+func validateRecordInput(input *confirmInput) error {
+	if (input.CustomerID == nil) == (input.NewCustomer == nil) || len(input.Services) == 0 {
+		return errInvalidInput
+	}
+	if input.CustomerID != nil && *input.CustomerID < 1 {
+		return errInvalidInput
+	}
+	if input.NewCustomer != nil {
+		input.NewCustomer.Name = strings.TrimSpace(input.NewCustomer.Name)
+		if input.NewCustomer.Name == "" {
+			return errInvalidInput
+		}
+		if input.NewCustomer.Phone != nil {
+			phone := strings.TrimSpace(*input.NewCustomer.Phone)
+			input.NewCustomer.Phone = &phone
+		}
+	}
+	seen := make(map[int64]struct{}, len(input.Services))
+	for _, id := range input.Services {
+		if id < 1 {
+			return errInvalidInput
+		}
+		if _, exists := seen[id]; exists {
+			return errInvalidInput
+		}
+		seen[id] = struct{}{}
+	}
+	return nil
+}

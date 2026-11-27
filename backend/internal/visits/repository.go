@@ -1,0 +1,274 @@
+package visits
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+)
+
+type store interface {
+	Begin(context.Context) (pgx.Tx, error)
+	Query(context.Context, string, ...any) (pgx.Rows, error)
+	QueryRow(context.Context, string, ...any) pgx.Row
+}
+
+type newCustomer struct {
+	Name  string  `json:"name"`
+	Phone *string `json:"phone"`
+}
+
+type confirmInput struct {
+	CustomerID  *int64       `json:"customer_id"`
+	NewCustomer *newCustomer `json:"new_customer"`
+	Services    []int64      `json:"service_ids"`
+}
+
+type createSessionInput struct {
+	StartedAt           string `json:"started_at"`
+	EndedAt             string `json:"ended_at"`
+	SuggestedCustomerID *int64 `json:"suggested_customer_id"`
+}
+
+type sessionItem struct {
+	ID                    int64   `json:"session_id"`
+	SuggestedCustomerID   *int64  `json:"suggested_customer_id,omitempty"`
+	SuggestedCustomerName *string `json:"suggested_customer_name,omitempty"`
+	StartedAt             string  `json:"started_at"`
+	EndedAt               string  `json:"ended_at"`
+	CreatedAt             string  `json:"created_at"`
+}
+
+type repository struct{ db store }
+
+func (r repository) createManualVisit(ctx context.Context, businessID, userID int64, input confirmInput) (int64, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var membershipID int64
+	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 FOR SHARE`, businessID, userID).Scan(&membershipID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errNotMember
+	}
+	if err != nil {
+		return 0, err
+	}
+	customerID, err := resolveCustomer(ctx, tx, businessID, input)
+	if err != nil {
+		return 0, err
+	}
+	prices, err := activeServicePrices(ctx, tx, businessID, input.Services)
+	if err != nil {
+		return 0, err
+	}
+	var visitID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO visits (business_id, customer_id, employee_membership_id) VALUES ($1, $2, $3) RETURNING id`, businessID, customerID, membershipID).Scan(&visitID); err != nil {
+		return 0, err
+	}
+	if err := insertVisitServices(ctx, tx, businessID, visitID, input.Services, prices); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return visitID, nil
+}
+
+func (r repository) createSession(ctx context.Context, businessID, userID int64, startedAt, endedAt time.Time, suggestedCustomerID *int64) (int64, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var membershipID int64
+	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 FOR SHARE`, businessID, userID).Scan(&membershipID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errNotMember
+	}
+	if err != nil {
+		return 0, err
+	}
+	if suggestedCustomerID != nil {
+		var exists bool
+		if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE business_id = $1 AND id = $2)`, businessID, *suggestedCustomerID).Scan(&exists); err != nil {
+			return 0, err
+		}
+		if !exists {
+			return 0, errNotFound
+		}
+	}
+	var sessionID int64
+	err = tx.QueryRow(ctx, `INSERT INTO service_sessions (business_id, suggested_customer_id, started_at, ended_at) VALUES ($1, $2, $3, $4) RETURNING id`, businessID, suggestedCustomerID, startedAt, endedAt).Scan(&sessionID)
+	if err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return sessionID, nil
+}
+
+func resolveCustomer(ctx context.Context, tx pgx.Tx, businessID int64, input confirmInput) (int64, error) {
+	if input.CustomerID != nil {
+		var customerID int64
+		err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE business_id = $1 AND id = $2`, businessID, *input.CustomerID).Scan(&customerID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, errNotFound
+		}
+		return customerID, err
+	}
+	var customerID int64
+	err := tx.QueryRow(ctx, `INSERT INTO customers (business_id, name, phone) VALUES ($1, $2, $3) RETURNING id`, businessID, input.NewCustomer.Name, input.NewCustomer.Phone).Scan(&customerID)
+	return customerID, err
+}
+
+func activeServicePrices(ctx context.Context, tx pgx.Tx, businessID int64, serviceIDs []int64) (map[int64]string, error) {
+	rows, err := tx.Query(ctx, `SELECT id, current_price::text FROM services WHERE business_id = $1 AND active AND id = ANY($2) ORDER BY id FOR SHARE`, businessID, serviceIDs)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	prices := make(map[int64]string, len(serviceIDs))
+	for rows.Next() {
+		var id int64
+		var price string
+		if err := rows.Scan(&id, &price); err != nil {
+			return nil, err
+		}
+		prices[id] = price
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	if len(prices) != len(serviceIDs) {
+		return nil, errNotFound
+	}
+	return prices, nil
+}
+
+func insertVisitServices(ctx context.Context, tx pgx.Tx, businessID, visitID int64, serviceIDs []int64, prices map[int64]string) error {
+	for _, id := range serviceIDs {
+		if _, err := tx.Exec(ctx, `INSERT INTO visit_services (business_id, visit_id, service_id, price) VALUES ($1, $2, $3, $4)`, businessID, visitID, id, prices[id]); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r repository) listSessions(ctx context.Context, businessID, userID int64) ([]sessionItem, error) {
+	var member bool
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2)`, businessID, userID).Scan(&member); err != nil {
+		return nil, err
+	}
+	if !member {
+		return nil, errNotMember
+	}
+	rows, err := r.db.Query(ctx, `
+		SELECT ss.id, ss.suggested_customer_id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text
+		FROM service_sessions ss
+		LEFT JOIN customers c ON c.business_id = ss.business_id AND c.id = ss.suggested_customer_id
+		WHERE ss.business_id = $1 AND ss.status = 'pending'
+		ORDER BY ss.created_at, ss.id`, businessID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := make([]sessionItem, 0)
+	for rows.Next() {
+		var item sessionItem
+		var suggestedID *int64
+		var suggestedName *string
+		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt); err != nil {
+			return nil, err
+		}
+		item.SuggestedCustomerID = suggestedID
+		item.SuggestedCustomerName = suggestedName
+		items = append(items, item)
+	}
+	return items, rows.Err()
+}
+
+func (r repository) confirmSession(ctx context.Context, businessID, userID, sessionID int64, input confirmInput) (int64, error) {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var membershipID int64
+	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 FOR SHARE`, businessID, userID).Scan(&membershipID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errNotMember
+	}
+	if err != nil {
+		return 0, err
+	}
+	var status string
+	var endedAt string
+	err = tx.QueryRow(ctx, `SELECT status, ended_at::text FROM service_sessions WHERE business_id = $1 AND id = $2 FOR UPDATE`, businessID, sessionID).Scan(&status, &endedAt)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errNotFound
+	}
+	if err != nil {
+		return 0, err
+	}
+	if status != "pending" {
+		return 0, errNotPending
+	}
+	customerID, err := resolveCustomer(ctx, tx, businessID, input)
+	if err != nil {
+		return 0, err
+	}
+	prices, err := activeServicePrices(ctx, tx, businessID, input.Services)
+	if err != nil {
+		return 0, err
+	}
+	var visitID int64
+	if err := tx.QueryRow(ctx, `INSERT INTO visits (business_id, customer_id, employee_membership_id, visited_at) VALUES ($1, $2, $3, $4::timestamptz) RETURNING id`, businessID, customerID, membershipID, endedAt).Scan(&visitID); err != nil {
+		return 0, err
+	}
+	if err := insertVisitServices(ctx, tx, businessID, visitID, input.Services, prices); err != nil {
+		return 0, err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE service_sessions SET status = 'confirmed', reviewed_by_membership_id = $3, reviewed_at = now(), visit_id = $4 WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID, visitID); err != nil {
+		return 0, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return 0, err
+	}
+	return visitID, nil
+}
+
+func (r repository) dismissSession(ctx context.Context, businessID, userID, sessionID int64) error {
+	tx, err := r.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+	var membershipID int64
+	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 FOR SHARE`, businessID, userID).Scan(&membershipID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNotMember
+	}
+	if err != nil {
+		return err
+	}
+	var status string
+	err = tx.QueryRow(ctx, `SELECT status FROM service_sessions WHERE business_id = $1 AND id = $2 FOR UPDATE`, businessID, sessionID).Scan(&status)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return errNotFound
+	}
+	if err != nil {
+		return err
+	}
+	if status != "pending" {
+		return errNotPending
+	}
+	_, err = tx.Exec(ctx, `UPDATE service_sessions SET status = 'dismissed', reviewed_by_membership_id = $3, reviewed_at = now() WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID)
+	if err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
+}

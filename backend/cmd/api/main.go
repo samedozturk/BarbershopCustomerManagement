@@ -14,6 +14,7 @@ import (
 	"barbershop/internal/platform/ratelimit"
 	"barbershop/internal/services"
 	"barbershop/internal/swagger"
+	"barbershop/internal/visits"
 )
 
 func main() {
@@ -42,6 +43,7 @@ func run() error {
 	authHandler := auth.NewHandler(db, os.Getenv("JWT_SECRET"))
 	businessHandler := business.NewHandler(db)
 	serviceHandler := services.NewHandler(db)
+	visitHandler := visits.NewHandler(db)
 	mux.Handle("POST /api/auth/register", ratelimit.New(5, time.Minute).Wrap(authHandler.Register()))
 	mux.Handle("POST /api/auth/login", ratelimit.New(10, time.Minute).Wrap(authHandler.Login()))
 	mux.Handle("GET /api/auth/me", authHandler.Me())
@@ -55,6 +57,11 @@ func run() error {
 	mux.Handle("GET /api/businesses/{businessID}/services", authHandler.RequireAuth(serviceHandler.List()))
 	mux.Handle("POST /api/businesses/{businessID}/services", authHandler.RequireAuth(serviceHandler.Create()))
 	mux.Handle("PUT /api/businesses/{businessID}/services/{serviceID}", authHandler.RequireAuth(serviceHandler.Update()))
+	mux.Handle("POST /api/businesses/{businessID}/visits", authHandler.RequireAuth(visitHandler.CreateManualVisit()))
+	mux.Handle("POST /api/businesses/{businessID}/service-sessions", authHandler.RequireAuth(visitHandler.CreateSession()))
+	mux.Handle("GET /api/businesses/{businessID}/service-sessions", authHandler.RequireAuth(visitHandler.ListSessions()))
+	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm", authHandler.RequireAuth(visitHandler.ConfirmSession()))
+	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss", authHandler.RequireAuth(visitHandler.DismissSession()))
 
 	slog.Info("api started", "address", "http://localhost:8080")
 	return http.ListenAndServe(":8080", logRequests(mux))

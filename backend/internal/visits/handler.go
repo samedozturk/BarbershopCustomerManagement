@@ -1,0 +1,210 @@
+package visits
+
+import (
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"strconv"
+
+	"barbershop/internal/auth"
+)
+
+type Handler struct{ service service }
+
+func NewHandler(db store) *Handler { return &Handler{service: service{repo: repository{db: db}}} }
+
+func (h *Handler) CreateManualVisit() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, userID, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		var input confirmInput
+		if !decodeJSON(w, r, &input) {
+			writeError(w, http.StatusBadRequest, "invalid request")
+			return
+		}
+		visitID, err := h.service.createManualVisit(r.Context(), businessID, userID, input)
+		if errors.Is(err, errInvalidInput) {
+			writeError(w, http.StatusBadRequest, "select an existing customer or provide a new customer, and at least one service")
+			return
+		}
+		if errors.Is(err, errNotMember) {
+			writeError(w, http.StatusNotFound, "business not found or membership required")
+			return
+		}
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "customer or active service not found")
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "manual visit creation failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not create visit")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]int64{"visit_id": visitID})
+	})
+}
+
+func (h *Handler) CreateSession() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, userID, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		var input createSessionInput
+		if !decodeJSON(w, r, &input) {
+			writeError(w, http.StatusBadRequest, "invalid request")
+			return
+		}
+		sessionID, err := h.service.createSession(r.Context(), businessID, userID, input)
+		if errors.Is(err, errInvalidInput) {
+			writeError(w, http.StatusBadRequest, "valid started_at and ended_at are required")
+			return
+		}
+		if errors.Is(err, errNotMember) {
+			writeError(w, http.StatusNotFound, "business not found or membership required")
+			return
+		}
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "suggested customer not found")
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "service session creation failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not create service session")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]int64{"session_id": sessionID})
+	})
+}
+
+func (h *Handler) ListSessions() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, userID, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		items, err := h.service.listSessions(r.Context(), businessID, userID)
+		if errors.Is(err, errNotMember) {
+			writeError(w, http.StatusNotFound, "business not found or membership required")
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "service session listing failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not list service sessions")
+			return
+		}
+		writeJSON(w, http.StatusOK, items)
+	})
+}
+
+func (h *Handler) ConfirmSession() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, userID, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		sessionID, err := strconv.ParseInt(r.PathValue("sessionID"), 10, 64)
+		if err != nil || sessionID < 1 {
+			writeError(w, http.StatusBadRequest, "invalid session id")
+			return
+		}
+		var input confirmInput
+		if !decodeJSON(w, r, &input) {
+			writeError(w, http.StatusBadRequest, "invalid request")
+			return
+		}
+		visitID, err := h.service.confirmSession(r.Context(), businessID, userID, sessionID, input)
+		if errors.Is(err, errInvalidInput) {
+			writeError(w, http.StatusBadRequest, "select an existing customer or provide a new customer, and at least one service")
+			return
+		}
+		if errors.Is(err, errNotMember) {
+			writeError(w, http.StatusNotFound, "business not found or membership required")
+			return
+		}
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "session, customer or active service not found")
+			return
+		}
+		if errors.Is(err, errNotPending) {
+			writeError(w, http.StatusConflict, "service session is no longer pending")
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "service session confirmation failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not confirm service session")
+			return
+		}
+		writeJSON(w, http.StatusCreated, map[string]int64{"visit_id": visitID})
+	})
+}
+
+func (h *Handler) DismissSession() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, userID, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		sessionID, err := strconv.ParseInt(r.PathValue("sessionID"), 10, 64)
+		if err != nil || sessionID < 1 {
+			writeError(w, http.StatusBadRequest, "invalid session id")
+			return
+		}
+		err = h.service.dismissSession(r.Context(), businessID, userID, sessionID)
+		if errors.Is(err, errNotMember) {
+			writeError(w, http.StatusNotFound, "business not found or membership required")
+			return
+		}
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "service session not found")
+			return
+		}
+		if errors.Is(err, errNotPending) {
+			writeError(w, http.StatusConflict, "service session is no longer pending")
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "service session dismissal failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not dismiss service session")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}
+
+func requestIDs(w http.ResponseWriter, r *http.Request) (int64, int64, bool) {
+	businessID, err := strconv.ParseInt(r.PathValue("businessID"), 10, 64)
+	if err != nil || businessID < 1 {
+		writeError(w, http.StatusBadRequest, "invalid business id")
+		return 0, 0, false
+	}
+	userID, ok := auth.UserID(r.Context())
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "authentication required")
+		return 0, 0, false
+	}
+	return businessID, userID, true
+}
+
+func decodeJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	d := json.NewDecoder(r.Body)
+	d.DisallowUnknownFields()
+	if d.Decode(dst) != nil {
+		return false
+	}
+	return errors.Is(d.Decode(&struct{}{}), io.EOF)
+}
+
+func writeError(w http.ResponseWriter, status int, message string) {
+	writeJSON(w, status, map[string]string{"error": message})
+}
+func writeJSON(w http.ResponseWriter, status int, value any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(status)
+	_ = json.NewEncoder(w).Encode(value)
+}

@@ -103,6 +103,9 @@ func (r repository) deleteOwned(ctx context.Context, businessID, userID int64) e
 	if _, err := tx.Exec(ctx, "DELETE FROM join_requests WHERE business_id = $1", businessID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, "DELETE FROM service_sessions WHERE business_id = $1", businessID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, "DELETE FROM visits WHERE business_id = $1", businessID); err != nil {
 		return err
 	}
