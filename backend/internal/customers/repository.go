@@ -7,7 +7,10 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-var errNotMember = errors.New("business membership required")
+var (
+	errNotMember         = errors.New("business membership required")
+	errInvalidPagination = errors.New("invalid pagination")
+)
 
 type store interface {
 	Query(context.Context, string, ...any) (pgx.Rows, error)
@@ -19,33 +22,37 @@ type faceCandidate struct {
 	Distance   float64 `json:"distance"`
 }
 
-func (h *Handler) search(ctx context.Context, businessID, userID int64, query string) ([]customer, error) {
+func (h *Handler) search(ctx context.Context, businessID, userID int64, query string, page, pageSize int64) (customerPage, error) {
+	result := customerPage{Items: []customer{}, Page: page, PageSize: pageSize}
 	var member bool
 	if err := h.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2)`, businessID, userID).Scan(&member); err != nil {
-		return nil, err
+		return result, err
 	}
 	if !member {
-		return nil, errNotMember
+		return result, errNotMember
 	}
+	if err := h.db.QueryRow(ctx, `SELECT count(*) FROM customers WHERE business_id = $1 AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR COALESCE(phone, '') ILIKE '%' || $2 || '%')`, businessID, query).Scan(&result.Total); err != nil {
+		return result, err
+	}
+	offset := (page - 1) * pageSize
 	rows, err := h.db.Query(ctx, `
 		SELECT id, name, phone, created_at::text
 		FROM customers
 		WHERE business_id = $1 AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR COALESCE(phone, '') ILIKE '%' || $2 || '%')
 		ORDER BY name, id
-		LIMIT 50`, businessID, query)
+		LIMIT $3 OFFSET $4`, businessID, query, pageSize, offset)
 	if err != nil {
-		return nil, err
+		return result, err
 	}
 	defer rows.Close()
-	items := make([]customer, 0)
 	for rows.Next() {
 		var item customer
 		if err := rows.Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt); err != nil {
-			return nil, err
+			return result, err
 		}
-		items = append(items, item)
+		result.Items = append(result.Items, item)
 	}
-	return items, rows.Err()
+	return result, rows.Err()
 }
 
 func (h *Handler) matchFace(ctx context.Context, businessID, userID int64, modelVersion, embedding string) ([]faceCandidate, error) {

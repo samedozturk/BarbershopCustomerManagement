@@ -61,6 +61,8 @@ func run() error {
 	mux.Handle("PUT /api/businesses/{businessID}/services/{serviceID}", authHandler.RequireAuth(serviceHandler.Update()))
 	// İnsan kullanımı: mevcut müşteriyi arama ve ziyaret kaydı.
 	mux.Handle("GET /api/businesses/{businessID}/customers", authHandler.RequireAuth(customerHandler.Search()))
+	mux.Handle("GET /api/businesses/{businessID}/customers/{customerID}/visits", authHandler.RequireAuth(visitHandler.ListCustomerVisits()))
+	mux.Handle("GET /api/businesses/{businessID}/visits", authHandler.RequireAuth(visitHandler.ListVisits()))
 	mux.Handle("POST /api/businesses/{businessID}/visits", authHandler.RequireAuth(visitHandler.CreateManualVisit()))
 	mux.Handle("GET /api/businesses/{businessID}/service-sessions", authHandler.RequireAuth(visitHandler.ListSessions()))
 	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm", authHandler.RequireAuth(visitHandler.ConfirmSession()))

@@ -48,6 +48,77 @@ func (h *Handler) CreateManualVisit() http.Handler {
 	})
 }
 
+func (h *Handler) ListVisits() http.Handler {
+	return h.listVisits(false)
+}
+
+func (h *Handler) ListCustomerVisits() http.Handler {
+	return h.listVisits(true)
+}
+
+func (h *Handler) listVisits(customerSpecific bool) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, userID, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		page, pageSize, err := parseVisitPagination(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "page must be positive and page_size must be between 1 and 50")
+			return
+		}
+		var customerID *int64
+		if customerSpecific {
+			id, err := strconv.ParseInt(r.PathValue("customerID"), 10, 64)
+			if err != nil || id < 1 {
+				writeError(w, http.StatusBadRequest, "invalid customer id")
+				return
+			}
+			customerID = &id
+		}
+		items, err := h.service.listVisits(r.Context(), businessID, userID, customerID, page, pageSize)
+		if errors.Is(err, errNotMember) {
+			writeError(w, http.StatusNotFound, "business not found or membership required")
+			return
+		}
+		if errors.Is(err, errNotFound) {
+			writeError(w, http.StatusNotFound, "customer not found")
+			return
+		}
+		if errors.Is(err, errInvalidInput) {
+			writeError(w, http.StatusBadRequest, "page must be positive and page_size must be between 1 and 50")
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "visit history listing failed", "error", err)
+			writeError(w, http.StatusInternalServerError, "could not list visit history")
+			return
+		}
+		writeJSON(w, http.StatusOK, items)
+	})
+}
+
+func parseVisitPagination(r *http.Request) (int64, int64, error) {
+	page, pageSize := int64(1), int64(20)
+	var err error
+	if value := r.URL.Query().Get("page"); value != "" {
+		page, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || page < 1 {
+			return 0, 0, errInvalidInput
+		}
+	}
+	if value := r.URL.Query().Get("page_size"); value != "" {
+		pageSize, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || pageSize < 1 || pageSize > 50 {
+			return 0, 0, errInvalidInput
+		}
+	}
+	if page-1 > (1<<63-1)/pageSize {
+		return 0, 0, errInvalidInput
+	}
+	return page, pageSize, nil
+}
+
 func (h *Handler) CreateSession() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		businessID, userID, ok := requestIDs(w, r)

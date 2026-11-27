@@ -24,6 +24,13 @@ type customer struct {
 	CreatedAt string  `json:"created_at"`
 }
 
+type customerPage struct {
+	Items    []customer `json:"items"`
+	Page     int64      `json:"page"`
+	PageSize int64      `json:"page_size"`
+	Total    int64      `json:"total"`
+}
+
 func (h *Handler) Search() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		businessID, userID, ok := requestIDs(w, r)
@@ -35,7 +42,12 @@ func (h *Handler) Search() http.Handler {
 			writeError(w, http.StatusBadRequest, "search query is too long")
 			return
 		}
-		items, err := h.search(r.Context(), businessID, userID, query)
+		page, pageSize, err := parsePagination(r)
+		if err != nil {
+			writeError(w, http.StatusBadRequest, "page must be positive and page_size must be between 1 and 50")
+			return
+		}
+		items, err := h.search(r.Context(), businessID, userID, query, page, pageSize)
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
 			return
@@ -47,6 +59,27 @@ func (h *Handler) Search() http.Handler {
 		}
 		writeJSON(w, http.StatusOK, items)
 	})
+}
+
+func parsePagination(r *http.Request) (int64, int64, error) {
+	page, pageSize := int64(1), int64(20)
+	var err error
+	if value := r.URL.Query().Get("page"); value != "" {
+		page, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || page < 1 {
+			return 0, 0, errInvalidPagination
+		}
+	}
+	if value := r.URL.Query().Get("page_size"); value != "" {
+		pageSize, err = strconv.ParseInt(value, 10, 64)
+		if err != nil || pageSize < 1 || pageSize > 50 {
+			return 0, 0, errInvalidPagination
+		}
+	}
+	if page-1 > (1<<63-1)/pageSize {
+		return 0, 0, errInvalidPagination
+	}
+	return page, pageSize, nil
 }
 
 func (h *Handler) MatchFace() http.Handler {
