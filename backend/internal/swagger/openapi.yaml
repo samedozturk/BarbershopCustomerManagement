@@ -13,6 +13,8 @@ tags:
   - name: Services
   - name: Service sessions
   - name: Visits
+  - name: Customers
+  - name: AI integration
 paths:
   /api/health:
     get:
@@ -346,28 +348,33 @@ paths:
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme bulunamadı veya üyelik gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
-    post:
-      tags: [Service sessions]
-      summary: AI tarafından belirlenen tamamlanmış oturum için berber onayı bekleyen kayıt oluşturur
-      description: Başlangıç/bitiş zamanı ve isteğe bağlı müşteri eşleşme önerisi alır. Çağıran kullanıcı yine JWT üzerinden işletme üyesi olmalıdır.
-      security: [{ bearerAuth: [] }]
-      requestBody:
+  /api/businesses/{businessID}/customers:
+    parameters:
+      - name: businessID
+        in: path
         required: true
-        content:
-          application/json:
-            schema: { $ref: '#/components/schemas/ServiceSessionCreate' }
+        schema: { type: integer, format: int64 }
+    get:
+      tags: [Customers]
+      summary: İnsan kullanımı için müşterileri ada veya telefona göre arar
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string, maxLength: 100 }
+          description: İsteğe bağlı arama metni; sonuç sayısı en fazla 50
       responses:
-        '201':
-          description: Onay bekleyen oturum oluşturuldu
+        '200':
+          description: İşletmenin müşterileri
           content:
             application/json:
               schema:
-                type: object
-                properties:
-                  session_id: { type: integer, format: int64 }
+                type: array
+                items: { $ref: '#/components/schemas/CustomerSummary' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
-        '404': { description: İşletme üyeliği veya önerilen müşteri bulunamadı }
+        '404': { description: İşletme bulunamadı veya üyelik gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/visits:
     parameters:
@@ -397,6 +404,61 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme üyeliği, müşteri veya aktif hizmet bulunamadı }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/ai/customer-match:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [AI integration]
+      summary: Yüz embedding vektörüyle izinli müşteri adaylarını arar
+      description: Yalnızca aynı işletmedeki, izni etkin ve aynı model sürümüyle kayıtlı embedding'leri karşılaştırır. Dönen uzaklık değeri aday sıralamasıdır; tek başına kimlik doğrulaması değildir. Çağıran kullanıcı JWT üzerinden işletme üyesi olmalıdır.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FaceMatchRequest' }
+      responses:
+        '200':
+          description: En yakın beş müşteri adayı; eşleşme yoksa boş liste
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/FaceMatchResponse' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/ai/service-sessions:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [AI integration]
+      summary: Tamamlanan AI oturumunu berber onayına sunar
+      description: Başlangıç/bitiş zamanı ve isteğe bağlı müşteri eşleşme önerisi alır. Çağıran kullanıcı JWT üzerinden işletme üyesi olmalıdır.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ServiceSessionCreate' }
+      responses:
+        '201':
+          description: Onay bekleyen oturum oluşturuldu
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  session_id: { type: integer, format: int64 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme üyeliği veya önerilen müşteri bulunamadı }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/service-sessions/{sessionID}/confirm:
     parameters:
@@ -525,6 +587,34 @@ components:
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
+    CustomerSummary:
+      type: object
+      properties:
+        customer_id: { type: integer, format: int64 }
+        name: { type: string }
+        phone: { type: string, nullable: true }
+        created_at: { type: string, format: date-time }
+    FaceMatchRequest:
+      type: object
+      required: [model_version, embedding]
+      properties:
+        model_version: { type: string, minLength: 1, maxLength: 128 }
+        embedding:
+          type: array
+          minItems: 1
+          maxItems: 4096
+          items: { type: number }
+    FaceMatchResponse:
+      type: object
+      properties:
+        candidates:
+          type: array
+          maxItems: 5
+          items:
+            type: object
+            properties:
+              customer_id: { type: integer, format: int64 }
+              distance: { type: number, description: Küçük değer daha yakın vektör benzerliğini gösterir }
     ServiceSessionConfirm:
       type: object
       required: [service_ids]
