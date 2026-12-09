@@ -505,6 +505,30 @@ paths:
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme bulunamadı veya üyelik gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/visit-statistics:
+    get:
+      tags: [Visits]
+      summary: Günlük gelir, dönem karşılaştırması, hizmet ve müşteri istatistiklerini döndürür
+      description: İstanbul saatine göre başlangıç dahil, bitiş hariçtir. Her dönem en fazla 366 gündür. Varsayılan karşılaştırma seçilen dönemin hemen öncesindeki eşit uzunlukta dönemdir. Sayfalama yalnızca uzun süredir gelmeyen müşterilere uygulanır.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: from, in: query, required: true, schema: { type: string, format: date }, example: '2026-03-01' }
+        - { name: to, in: query, required: true, schema: { type: string, format: date }, example: '2026-04-01' }
+        - { name: compare_from, in: query, schema: { type: string, format: date }, example: '2026-02-01', description: Verilirse compare_to da gereklidir }
+        - { name: compare_to, in: query, schema: { type: string, format: date }, example: '2026-03-01', description: Geçmiş karşılaştırma döneminin hariç bitişi }
+        - { name: page, in: query, schema: { type: integer, minimum: 1, default: 1 } }
+        - { name: page_size, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: İşletme istatistikleri
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisitStatistics' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/visits:
     parameters:
       - name: businessID
@@ -942,6 +966,66 @@ components:
               service_id: { type: integer, format: int64 }
               name: { type: string }
               price: { type: string, example: '350.00' }
+    VisitStatisticsPeriod:
+      type: object
+      properties:
+        from: { type: string, format: date }
+        to: { type: string, format: date }
+        visit_count: { type: integer, format: int64 }
+        total_amount: { type: string, example: '140.50' }
+        average_amount: { type: string, nullable: true, description: Ziyaret olmadığında null döner }
+    VisitStatistics:
+      type: object
+      properties:
+        time_zone: { type: string, example: Europe/Istanbul }
+        current_period: { $ref: '#/components/schemas/VisitStatisticsPeriod' }
+        comparison_period: { $ref: '#/components/schemas/VisitStatisticsPeriod' }
+        change:
+          type: object
+          description: Seçilen dönemden karşılaştırma dönemi çıkarılır
+          properties:
+            visit_count: { type: integer, format: int64 }
+            total_amount: { type: string }
+            average_amount: { type: string, nullable: true, description: Dönemlerden biri boşsa null döner }
+        daily:
+          type: array
+          items:
+            type: object
+            properties:
+              date: { type: string, format: date }
+              visit_count: { type: integer, format: int64 }
+              total_amount: { type: string }
+        services:
+          type: array
+          items:
+            type: object
+            properties:
+              service_id: { type: integer, format: int64 }
+              name: { type: string }
+              use_count: { type: integer, format: int64 }
+              total_amount: { type: string }
+        customers:
+          type: object
+          properties:
+            new_count: { type: integer, format: int64, description: İlk ziyareti seçilen dönem içinde olan müşteriler }
+            returning_count: { type: integer, format: int64, description: Dönem öncesinde de ziyaret etmiş müşteriler }
+            median_visit_gap_days: { type: number, nullable: true, description: Dönemdeki ziyaretlerin bir önceki ziyaretine olan uzaklığının medyanı }
+            inactive:
+              type: object
+              properties:
+                threshold_days: { type: integer, example: 60 }
+                page: { type: integer }
+                page_size: { type: integer }
+                total: { type: integer, format: int64 }
+                items:
+                  type: array
+                  items:
+                    type: object
+                    properties:
+                      customer_id: { type: integer, format: int64 }
+                      name: { type: string }
+                      last_visit_at: { type: string, format: date-time }
+                      days_since_last_visit: { type: integer }
     VisitHistoryPage:
       type: object
       properties:

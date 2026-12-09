@@ -75,6 +75,14 @@ Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 ist
 
 `GET /api/businesses/{businessID}/revenue-summary` işletme üyelerine seçilen aralıktaki `visit_count` ve `total_amount` değerlerini döndürür. `from` ve `to` saat dilimi içeren RFC3339 değerleridir. Başlangıç dahil, bitiş hariçtir. İptal edilen ziyaretler sayılmaz ve tutar ziyaretlerde kayıtlı hizmet fiyatlarından hesaplanır.
 
+### Ziyaret istatistikleri
+
+`GET /api/businesses/{businessID}/visit-statistics?from=2026-03-01&to=2026-04-01` işletme üyelerine günlük gelir ve ziyaret sayısını, dönem karşılaştırmasını, hizmet kullanımını ve müşteri davranışını döndürür. Tarihler İstanbul saatine göre hesaplanır. Başlangıç dahil, bitiş hariçtir. Bir dönem en fazla 366 gündür ve boş günler sıfır gösterilir.
+
+Karşılaştırma varsayılan olarak hemen önceki eşit uzunluktaki dönemdir. Takvim ayları için örneğin `compare_from=2026-02-01&compare_to=2026-03-01` gönderilebilir. İptal edilen ziyaretler ve katalogdaki sonraki fiyat değişiklikleri hesapları etkilemez.
+
+İlk ziyareti dönem içinde olan müşteriler yeni, dönemden önce de gelmiş olanlar tekrar gelen olarak sayılır. Tipik ziyaret aralığı medyanla hesaplanır. Dönem sonuna göre 60 gün veya daha uzun süredir gelmeyen müşteri listesi `page` ve `page_size` ile sayfalanır. Silinmiş müşteri profilleri müşteri istatistiklerine girmez. Korunan ziyaret ve ücretleri gelir hesaplarında kalır.
+
 ### Kayıtları yönetme
 
 - `PATCH /api/businesses/{businessID}/visits/{visitID}` müşteri, tarih veya hizmet listesini düzeltir. `DELETE` ziyareti iptal eder. Sahip tüm işletme ziyaretlerini, çalışan kendi kayıtlarını değiştirebilir. İptaller aktif geçmişte görünmez.
