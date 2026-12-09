@@ -1,6 +1,7 @@
 package customers
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -24,18 +25,7 @@ func (h *Handler) ChangeCustomer() http.Handler {
 
 		var id int64
 		if r.Method == http.MethodDelete {
-			err = h.db.QueryRow(r.Context(), `
-				WITH owner AS (
-					SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2
-						AND role = 'owner' AND removed_at IS NULL FOR SHARE
-				), removed AS (
-					UPDATE customers SET name = 'Silinmiş müşteri', phone = NULL, deleted_at = now()
-					WHERE business_id = $1 AND id = $3 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM owner)
-					RETURNING id
-				), erased AS (
-					DELETE FROM face_embeddings WHERE business_id = $1 AND customer_id IN (SELECT id FROM removed)
-				)
-				SELECT id FROM removed`, businessID, userID, customerID).Scan(&id)
+			err = h.deleteCustomer(r.Context(), businessID, userID, customerID)
 		} else {
 			var input struct {
 				Name  string  `json:"name"`
@@ -68,4 +58,33 @@ func (h *Handler) ChangeCustomer() http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 		}
 	})
+}
+
+func (h *Handler) deleteCustomer(ctx context.Context, businessID, userID, customerID int64) error {
+	tx, err := h.db.Begin(ctx)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = tx.Rollback(context.Background()) }()
+
+	err = tx.QueryRow(ctx, `
+		WITH owner AS (
+			SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2
+				AND role = 'owner' AND removed_at IS NULL FOR SHARE
+		), removed AS (
+			UPDATE customers SET name = 'Silinmiş müşteri', phone = NULL, deleted_at = now()
+			WHERE business_id = $1 AND id = $3 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM owner)
+			RETURNING id
+		), erased AS (
+			DELETE FROM face_embeddings WHERE business_id = $1 AND customer_id IN (SELECT id FROM removed)
+		)
+		SELECT id FROM removed`, businessID, userID, customerID).Scan(&customerID)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM visit_return_ratings WHERE business_id = $1 AND customer_id = $2`,
+		businessID, customerID); err != nil {
+		return err
+	}
+	return tx.Commit(ctx)
 }

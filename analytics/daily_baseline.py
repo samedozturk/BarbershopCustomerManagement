@@ -2,6 +2,7 @@
 
 import argparse
 from collections import deque
+from collections.abc import Iterator
 import csv
 from datetime import date, datetime
 import io
@@ -15,35 +16,42 @@ ROOT = Path(__file__).resolve().parent.parent
 WEEKDAY_HISTORY = 4
 
 
-def load_days(business_id: int, start: date, end: date) -> list[tuple[date, int]]:
-    sql = Path(__file__).with_name("daily_customers.sql").read_text(encoding="utf-8")
+def run_local_sql(filename: str, **variables: str) -> str:
+    sql = Path(__file__).with_name(filename).read_text(encoding="utf-8")
     command = [
         "docker", "compose", "exec", "-T", "db", "sh", "-c",
         'exec psql -Xq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"',
-        "daily-baseline", "-v", f"business_id={business_id}",
-        "-v", f"from_day={start.isoformat()}", "-v", f"to_day={end.isoformat()}",
+        "barbershop-analytics",
     ]
-    output = subprocess.run(
+    for key, value in variables.items():
+        command.extend(["-v", f"{key}={value}"])
+    return subprocess.run(
         command, cwd=ROOT, input=sql, capture_output=True, text=True, check=True, timeout=30,
     ).stdout
+
+
+def load_days(business_id: int, start: date, end: date) -> list[tuple[date, int]]:
+    output = run_local_sql("daily_customers.sql", business_id=str(business_id),
+                           from_day=start.isoformat(), to_day=end.isoformat())
     return [
         (date.fromisoformat(row["day"]), int(row["customer_count"]))
         for row in csv.DictReader(io.StringIO(output))
     ]
 
 
-def weekday_baseline(days: list[tuple[date, int]]) -> tuple[int, float | None]:
-    """Use four earlier observations of the weekday, scoring before adding today's count."""
+def weekday_forecasts(days: list[tuple[date, int]]) -> Iterator[tuple[date, int, float]]:
+    """Predict with four earlier observations of the weekday."""
     history = [deque(maxlen=WEEKDAY_HISTORY) for _ in range(7)]
-    scored = 0
-    absolute_error = 0.0
     for day, actual in days:
         prior = history[day.weekday()]
         if len(prior) == WEEKDAY_HISTORY:
-            absolute_error += abs(median(prior) - actual)
-            scored += 1
+            yield day, actual, float(median(prior))
         prior.append(actual)
-    return scored, absolute_error / scored if scored else None
+
+
+def weekday_baseline(days: list[tuple[date, int]]) -> tuple[int, float | None]:
+    errors = [abs(estimate - actual) for _, actual, estimate in weekday_forecasts(days)]
+    return len(errors), sum(errors) / len(errors) if errors else None
 
 
 def main() -> None:

@@ -88,6 +88,19 @@ func TestRecordLifecycle(t *testing.T) {
 	customer := lookUp["items"].([]any)[0].(map[string]any)["customer_id"]
 	customerPath := fmt.Sprintf("/customers/%v", customer)
 	visitPath := fmt.Sprintf("/visits/%v", firstVisit)
+	ratingPath := visitPath + "/return-rating"
+	const highRating = `{"likelihood":"high"}`
+	request("PUT", shop+ratingPath, "", highRating, 401)
+	request("PUT", otherShop+ratingPath, other, highRating, 404)
+	request("PUT", shop+ratingPath, other, highRating, 404)
+	request("PUT", shop+ratingPath, clerk, `{"likelihood":"unknown"}`, 400)
+	request("PUT", shop+ratingPath, clerk, highRating, 204)
+	request("PUT", shop+ratingPath, clerk, `{"likelihood":"medium"}`, 204)
+	var likelihood string
+	if err := db.QueryRow(t.Context(), `SELECT likelihood FROM visit_return_ratings WHERE business_id = $1 AND visit_id = $2`,
+		shopID, int64(firstVisit.(float64))).Scan(&likelihood); err != nil || likelihood != "medium" {
+		t.Fatalf("return rating was not updated: %q, %v", likelihood, err)
+	}
 	request("PUT", otherShop+customerPath, other, `{"name":"Wrong tenant"}`, 404)
 	request("PUT", shop+customerPath, clerk, `{"name":"Updated","phone":null}`, 204)
 	updated := request("GET", shop+"/customers?q=Updated", clerk, "", 200)["items"].([]any)
@@ -106,8 +119,15 @@ func TestRecordLifecycle(t *testing.T) {
 	}
 	secondVisit := request("POST", shop+"/visits", clerk, fmt.Sprintf(`{"customer_id":%v,"service_ids":[%v]}`, customer, service), 201)["visit_id"]
 	cancelPath := fmt.Sprintf("%s/visits/%v", shop, secondVisit)
+	request("PUT", cancelPath+"/return-rating", clerk, highRating, 204)
 	request("DELETE", cancelPath, other, "", 404)
 	request("DELETE", cancelPath, owner, "", 204)
+	request("PUT", cancelPath+"/return-rating", clerk, highRating, 404)
+	var remainingRatings int
+	if err := db.QueryRow(t.Context(), `SELECT count(*) FROM visit_return_ratings WHERE business_id = $1`, shopID).
+		Scan(&remainingRatings); err != nil || remainingRatings != 1 {
+		t.Fatalf("cancelling the second visit should leave only the first rating: %d, %v", remainingRatings, err)
+	}
 	request("PATCH", cancelPath, owner, `{"visited_at":"2026-01-01T10:00:00Z"}`, 404)
 
 	var embeddingID int64
@@ -119,6 +139,11 @@ func TestRecordLifecycle(t *testing.T) {
 	}
 	request("DELETE", shop+customerPath, clerk, "", 404)
 	request("DELETE", shop+customerPath, owner, "", 204)
+	request("PUT", shop+ratingPath, clerk, highRating, 404)
+	if err := db.QueryRow(t.Context(), `SELECT count(*) FROM visit_return_ratings WHERE business_id = $1`, shopID).
+		Scan(&remainingRatings); err != nil || remainingRatings != 0 {
+		t.Fatalf("customer deletion left ratings: %d, %v", remainingRatings, err)
+	}
 	var embeddingExists bool
 	if err := db.QueryRow(context.Background(), `SELECT EXISTS (SELECT 1 FROM face_embeddings WHERE id = $1)`,
 		embeddingID).Scan(&embeddingExists); err != nil || embeddingExists {

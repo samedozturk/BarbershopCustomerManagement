@@ -1,0 +1,5 @@
+day,customer_count,status
+2026-01-05,8,open
+2026-01-06,0,open
+2026-01-07,0,closed
+2026-01-08,,missing

@@ -28,7 +28,7 @@ BarbershopCustomerManagement/
 ├── frontend/
 │   ├── src.jsx, style.css              # Şimdiki küçük arayüz
 │   └── package.json                    # React/Vite bağımlılıkları ve komutları
-├── analytics/                          # Günlük müşteri tahmininin referans ölçümü
+├── analytics/                          # Günlük tahmin, referans ölçümü ve model eğitimi
 ├── reports/                            # Haftalık raporlar; Git tarafından izlenmez
 │   └── 1. hafta/
 ├── postman/                            # Yerel API test koleksiyonu; Git tarafından izlenmez
@@ -96,7 +96,85 @@ Komut, İstanbul saatine göre her gün için iptal edilmemiş ziyaretlerdeki be
 
 Her gün için önceki dört aynı hafta gününün medyanından tahmin üretilir. Çıktı değerlendirilebilen gün sayısını ve müşteri/gün cinsinden ortalama mutlak hatayı gösterir. İsteğe bağlı CSV yalnızca tarih ve günlük sayıları içerir. Örnekteki çıktı dizini Git dışında kalır. Bu komut, yerel veritabanına erişimi olan geliştirici içindir.
 
+### Günlük tahmin modelini eğitme
+
+Python 3.11 veya üstüyle, proje kökünde:
+
+```bash
+python3 -m venv analytics/output/.venv
+analytics/output/.venv/bin/python -m pip install -r analytics/requirements.txt
+analytics/output/.venv/bin/python analytics/train_daily.py --demo \
+  --predictions analytics/output/demo-calibrated-predictions.csv \
+  --model-out analytics/output/demo-calibrated-model.pkl
+```
+
+`--demo` ilk çalıştırmada Fanaee-T (2013) [UCI Bike Sharing](https://archive.ics.uci.edu/dataset/275/bike-sharing-dataset) arşivini indirir (DOI 10.24432/C5W894, CC BY 4.0). `day.csv` içindeki tarih ve toplam kiralama sayısı `day,customer_count` biçimine dönüştürülür. Eğitim akışı PostgreSQL olmadan denenebilir. Bu deneyde hedef günlük bisiklet kiralamasıdır. Berber müşteri talebini değerlendirmek için gerçek işletme kayıtlarına ihtiyaç vardır.
+
+Model, haftanın günü, ay ve geçmiş sayılardan üç Gradient Boosting tahmini (P10/P50/P90) üretir. Kayıtlar sırayla eğitim, aralık ayarı ve son test dönemlerine ayrılır. Orta dönemde aralığın dışında kalan gerçek değerlerin aralığa uzaklığı ölçülür. Buradan çıkan pay iki sınıra eklenir. Son testte referans ve model hatası, ham ve ayarlanmış aralığın kapsaması ve genişliği birlikte raporlanır. %80 bir hedeftir. Müşteri davranışı değiştiğinde gerçekleşen oran farklı olabilir. Yöntem [Conformalized Quantile Regression](https://arxiv.org/abs/1905.03222) fikrinden uyarlanmıştır. İsteğe bağlı `--model-out`, modelleri ve aralık payını yerel dosyaya kaydeder.
+
+#### Gerçek işletme verisini hazırlama
+
+Pilot işletmeden, randevu veya kasa raporundaki **tamamlanmış hizmetlerin günlük benzersiz müşteri sayısını** al. Randevusuz gelenleri dahil et. İptal edilen ve gelmeyen randevuları çıkar. Günlük toplamı işletmede hesapla. İsim, telefon, fotoğraf veya müşteri kimliği paylaşmaya gerek yok.
+
+[Örnek CSV](analytics/shop-days-template.csv) biçimini kullan. `open` için gerçek sayıyı yaz. İşletme açıkken hiç müşteri gelmediyse sayı 0'dır. Kapalı gün `closed`, sayının bilinmediği gün `missing` olarak işaretlenir. Komut bu son iki grubu açık gün tahminlerinin eğitim ve testinden çıkarır. Kapalı günün müşteri sayısı planlama aşamasında doğrudan 0 olarak ele alınabilir. `status` sütunu verilmezse dosyadaki her gün gözlemlenmiş kabul edilir.
+
+Dosyayı `analytics/output/shop-days.csv` olarak kaydet ve demo yerine şunu çalıştır:
+
+```bash
+analytics/output/.venv/bin/python analytics/train_daily.py --csv analytics/output/shop-days.csv \
+  --predictions analytics/output/shop-predictions.csv
+```
+
+Projenin kendi PostgreSQL verisinden çıkan günlük CSV de doğrudan kullanılabilir. Bu durumda kayıtların tam olduğu bir dönem seç ve bildiğin kapalı veya eksik günleri `daily_baseline.py --exclude-date` ile çıkar. Dört önceki aynı hafta gününden sonra, eğitim, aralık ayarı ve test dönemlerine ayırmaya yetecek yaklaşık 100 veya daha fazla gözlemlenmiş gün gerekir.
+
+### Yapay berber verisiyle deney
+
+Üreteç 2024 ve 2025 için mahalle, sahil ve iş merkezi olmak üzere üç ayrı işletme oluşturur. Sık ve seyrek gelenler, yazın bölgeden ayrılanlar, sadece yazın gelenler ve bayrama farklı tepki veren müşteriler aynı veride yer alır. Dinî bayram tarihleri Diyanet'in [2024](https://vakithesaplama.diyanet.gov.tr/dinigunler.php?yil=2024) ve [2025](https://vakithesaplama.diyanet.gov.tr/dinigunler.php?yil=2025) takvimlerinden alınır. Millî bayramlar için [TÜİK takvimindeki](https://www.tuik.gov.tr/indir/GSYH/TakvimEtkileriYontem.pdf#page=6) 23 Nisan, 19 Mayıs, 30 Ağustos ve 29 Ekim kullanılır. Müşterilerin millî ve dinî bayram tepkileri birbirinden bağımsızdır. Açılış günleri, kapasite ve müşteri davranışları simülasyon varsayımlarıdır.
+
+```bash
+python3 analytics/generate_shop_data.py --output analytics/output/synthetic-shops --seed 42
+analytics/output/.venv/bin/python analytics/train_daily.py --synthetic \
+  --csv analytics/output/synthetic-shops/sahil/daily.csv \
+  --holiday-calendar analytics/output/synthetic-shops/holiday-calendar.csv \
+  --test-from 2025-03-01
+```
+
+Her işletmenin `daily.csv` dosyası açık, kapalı ve eksik kayıt günlerini ayrı gösterir. `visits.csv` dosyasında yapay müşteri anahtarları ve davranış grupları bulunur. Günlük tahmin yalnızca `daily.csv` ve isteğe bağlı olarak önceden bilinen bayram takvimini kullanır. Kişisel ziyaret desenleri bu modele girdi değildir. `--holiday-calendar` kaldırılırsa aynı dönem ve aynı veriyle takvimsiz sonuç ölçülebilir. Yeni bir üretim için farklı bir çıktı dizini seç.
+
+### İşletme talebi ve gelir deneyi
+
+Yeni yapay veride her ziyaret ayrı bir satırdır. Aynı kişi aynı gün iki ayrı ziyaret yaptığında talep hesabında iki geliş olarak sayılır. Bir ziyaretteki hizmet sepeti ve o gün geçerli hizmet fiyatları kuruş olarak saklanır. Günlük gelir, bu sepetlerin toplamıdır.
+
+```bash
+python3 analytics/generate_shop_data.py --output analytics/output/synthetic-demand --seed 42
+analytics/output/.venv/bin/python analytics/shop_forecast.py \
+  --csv analytics/output/synthetic-demand/sahil/daily.csv \
+  --test-from 2025-03-01 --report analytics/output/synthetic-demand/sahil/demand-report.json
+```
+
+Komut 1, 7 ve 30 takvim günü için ziyaret sayısını ve toplam geliri ayrı ayrı değerlendirir. Takip eden dönemle çakışan eğitim ve aralık ayarı hedefleri çıkarılır. Gelecek dönemden özellik olarak yalnızca bilinen kapanış ve bayram tarihleri kullanılır. Bilinmeyen bir gün içeren hedef aralık skora girmez. Ziyaret hatası geliş, gelir hatası TL cinsindendir. Çıktı bir model değerlendirme raporudur. API'de henüz işletmelere sunulmaz.
+
+JSON raporunda `metrics` değerlendirme ölçümlerini, `latest_week` dosyadaki son yedi günün karşılaştırmasını içerir. Ziyaret sayısı veya toplam gelir, dönem başlamadan önceki verilerle hesaplanan tahmin aralığının alt sınırının altına düşerse ilgili uyarı eklenir. Önceki sekiz haftadan en az dördünde eksiksiz kayıt ve ziyaret varsa, haftalık ziyaret başına gelir onların en düşük ve en yüksek değerleriyle karşılaştırılır. Son yedi günde eksik kayıt varsa veya o dönem için test tahmini yoksa `latest_week` boş kalır.
+
+Gelir için `recent_ticket_comparison`, beklenen ziyaret sayısı ile önceki 28 takvim günündeki kayıtlı ziyaret başına ortalama gelirin çarpımını değerlendirir. Ziyaret tahmini yöntemi, her süre için test döneminden önceki aralık ayarı verisinde düşük hatayı veren yöntemdir. Gelir yöntemlerinin ortalama mutlak hataları aynı test pencerelerinde TL olarak karşılaştırılır. Bu deney nokta tahminini ölçer. Haftalık uyarı, mevcut aralıklı tahmini kullanır.
+
+### Haftalık tahmin ve uyarı kayıtları
+
+`008_weekly_forecasts.sql`, İstanbul saatine göre pazartesi başlayan haftaların tahminini, kapanış sonucunu ve uyarısını PostgreSQL'de saklar. Aşağıdaki yerel komutlar işletme kimliği ve hafta başlangıcıyla çalışır. Tarihi, işletmeyi ve tahmin aralıklarını gerçek değerlerle değiştir. Gelir sınırlarını kuruş cinsinden gir.
+
+```bash
+python3 analytics/weekly_forecasts.py --business-id 1 --week-start 2026-12-14 \
+  save --visits 23 38 --revenue-cents 950000 1450000
+python3 analytics/weekly_forecasts.py --business-id 1 --week-start 2026-12-14 finalize
+```
+
+Tahmini hafta başlamadan kaydet. İlk aralık korunur. `finalize` komutunu hafta kapandıktan ve kayıtların tam olduğu doğrulandıktan sonra çalıştır. Komut iptal edilmemiş gelişleri ve ziyaret anındaki hizmet fiyatlarını toplar. Geliş sayısı veya gelir kendi tahmin aralığının altına düşerse aynı işlemde tek uyarı oluşturur. Aynı haftayı tekrar kapatmak ikinci uyarı oluşturmaz.
+
+Tahmin üretimi ve kapanış komutunu çalıştırma şimdilik elle yapılır. İşletme üyesi bazında `notified_at` ve `seen_at` ayrı saklanabilir. Arayüz bu sayede bildirimi gönderilmiş olsa bile henüz görülmemiş uyarılara öncelik verebilir.
+
 ### Kayıtları yönetme
+
+`PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` ziyareti kaydeden aktif üyenin müşterinin sonraki 30 gün içinde geri dönme olasılığına ilişkin isteğe bağlı görüşünü saklar. İstek gövdesi örneği `{"likelihood":"high"}`. Seçenekler `low`, `medium`, `high` ve `unsure`. Ziyaret başına son yanıt ve zamanı saklanır. Tahmin eğitiminde bu görüş ancak değerlendirme zamanından sonra girdi olabilir. Gerçek hedef, müşterinin sonraki 30 günde tamamlanmış bir ziyareti olup olmadığıdır.
 
 - `PATCH /api/businesses/{businessID}/visits/{visitID}` müşteri, tarih veya hizmet listesini düzeltir. `DELETE` ziyareti iptal eder. Sahip tüm işletme ziyaretlerini, çalışan kendi kayıtlarını değiştirebilir. İptaller aktif geçmişte görünmez.
 - `GET /api/businesses/{businessID}/employees` aktif çalışanları listeler. Sahip `DELETE /api/businesses/{businessID}/employees/{membershipID}` ile çalışanın erişimini kapatır. Önceki ziyaret ve onaylar korunur.

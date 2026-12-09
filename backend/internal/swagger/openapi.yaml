@@ -838,6 +838,37 @@ paths:
         '401': { description: Kimlik doğrulanamadı }
         '404': { description: Kayıt bulunamadı veya erişim yok }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/visits/{visitID}/return-rating:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - name: visitID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    put:
+      tags: [Visits]
+      summary: Ziyareti kaydeden işletme üyesi olarak geri dönüş ihtimalini değerlendirir
+      description: Müşterinin değerlendirme anından sonraki 30 gün içinde geri dönme ihtimaline ilişkin isteğe bağlı yanıtı kaydeder.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [likelihood]
+              additionalProperties: false
+              properties:
+                likelihood: { type: string, enum: [low, medium, high, unsure] }
+      responses:
+        '204': { description: Değerlendirme kaydedildi }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Aktif ziyaret veya müşteri bulunamadı ya da erişim yok }
+        '500': { $ref: '#/components/responses/ServerError' }
 components:
   securitySchemes:
     bearerAuth:

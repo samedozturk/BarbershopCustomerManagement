@@ -97,6 +97,14 @@ func (r repository) changeVisit(ctx context.Context, businessID, userID, visitID
 	if err != nil {
 		return err
 	}
+	if correction == nil || correction.CustomerID != nil {
+		if _, err := tx.Exec(ctx, `DELETE FROM visit_return_ratings r USING visits v
+			WHERE r.business_id = $1 AND r.visit_id = $2 AND v.business_id = r.business_id
+				AND v.id = r.visit_id AND (v.cancelled_at IS NOT NULL OR v.customer_id <> r.customer_id)`,
+			businessID, visitID); err != nil {
+			return err
+		}
+	}
 	return tx.Commit(ctx)
 }
 

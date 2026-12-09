@@ -86,6 +86,7 @@ func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail f
 	mux.Handle("GET /api/businesses/{businessID}/visit-statistics", authHandler.RequireAuth(visitHandler.Statistics()))
 	mux.Handle("POST /api/businesses/{businessID}/visits", authHandler.RequireAuth(visitHandler.CreateManualVisit()))
 	mux.Handle("PATCH /api/businesses/{businessID}/visits/{visitID}", authHandler.RequireAuth(visitHandler.ChangeVisit()))
+	mux.Handle("PUT /api/businesses/{businessID}/visits/{visitID}/return-rating", authHandler.RequireAuth(visitHandler.RateReturn()))
 	mux.Handle("DELETE /api/businesses/{businessID}/visits/{visitID}", authHandler.RequireAuth(visitHandler.ChangeVisit()))
 	mux.Handle("GET /api/businesses/{businessID}/service-sessions", authHandler.RequireAuth(visitHandler.ListSessions()))
 	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm", authHandler.RequireAuth(visitHandler.ConfirmSession()))
