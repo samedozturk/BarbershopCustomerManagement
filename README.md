@@ -23,9 +23,8 @@ BarbershopCustomerManagement/
 │   ├── migrations/                     # Sıralı SQL veritabanı değişiklikleri
 │   └── go.mod, go.sum                  # Go bağımlılıkları
 ├── scripts/
-│   ├── backend.sh                      # Veritabanı ve API'yi başlatır
-│   ├── frontend.sh                     # Arayüzü başlatır
-│   └── migrate.sh                      # SQL migration'larını uygular
+│   ├── start.sh                        # Veritabanı, API ve arayüzü başlatır
+│   └── migrate.sh                      # Eksik SQL migration'larını uygular
 ├── frontend/
 │   ├── src.jsx, style.css              # Şimdiki küçük arayüz
 │   └── package.json                    # React/Vite bağımlılıkları ve komutları
@@ -55,21 +54,16 @@ BarbershopCustomerManagement/
 
 ## Çalıştırma
 
-- İlk kurulumda `.env.example` dosyasını `.env` olarak kopyala, değerleri düzenle ve `.env` içindeki `JWT_SECRET` değerini `openssl rand -hex 32` çıktısıyla doldur.
-- Yeni/boş veritabanında tüm migration'ları sırayla uygula:
-
-  ```bash
-  ./scripts/migrate.sh --all
-  ```
-
-- Mevcut veritabanını yükseltirken yalnızca uygulanmamış dosyayı ver: `./scripts/migrate.sh 003_business_invitations.sql`. Uygulanmış migration dosyalarını değiştirme.
-- Backend ve veritabanı için bir terminalde `./scripts/backend.sh`; arayüz için ikinci terminalde `./scripts/frontend.sh` çalıştır. Durdurmak için ilgili terminalde `Ctrl+C` kullan. Veritabanı verisi Docker volume'unda kalır.
+- İlk kurulumda `.env.example` dosyasını `.env` olarak kopyala, değerleri düzenle ve `JWT_SECRET` değerini `openssl rand -hex 32` çıktısıyla doldur.
+- Projeyi `./scripts/start.sh` ile başlat. Komut PostgreSQL'i hazırlar, eksik migration'ları sırayla uygular ve backend ile frontend hazır olunca erişim adreslerini yazar. İki uygulama arka planda çalışır.
+- Aynı komutu yeniden çalıştırmak backend ve frontend'i yeniden başlatır. `./scripts/start.sh stop` uygulamaları durdurur. PostgreSQL ve verileri kalır.
+- İlk çalıştırmada mevcut şemadaki eski migration'lar tanınıp kaydedilir. Sonraki çalıştırmalarda yalnızca kayıtlı olmayan dosyalar uygulanır. Uygulanmış SQL dosyaları değiştirilmemeli.
 
 API isteklerini Postman'de denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Önce `Authentication / Register` isteğini çalıştır; yeni test hesabı ve token oluşturur. `Businesses / Create business (owner)` ile işletme oluşturup kullanıcıyı owner olarak ekle; ardından `List my businesses` isteğiyle üyeliklerini gör. Davet akışını `Create employee invitation`, `Register invited employee` ve `Accept invitation` istekleriyle dene. En sondaki `Cleanup (destructive)` grubu işletmeyi ve ilişkili verileri kalıcı olarak siler. Test parolasını Postman koleksiyon değişkenlerinden ayarla.
 
 API uçlarını Swagger UI ile inceleyip denemek için backend çalışırken `http://localhost:8080/swagger/` adresini aç. OpenAPI tanımı `backend/internal/swagger/openapi.yaml` dosyasındadır. Swagger UI arayüzü CDN'den yüklendiği için sayfanın arayüzü internet bağlantısı gerektirir.
 
-API istekleri ve uygulama hataları backend terminaline JSON biçiminde yazılır; şu an loglar dosyaya kaydedilmez. Parola ve token gibi gizli bilgiler loglanmaz.
+Backend logları standart çıktıya JSON biçiminde yazılır. Arka planda başlatıldığında uygulama çıktısı terminale basılmaz veya dosyaya kaydedilmez.
 
 Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 istekle sınırlıdır. Limit süreç belleğinde tutulur; `429` yanıtındaki `Retry-After` başlığı bekleme süresini saniye olarak verir. İstemci IP'si `RemoteAddr` üzerinden alınır; güvenilir proxy yapılandırması yapılmadan `X-Forwarded-For` kullanılmaz.
 
@@ -77,9 +71,11 @@ Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 ist
 
 `POST /api/auth/register` ve `POST /api/auth/login` uçları `{ "email": "...", "password": "..." }` JSON gövdesi alır. `GET /api/auth/me`, `Authorization: Bearer <token>` başlığını doğrular. `POST /api/businesses`, `{ "name": "..." }` gövdesiyle işletme oluşturur ve token sahibini aynı veritabanı işlemi içinde `owner` olarak ekler. `GET /api/businesses`, yalnızca token sahibinin üye olduğu işletmeleri döndürür. İşletme sahibi 72 saat geçerli tek kullanımlık davet oluşturabilir; `GET /api/businesses/{businessID}/invitations` kabul edilmemiş davetleri durumlarıyla listeler, token'ı döndürmez. Owner daveti bu listeden aldığı ID ile iptal edebilir; giriş yapan çalışan token’ı kabul ederek `employee` olarak eklenir. `GET /api/businesses/{businessID}/services` işletme üyelerine kataloğu gösterir; çalışanlar yalnızca aktif hizmetleri görür. Owner `POST` ile hizmet ekler, `PUT /api/businesses/{businessID}/services/{serviceID}` ile ad/fiyat/aktif durumunu günceller. İnsan kullanımındaki `GET /api/businesses/{businessID}/customers?q=...` müşterileri arayıp sayfalı döndürür; `POST /api/businesses/{businessID}/visits` manuel ziyaret oluşturur. `GET /api/businesses/{businessID}/visits` işletmenin ziyaretlerini, `GET /api/businesses/{businessID}/customers/{customerID}/visits` ise bir müşterinin ziyaret geçmişini hizmetler ve toplam tutarlarıyla sayfalı döndürür. Bu liste uçlarında `page` varsayılanı 1, `page_size` varsayılanı 20 ve en yüksek sayfa boyutu 50’dir; yanıt `items`, `page`, `page_size` ve `total` alanlarını içerir. AI uçları `POST /api/businesses/{businessID}/ai/customer-match` yüz embedding'iyle adayları sıralar, `POST /api/businesses/{businessID}/ai/service-sessions` tamamlanan oturumu onaya gönderir. Berber `GET /api/businesses/{businessID}/service-sessions` ile bekleyenleri listeler; `POST .../{sessionID}/confirm` onaylar, `POST .../{sessionID}/dismiss` reddeder. `DELETE /api/businesses/{businessID}` yalnızca owner tarafından çağrılabilir ve işletmenin ilişkili müşteri, bekleyen hizmet oturumu, ziyaret, hizmet, üyelik ve davet verilerini kalıcı olarak siler.
 
-### Kayıtları yönetme
+### Gelir özeti
 
-Mevcut veritabanına `./scripts/migrate.sh 005_record_lifecycle.sql` ile kayıt yönetimi migration'ını uygula.
+`GET /api/businesses/{businessID}/revenue-summary` işletme üyelerine seçilen aralıktaki `visit_count` ve `total_amount` değerlerini döndürür. `from` ve `to` saat dilimi içeren RFC3339 değerleridir. Başlangıç dahil, bitiş hariçtir. İptal edilen ziyaretler sayılmaz ve tutar ziyaretlerde kayıtlı hizmet fiyatlarından hesaplanır.
+
+### Kayıtları yönetme
 
 - `PATCH /api/businesses/{businessID}/visits/{visitID}` müşteri, tarih veya hizmet listesini düzeltir. `DELETE` ziyareti iptal eder. Sahip tüm işletme ziyaretlerini, çalışan kendi kayıtlarını değiştirebilir. İptaller aktif geçmişte görünmez.
 - `GET /api/businesses/{businessID}/employees` aktif çalışanları listeler. Sahip `DELETE /api/businesses/{businessID}/employees/{membershipID}` ile çalışanın erişimini kapatır. Önceki ziyaret ve onaylar korunur.
@@ -93,7 +89,7 @@ Kayıt yönetimi entegrasyon testini çalıştırmak için migration'ları ayrı
 
 ### E-posta ile parola sıfırlama
 
-`005_record_lifecycle.sql` sonrasında `./scripts/migrate.sh 006_email_password_reset.sql` komutunu çalıştır. `.env` dosyasında `RESEND_API_KEY` ve Resend'de doğrulanmış alan adına ait `RESEND_FROM` değerini ayarla. Örnek gönderici `RESEND_FROM='Berber Takibi <hesap@ornek.com>'`. İki ayar da boşsa parola sıfırlama e-postası kapalıdır.
+`.env` dosyasında `RESEND_API_KEY` ve Resend'de doğrulanmış alan adına ait `RESEND_FROM` değerini ayarla. Örnek gönderici `RESEND_FROM='Berber Takibi <hesap@ornek.com>'`. İki ayar da boşsa parola sıfırlama e-postası kapalıdır.
 
 1. `POST /api/auth/password/reset/request` adresine `{"email":"..."}` gönder. Kuyruğa alınan istekler için `202` döner. Aktif kayıt varsa ve sınırlar uygunsa kod kayıtlı adrese gönderilir.
 2. `POST /api/auth/password/reset` adresine `{"email":"...","code":"...","new_password":"..."}` gönder. Kod 15 dakika geçerlidir. Sıfırlama kodu tüketir ve eski tokenları geçersiz kılar.

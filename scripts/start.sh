@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
+
+fail() { printf '%s\n' "$*" >&2; exit 1; }
+
+case "${1:-start}" in start|stop) ;; *) fail "Kullanım: $0 [start|stop]";; esac
+[[ $# -le 1 ]] || fail "Kullanım: $0 [start|stop]"
+
+umask 077
+root=$PWD
+runtime="$root/.run"
+mkdir -p "$runtime"
+exec 9>"$runtime/start.lock"
+flock -n 9 || fail 'Başka bir başlatma veya durdurma işlemi sürüyor.'
+
+process_stamp() {
+    local stat
+    local -a fields
+    IFS= read -r stat 2>/dev/null < "/proc/$1/stat" || return 1
+    read -ra fields <<< "${stat##*) }"
+    [[ ${fields[0]:-Z} != Z && -n ${fields[19]:-} ]] || return 1
+    printf '%s\n' "${fields[19]}"
+}
+
+stop_process() {
+    local pid=$1 stamp=$2
+    [[ $(process_stamp "$pid") == "$stamp" ]] || return 0
+    kill -TERM "$pid" 2>/dev/null || true
+    for ((i=0; i<30; i++)); do
+        [[ $(process_stamp "$pid") == "$stamp" ]] || return 0
+        sleep 0.1
+    done
+    return 1
+}
+
+stop_managed() {
+    local pid stamp file="$runtime/$1.pid"
+    if [[ -f "$file" ]]; then
+        if read -r pid stamp < "$file" && [[ "$pid" =~ ^[1-9][0-9]*$ && "$stamp" =~ ^[0-9]+$ ]]; then
+            stop_process "$pid" "$stamp" || return 1
+        fi
+        rm -f -- "$file"
+    fi
+}
+
+if [[ ${1:-start} == stop ]]; then
+    stop_managed frontend && stop_managed backend || fail 'Uygulama süreci durdurulamadı.'
+    printf 'Backend ve frontend durduruldu. PostgreSQL çalışmaya devam ediyor.\n'
+    exit 0
+fi
+
+[[ -f .env ]] || fail 'Önce .env.example dosyasını .env olarak kopyalayıp değerleri ayarla.'
+(
+    source .env
+    : "${JWT_SECRET:?JWT_SECRET .env içinde tanımlı olmalı}"
+    [[ ${#JWT_SECRET} -ge 32 ]] || fail 'JWT_SECRET en az 32 karakter olmalı.'
+    : "${DATABASE_URL:?DATABASE_URL .env içinde tanımlı olmalı}"
+)
+
+if [[ ! -x frontend/node_modules/.bin/vite ]]; then
+    (cd frontend && npm ci --no-audit --no-fund >/dev/null)
+fi
+(cd backend && go build -o "$runtime/api.next" ./cmd/api)
+
+# Adopt only the previous repository launchers; leave other listeners alone.
+stop_legacy_listener() {
+    local port=$1 service=$2 pid cwd exe stamp listeners
+    listeners=$(ss -Hltnp "sport = :$port")
+    [[ -n "$listeners" ]] || return 0
+    while read -r pid; do
+        [[ -n "$pid" ]] || continue
+        stamp=$(process_stamp "$pid") || continue
+        cwd=$(readlink -f "/proc/$pid/cwd") || continue
+        exe=$(readlink "/proc/$pid/exe") || continue
+        if [[ "$service" == backend && "$cwd" == "$root/backend" &&
+              ( "$exe" == */go-build/*/api || "$exe" == "$runtime/api" ) ]]; then
+            stop_process "$pid" "$stamp" || fail "Backend durdurulamadı ($port)."
+        elif [[ "$service" == frontend && "$cwd" == "$root/frontend" && "${exe##*/}" == node ]] &&
+             grep -zFxq -e "$root/frontend/node_modules/.bin/vite" -e "$root/frontend/node_modules/vite/bin/vite.js" "/proc/$pid/cmdline"; then
+            stop_process "$pid" "$stamp" || fail "Frontend durdurulamadı ($port)."
+        fi
+    done < <(printf '%s\n' "$listeners" | grep -oE 'pid=[0-9]+' | cut -d= -f2 | sort -u)
+    [[ -z $(ss -Hltn "sport = :$port") ]] || fail "$port portu başka bir süreç tarafından kullanılıyor."
+}
+
+stop_managed frontend && stop_managed backend || fail 'Önceki uygulama süreci durdurulamadı.'
+stop_legacy_listener 8080 backend
+stop_legacy_listener 5173 frontend
+
+docker compose up -d --wait db >/dev/null 2>&1 ||
+    fail 'PostgreSQL başlatılamadı. Ayrıntı: docker compose logs db'
+if ! migration_output=$(./scripts/migrate.sh); then
+    printf '%s\n' "$migration_output" >&2
+    fail 'Migration işlemi tamamlanamadı.'
+fi
+[[ -z "$migration_output" ]] || printf '%s\n' "$migration_output"
+mv -f -- "$runtime/api.next" "$runtime/api"
+
+cleanup_on_error() {
+    local exit_status=$?
+    if (( exit_status != 0 )); then
+        stop_managed frontend || true
+        stop_managed backend || true
+    fi
+}
+trap cleanup_on_error EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Direct executables keep each component under one PID. Close the launch lock in both children.
+(
+    set -a
+    source .env
+    set +a
+    cd backend
+    exec nohup "$runtime/api"
+) </dev/null >/dev/null 2>&1 9>&- &
+backend_pid=$!
+printf '%s %s\n' "$backend_pid" "$(process_stamp "$backend_pid")" > "$runtime/backend.pid"
+(cd frontend && exec nohup ./node_modules/.bin/vite --host 127.0.0.1 --port 5173 --strictPort) </dev/null >/dev/null 2>&1 9>&- &
+frontend_pid=$!
+printf '%s %s\n' "$frontend_pid" "$(process_stamp "$frontend_pid")" > "$runtime/frontend.pid"
+
+wait_ready() {
+    local name=$1 pid=$2 url=$3
+    for ((i=0; i<30; i++)); do
+        process_stamp "$pid" >/dev/null || fail "$name başlatılamadı ($url)."
+        if curl --noproxy '*' -fsS --max-time 1 "$url" >/dev/null 2>&1; then
+            process_stamp "$pid" >/dev/null || fail "$name başlatılamadı ($url)."
+            return
+        fi
+        sleep 0.25
+    done
+    fail "$name yanıt vermedi ($url)."
+}
+wait_ready Backend "$backend_pid" http://127.0.0.1:8080/api/health
+wait_ready Frontend "$frontend_pid" http://127.0.0.1:5173/
+printf 'Backend   http://localhost:8080\nFrontend  http://localhost:5173\nSwagger   http://localhost:8080/swagger/\nPostgreSQL %s\n' "$(docker compose port db 5432)"

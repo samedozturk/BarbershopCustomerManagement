@@ -469,6 +469,42 @@ paths:
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme üyeliği veya aynı işletmedeki müşteri bulunamadı }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/revenue-summary:
+    get:
+      tags: [Visits]
+      summary: İşletmenin seçilen aralıktaki ziyaret sayısını ve gelirini döndürür
+      description: Başlangıç dahil, bitiş hariçtir. İptal edilen ziyaretler dışarıda kalır ve kayıtlı hizmet fiyatları kullanılır.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: businessID
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: from
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+          example: '2026-01-01T00:00:00+03:00'
+        - name: to
+          in: query
+          required: true
+          schema: { type: string, format: date-time }
+          example: '2026-02-01T00:00:00+03:00'
+      responses:
+        '200':
+          description: Gelir özeti
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [visit_count, total_amount]
+                properties:
+                  visit_count: { type: integer, format: int64, example: 6 }
+                  total_amount: { type: string, example: '850.50' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/visits:
     parameters:
       - name: businessID

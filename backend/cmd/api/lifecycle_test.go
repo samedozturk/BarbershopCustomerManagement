@@ -132,6 +132,20 @@ func TestRecordLifecycle(t *testing.T) {
 		t.Fatal("business history did not exclude cancellation and anonymize the remaining visit")
 	}
 
+	revenueRange := "/revenue-summary?from=2026-01-01T13:00:00%2B03:00&to=2027-01-01T00:00:00Z"
+	summary := request("GET", shop+revenueRange, clerk, "", 200)
+	if summary["visit_count"] != float64(1) || summary["total_amount"] != "140.75" {
+		t.Fatal("revenue excludes cancelled visits and counts each remaining visit once at its stored prices")
+	}
+	emptyRange := "/revenue-summary?from=2026-01-01T09:00:00Z&to=2026-01-01T10:00:00Z"
+	summary = request("GET", shop+emptyRange, owner, "", 200)
+	if summary["visit_count"] != float64(0) || summary["total_amount"] != "0.00" {
+		t.Fatal("revenue range should exclude the end timestamp and return zero for an empty range")
+	}
+	request("GET", otherShop+revenueRange, clerk, "", 404)
+	request("GET", shop+revenueRange, "", "", 401)
+	request("GET", shop+"/revenue-summary?from=2026-01-02T00:00:00Z&to=2026-01-01T00:00:00Z", owner, "", 400)
+
 	request("POST", "/auth/password/reset/request", "", `{"email":"unknown@example.test"}`, 202)
 	request("POST", "/auth/password/reset/request", "", fmt.Sprintf(`{"email":%q}`, email), 202)
 	var code string
