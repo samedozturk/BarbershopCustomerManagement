@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"barbershop/internal/platform/database"
 )
@@ -100,6 +101,38 @@ func TestWeeklyForecastStorage(t *testing.T) {
 	if err != nil || visits != 1 || cents != 2550 || !visitDrop || revenueDrop || alerts != 1 {
 		t.Fatalf("unexpected weekly outcome: %d visits, %d cents, drops %v/%v, %d alerts: %v",
 			visits, cents, visitDrop, revenueDrop, alerts, err)
+	}
+
+	exec(`INSERT INTO weekly_forecasts
+		(business_id, week_start, visit_low, visit_high, revenue_low_cents, revenue_high_cents, created_at)
+		VALUES ($1, '2025-01-13', 0, 1, 0, 2000, '2025-01-12T12:00:00Z')`, shop)
+	exec(`WITH historical_visits AS (
+		INSERT INTO visits (business_id, customer_id, visited_at)
+		SELECT c.business_id, c.id, d.at FROM customers c
+		CROSS JOIN (VALUES ('2024-12-20T09:00:00Z'::timestamptz), ('2024-12-27T09:00:00Z'), ('2025-01-03T09:00:00Z')) d(at)
+		WHERE c.business_id = $1
+		RETURNING business_id, id, visited_at
+	)
+	INSERT INTO visit_services (business_id, visit_id, service_id, price)
+	SELECT h.business_id, h.id, s.id,
+		CASE h.visited_at::date WHEN '2024-12-20' THEN 15 WHEN '2024-12-27' THEN 20 ELSE 30 END
+	FROM historical_visits h JOIN services s ON s.business_id = h.business_id AND s.name = 'A'`, shop)
+	var closedShop, recentLow, recentHigh int64
+	var closedWeek time.Time
+	var visitStatus, revenueStatus string
+	var withinRecent, created bool
+	err = tx.QueryRow(ctx, report("finalize_weekly_forecast.sql", shop, "2025-01-13", 0)).
+		Scan(&closedShop, &closedWeek, &visits, &cents, &visitStatus, &revenueStatus, &recentLow, &recentHigh, &withinRecent, &created)
+	if err != nil || visitStatus != "within" || revenueStatus != "above" || !created ||
+		!withinRecent || recentLow != 1500 || recentHigh != 3000 {
+		t.Fatalf("unexpected upper-bound or historical comparison: %s/%s, recent %d–%d (%v), alert %v: %v",
+			visitStatus, revenueStatus, recentLow, recentHigh, withinRecent, created, err)
+	}
+	var revenueRise bool
+	err = tx.QueryRow(ctx, `SELECT revenue_above_expected AND NOT visits_above_expected
+		FROM weekly_forecast_alerts WHERE business_id = $1 AND week_start = '2025-01-13'`, shop).Scan(&revenueRise)
+	if err != nil || !revenueRise {
+		t.Fatalf("alert did not store the revenue rise: %v", err)
 	}
 
 	exec(`WITH recipient AS (

@@ -133,20 +133,34 @@ def weekly_comparison(
     for name, label, unit in (("visit_count", "visits", 1), ("revenue_cents", "revenue_tl", 100)):
         (_, actual, _, _, lower, upper), padding = forecasts[name]
         lower, upper = max(0, lower - padding), upper + padding
+        status = "below" if actual < lower else "above" if actual > upper else "within"
         comparison[label] = {
-            "actual": actual / unit, "expected_low": lower / unit, "expected_high": upper / unit,
+            "actual": actual / unit, "expected_low": lower / unit, "expected_high": upper / unit, "status": status,
         }
-        if actual < lower:
-            comparison["alerts"].append(f"{label}_below_expected")
+        if status != "within":
+            comparison["alerts"].append(f"{label}_{status}_expected")
 
     visit_count = forecasts["visit_count"][0][1]
     recent_tickets = []
+    recent_totals = []
     for offset in range(7, 57, 7):
         values = [row.values for row in days[-offset - 7:-offset]]
         if len(values) == 7 and all(value is not None for value in values):
-            visits = sum(value[0] for value in values)
+            visits = sum(count for count, _ in values)
+            revenue = sum(cents for _, cents in values)
+            if offset <= 28:
+                recent_totals.append(revenue)
             if visits:
-                recent_tickets.append(sum(value[1] for value in values) / visits)
+                recent_tickets.append(revenue / visits)
+
+    comparison["recent_weekly_revenue_tl"] = None
+    if len(recent_totals) == 4:
+        low, high = min(recent_totals), max(recent_totals)
+        comparison["recent_weekly_revenue_tl"] = {
+            "low": low / 100,
+            "high": high / 100,
+            "within_recent_range": low <= forecasts["revenue_cents"][0][1] <= high,
+        }
 
     comparison["revenue_per_visit_tl"] = None
     if visit_count and len(recent_tickets) >= 4:

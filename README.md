@@ -154,7 +154,7 @@ analytics/output/.venv/bin/python analytics/shop_forecast.py \
 
 Komut 1, 7 ve 30 takvim günü için ziyaret sayısını ve toplam geliri ayrı ayrı değerlendirir. Takip eden dönemle çakışan eğitim ve aralık ayarı hedefleri çıkarılır. Gelecek dönemden özellik olarak yalnızca bilinen kapanış ve bayram tarihleri kullanılır. Bilinmeyen bir gün içeren hedef aralık skora girmez. Ziyaret hatası geliş, gelir hatası TL cinsindendir. Çıktı bir model değerlendirme raporudur. API'de henüz işletmelere sunulmaz.
 
-JSON raporunda `metrics` değerlendirme ölçümlerini, `latest_week` dosyadaki son yedi günün karşılaştırmasını içerir. Ziyaret sayısı veya toplam gelir, dönem başlamadan önceki verilerle hesaplanan tahmin aralığının alt sınırının altına düşerse ilgili uyarı eklenir. Önceki sekiz haftadan en az dördünde eksiksiz kayıt ve ziyaret varsa, haftalık ziyaret başına gelir onların en düşük ve en yüksek değerleriyle karşılaştırılır. Son yedi günde eksik kayıt varsa veya o dönem için test tahmini yoksa `latest_week` boş kalır.
+JSON raporunda `metrics` değerlendirme ölçümlerini, `latest_week` dosyadaki son yedi günün karşılaştırmasını içerir. Ziyaret sayısı ve toplam gelir, tahmin aralığının altında, içinde veya üstünde olarak işaretlenir. Aralığın dışındaki her ölçüm için uyarı eklenir. Önceki dört hafta eksiksizse toplam gelir onların en düşük ve en yüksek haftalık gelirleriyle de karşılaştırılır. Önceki sekiz haftadan en az dördünde eksiksiz kayıt ve ziyaret varsa, ziyaret başına gelir de karşılaştırılır. Son yedi günde eksik kayıt varsa veya o dönem için test tahmini yoksa `latest_week` boş kalır.
 
 Gelir için `recent_ticket_comparison`, beklenen ziyaret sayısı ile önceki 28 takvim günündeki kayıtlı ziyaret başına ortalama gelirin çarpımını değerlendirir. Ziyaret tahmini yöntemi, her süre için test döneminden önceki aralık ayarı verisinde düşük hatayı veren yöntemdir. Gelir yöntemlerinin ortalama mutlak hataları aynı test pencerelerinde TL olarak karşılaştırılır. Bu deney nokta tahminini ölçer. Haftalık uyarı, mevcut aralıklı tahmini kullanır.
 
@@ -168,11 +168,13 @@ python3 analytics/weekly_forecasts.py --business-id 1 --week-start 2026-12-14 \
 python3 analytics/weekly_forecasts.py --business-id 1 --week-start 2026-12-14 finalize
 ```
 
-Tahmini hafta başlamadan kaydet. İlk aralık korunur. `finalize` komutunu hafta kapandıktan ve kayıtların tam olduğu doğrulandıktan sonra çalıştır. Komut iptal edilmemiş gelişleri ve ziyaret anındaki hizmet fiyatlarını toplar. Geliş sayısı veya gelir kendi tahmin aralığının altına düşerse aynı işlemde tek uyarı oluşturur. Aynı haftayı tekrar kapatmak ikinci uyarı oluşturmaz.
+Tahmini hafta başlamadan kaydet. İlk aralık korunur. `finalize` komutunu hafta kapandıktan ve kayıtların tam olduğu doğrulandıktan sonra çalıştır. Komut iptal edilmemiş gelişleri ve ziyaret anındaki hizmet fiyatlarını toplar. Kapanış özeti her ölçümün tahmin aralığının altında, içinde veya üstünde olduğunu gösterir. Aralığın dışında kalan ölçümler aynı işlemde tek uyarıya yazılır. Gelir, önceki dört takvim haftasının ziyaret kayıtlarından hesaplanan en düşük ve en yüksek haftalık gelirle de karşılaştırılır. Kayıt bulunmayan haftaların kayıtlı geliri sıfır kabul edilir. Aynı haftayı tekrar kapatmak ikinci uyarı oluşturmaz.
 
 Tahmin üretimi ve kapanış komutunu çalıştırma şimdilik elle yapılır. İşletme üyesi bazında `notified_at` ve `seen_at` ayrı saklanabilir. Arayüz bu sayede bildirimi gönderilmiş olsa bile henüz görülmemiş uyarılara öncelik verebilir.
 
 ### Kayıtları yönetme
+
+`009_service_chairs.sql` kamera entegrasyonu için işletme içinde sabit koltuk atamasını tanımlar. Bir üyeliğin tek koltuğu, her koltuğun tek kamerası vardır. Kamera olaylarını bu atamayla eşleştirme ve atamayı uygulamadan yönetme adımları kamera entegrasyonunda yapılacak.
 
 `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` ziyareti kaydeden aktif üyenin müşterinin sonraki 30 gün içinde geri dönme olasılığına ilişkin isteğe bağlı görüşünü saklar. İstek gövdesi örneği `{"likelihood":"high"}`. Seçenekler `low`, `medium`, `high` ve `unsure`. Ziyaret başına son yanıt ve zamanı saklanır. Tahmin eğitiminde bu görüş ancak değerlendirme zamanından sonra girdi olabilir. Gerçek hedef, müşterinin sonraki 30 günde tamamlanmış bir ziyareti olup olmadığıdır.
 

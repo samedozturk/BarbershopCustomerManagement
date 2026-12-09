@@ -30,8 +30,16 @@ class ShopForecastTest(unittest.TestCase):
         self.assertEqual(result["alerts"], ["visits_below_expected"])
         self.assertEqual(result["visits"]["expected_low"], 8)
         self.assertEqual(result["revenue_tl"]["expected_low"], 1050)
+        self.assertEqual(result["revenue_tl"]["status"], "within")
+        self.assertFalse(result["recent_weekly_revenue_tl"]["within_recent_range"])
         self.assertTrue(result["revenue_per_visit_tl"]["within_recent_range"])
         self.assertEqual(result["revenue_per_visit_tl"]["actual"], 150)
+
+        days[-7:] = [replace(row, values=(1, 30_000)) for row in days[-7:]]
+        forecasts["revenue_cents"] = ((last_week, 210_000, 100_000, 100_000, 80_000, 190_000), 5_000)
+        result = weekly_comparison(days, forecasts)
+        self.assertIn("revenue_tl_above_expected", result["alerts"])
+        self.assertTrue(result["recent_weekly_revenue_tl"]["within_recent_range"])
 
         days[-1] = replace(days[-1], values=None)
         self.assertIsNone(weekly_comparison(days, forecasts))
