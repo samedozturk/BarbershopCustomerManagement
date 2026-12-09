@@ -28,7 +28,7 @@ BarbershopCustomerManagement/
 ├── frontend/
 │   ├── src.jsx, style.css              # Şimdiki küçük arayüz
 │   └── package.json                    # React/Vite bağımlılıkları ve komutları
-├── analytics/                          # Sonra: Python analiz/tahmin servisi
+├── analytics/                          # Günlük müşteri tahmininin referans ölçümü
 ├── reports/                            # Haftalık raporlar; Git tarafından izlenmez
 │   └── 1. hafta/
 ├── postman/                            # Yerel API test koleksiyonu; Git tarafından izlenmez
@@ -40,7 +40,7 @@ BarbershopCustomerManagement/
 └── README.md
 ```
 
-`customer`, `visit`, `prediction` ve `analytics` klasörleri ihtiyaç doğduğunda açılacak; şimdilik planlanan yerlerini gösteriyor. AI tahminleri Python tarafında çalışır; Go `prediction` özelliği gerektiğinde Python servisiyle iletişim kurar.
+Günlük müşteri tahmininin referans ölçümü şimdilik `analytics/` içindeki yerel Python komutuyla çalışır. Eğitilmiş bir model API’ye eklendiğinde Go tarafındaki `prediction` özelliği ayrıca kurulabilir.
 
 ### Kod düzeni kuralları
 
@@ -82,6 +82,19 @@ Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 ist
 Karşılaştırma varsayılan olarak hemen önceki eşit uzunluktaki dönemdir. Takvim ayları için örneğin `compare_from=2026-02-01&compare_to=2026-03-01` gönderilebilir. İptal edilen ziyaretler ve katalogdaki sonraki fiyat değişiklikleri hesapları etkilemez.
 
 İlk ziyareti dönem içinde olan müşteriler yeni, dönemden önce de gelmiş olanlar tekrar gelen olarak sayılır. Tipik ziyaret aralığı medyanla hesaplanır. Dönem sonuna göre 60 gün veya daha uzun süredir gelmeyen müşteri listesi `page` ve `page_size` ile sayfalanır. Silinmiş müşteri profilleri müşteri istatistiklerine girmez. Korunan ziyaret ve ücretleri gelir hesaplarında kalır.
+
+### Günlük müşteri tahmini için referans ölçüm
+
+Yerel PostgreSQL çalışırken proje kökünde aşağıdaki komutu kullan. İşletme kimliğini ve kayıtları tam tuttuğun geçmiş tarih aralığını seç. `--to` günü aralığa dahil değildir.
+
+```bash
+python3 analytics/daily_baseline.py --business-id 1 --from 2026-01-01 --to 2026-04-01 \
+  --csv analytics/output/daily-customers.csv
+```
+
+Komut, İstanbul saatine göre her gün için iptal edilmemiş ziyaretlerdeki benzersiz müşteri sayısını çıkarır. Seçilen aralıkta ziyaret kaydı olmayan günler sıfırdır. Kayıtları eksik olduğunu bildiğin günleri `--exclude-date YYYY-MM-DD` ile hariç tutabilirsin. Bugün henüz tamamlanmadığı için değerlendirmeye girmez.
+
+Her gün için önceki dört aynı hafta gününün medyanından tahmin üretilir. Çıktı değerlendirilebilen gün sayısını ve müşteri/gün cinsinden ortalama mutlak hatayı gösterir. İsteğe bağlı CSV yalnızca tarih ve günlük sayıları içerir. Örnekteki çıktı dizini Git dışında kalır. Bu komut, yerel veritabanına erişimi olan geliştirici içindir.
 
 ### Kayıtları yönetme
 

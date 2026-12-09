@@ -7,3 +7,5 @@
 !.env.example
 
 /.run/
+/analytics/output/
+/analytics/__pycache__/
