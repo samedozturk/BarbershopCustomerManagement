@@ -98,8 +98,15 @@ func validateRecordInput(input *confirmInput) error {
 			input.NewCustomer.Phone = &phone
 		}
 	}
-	seen := make(map[int64]struct{}, len(input.Services))
-	for _, id := range input.Services {
+	return validateServiceIDs(input.Services)
+}
+
+func validateServiceIDs(ids []int64) error {
+	if len(ids) == 0 {
+		return errInvalidInput
+	}
+	seen := make(map[int64]struct{}, len(ids))
+	for _, id := range ids {
 		if id < 1 {
 			return errInvalidInput
 		}

@@ -8,15 +8,17 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
-type queryRower interface {
+type accountStore interface {
+	Begin(context.Context) (pgx.Tx, error)
 	QueryRow(context.Context, string, ...any) pgx.Row
 }
 
-type repository struct{ db queryRower }
+type repository struct{ db accountStore }
 
 type user struct {
 	id           int64
 	passwordHash string
+	tokenVersion int64
 }
 
 func (r repository) create(ctx context.Context, email, passwordHash string) (int64, error) {
@@ -35,8 +37,8 @@ func (r repository) create(ctx context.Context, email, passwordHash string) (int
 func (r repository) findByEmail(ctx context.Context, email string) (user, error) {
 	var u user
 	err := r.db.QueryRow(ctx,
-		"SELECT id, password_hash FROM users WHERE email = $1",
+		"SELECT id, password_hash, token_version FROM users WHERE email = $1 AND deleted_at IS NULL",
 		email,
-	).Scan(&u.id, &u.passwordHash)
+	).Scan(&u.id, &u.passwordHash, &u.tokenVersion)
 	return u, err
 }

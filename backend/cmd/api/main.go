@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"fmt"
 	"log/slog"
 	"net/http"
@@ -32,16 +33,27 @@ func run() error {
 		return fmt.Errorf("JWT_SECRET en az 32 karakter olmalı")
 	}
 
+	sendResetMail, err := auth.NewResendSender(os.Getenv("RESEND_API_KEY"), os.Getenv("RESEND_FROM"))
+	if err != nil {
+		return err
+	}
 	db, err := database.New(os.Getenv("DATABASE_URL"))
 	if err != nil {
 		return err
 	}
 	defer db.Close()
 
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	slog.Info("api started", "address", "http://localhost:8080")
+	return http.ListenAndServe(":8080", logRequests(newMux(ctx, db, secret, sendResetMail)))
+}
+
+func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail func(context.Context, string, string) error) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/health", health.NewHandler(db))
 	mux.Handle("GET /swagger/", http.StripPrefix("/swagger/", swagger.NewHandler()))
-	authHandler := auth.NewHandler(db, os.Getenv("JWT_SECRET"))
+	authHandler := auth.NewHandler(db, secret)
 	businessHandler := business.NewHandler(db)
 	serviceHandler := services.NewHandler(db)
 	visitHandler := visits.NewHandler(db)
@@ -49,9 +61,14 @@ func run() error {
 	mux.Handle("POST /api/auth/register", ratelimit.New(5, time.Minute).Wrap(authHandler.Register()))
 	mux.Handle("POST /api/auth/login", ratelimit.New(10, time.Minute).Wrap(authHandler.Login()))
 	mux.Handle("GET /api/auth/me", authHandler.Me())
+	mux.Handle("POST /api/auth/password/reset/request", ratelimit.New(3, time.Minute).Wrap(authHandler.RequestPasswordReset(ctx, sendResetMail)))
+	mux.Handle("POST /api/auth/password/reset", ratelimit.New(5, time.Minute).Wrap(authHandler.ResetPassword()))
+	mux.Handle("DELETE /api/auth/me", ratelimit.New(5, time.Minute).Wrap(authHandler.RequireAuth(authHandler.DeleteAccount())))
 	mux.Handle("GET /api/businesses", authHandler.RequireAuth(businessHandler.List()))
 	mux.Handle("POST /api/businesses", authHandler.RequireAuth(businessHandler.Create()))
 	mux.Handle("DELETE /api/businesses/{businessID}", authHandler.RequireAuth(businessHandler.Delete()))
+	mux.Handle("GET /api/businesses/{businessID}/employees", authHandler.RequireAuth(businessHandler.Employees()))
+	mux.Handle("DELETE /api/businesses/{businessID}/employees/{membershipID}", authHandler.RequireAuth(businessHandler.Employees()))
 	mux.Handle("POST /api/businesses/{businessID}/invitations", authHandler.RequireAuth(businessHandler.CreateInvitation()))
 	mux.Handle("GET /api/businesses/{businessID}/invitations", authHandler.RequireAuth(businessHandler.ListInvitations()))
 	mux.Handle("DELETE /api/businesses/{businessID}/invitations/{invitationID}", authHandler.RequireAuth(businessHandler.RevokeInvitation()))
@@ -61,9 +78,13 @@ func run() error {
 	mux.Handle("PUT /api/businesses/{businessID}/services/{serviceID}", authHandler.RequireAuth(serviceHandler.Update()))
 	// İnsan kullanımı: mevcut müşteriyi arama ve ziyaret kaydı.
 	mux.Handle("GET /api/businesses/{businessID}/customers", authHandler.RequireAuth(customerHandler.Search()))
+	mux.Handle("PUT /api/businesses/{businessID}/customers/{customerID}", authHandler.RequireAuth(customerHandler.ChangeCustomer()))
+	mux.Handle("DELETE /api/businesses/{businessID}/customers/{customerID}", authHandler.RequireAuth(customerHandler.ChangeCustomer()))
 	mux.Handle("GET /api/businesses/{businessID}/customers/{customerID}/visits", authHandler.RequireAuth(visitHandler.ListCustomerVisits()))
 	mux.Handle("GET /api/businesses/{businessID}/visits", authHandler.RequireAuth(visitHandler.ListVisits()))
 	mux.Handle("POST /api/businesses/{businessID}/visits", authHandler.RequireAuth(visitHandler.CreateManualVisit()))
+	mux.Handle("PATCH /api/businesses/{businessID}/visits/{visitID}", authHandler.RequireAuth(visitHandler.ChangeVisit()))
+	mux.Handle("DELETE /api/businesses/{businessID}/visits/{visitID}", authHandler.RequireAuth(visitHandler.ChangeVisit()))
 	mux.Handle("GET /api/businesses/{businessID}/service-sessions", authHandler.RequireAuth(visitHandler.ListSessions()))
 	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm", authHandler.RequireAuth(visitHandler.ConfirmSession()))
 	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss", authHandler.RequireAuth(visitHandler.DismissSession()))
@@ -71,8 +92,7 @@ func run() error {
 	mux.Handle("POST /api/businesses/{businessID}/ai/customer-match", authHandler.RequireAuth(customerHandler.MatchFace()))
 	mux.Handle("POST /api/businesses/{businessID}/ai/service-sessions", authHandler.RequireAuth(visitHandler.CreateSession()))
 
-	slog.Info("api started", "address", "http://localhost:8080")
-	return http.ListenAndServe(":8080", logRequests(mux))
+	return mux
 }
 
 // shortcut: current endpoints don't stream or hijack; forward optional ResponseWriter interfaces if that changes.

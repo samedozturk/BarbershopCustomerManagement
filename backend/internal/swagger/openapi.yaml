@@ -102,6 +102,58 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
+    delete:
+      tags: [Authentication]
+      summary: Parolayı doğrulayıp hesabı siler ve tokenları geçersiz kılar
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [password], properties: { password: { type: string, format: password } } }
+      responses:
+        '204': { description: Hesap silindi }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/ServerError' }
+        '409': { description: Sahip olunan en az bir işletmede aktif çalışan var }
+  /api/auth/password/reset/request:
+    post:
+      tags: [Authentication]
+      summary: Parola sıfırlama kodunu e-posta ile ister
+      description: Geçerli e-posta biçimi için istek kabul edildiğinde hesap durumundan bağımsız aynı yanıt döner.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [email], properties: { email: { type: string, format: email, maxLength: 254 } } }
+      responses:
+        '202': { description: İstek kabul edildi }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '503': { description: E-posta servisi kapalı veya istek kuyruğu dolu }
+  /api/auth/password/reset:
+    post:
+      tags: [Authentication]
+      summary: E-postadaki tek kullanımlık kodla parolayı sıfırlar
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email, code, new_password]
+              properties:
+                email: { type: string, format: email }
+                code: { type: string, minLength: 22, maxLength: 22 }
+                new_password: { type: string, format: password, minLength: 12, maxLength: 72 }
+      responses:
+        '204': { description: Parola sıfırlandı ve eski tokenlar geçersiz kılındı }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kod geçersiz veya süresi dolmuş }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses:
     get:
       tags: [Businesses]
@@ -615,6 +667,116 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/Error' }
         '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/employees:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Businesses]
+      summary: İşletme sahibine aktif çalışanları listeler
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Aktif çalışanlar
+          content:
+            application/json:
+              schema: { type: array, items: { type: object, required: [membership_id, email], properties: { membership_id: { type: integer, format: int64 }, email: { type: string, format: email } } } }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Kayıt bulunamadı veya erişim yok }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/employees/{membershipID}:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - name: membershipID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    delete:
+      tags: [Businesses]
+      summary: İşletme sahibi olarak çalışanın üyeliğini kapatır
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Üyelik kapatıldı }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Kayıt bulunamadı veya erişim yok }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/customers/{customerID}:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - name: customerID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    put:
+      tags: [Customers]
+      summary: Müşterinin adını ve telefonunu günceller
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1 }, phone: { type: string, nullable: true } } }
+      responses:
+        '204': { description: Müşteri güncellendi }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Kayıt bulunamadı veya erişim yok }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      tags: [Customers]
+      summary: İşletme sahibi olarak müşteri profilini ve yüz verisini temizler
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Müşteri profili silindi ve ziyaretler korundu }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Kayıt bulunamadı veya erişim yok }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/visits/{visitID}:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+      - name: visitID
+        in: path
+        required: true
+        schema: { type: integer, format: int64, minimum: 1 }
+    patch:
+      tags: [Visits]
+      summary: Ziyareti işletme sahibi veya kaydeden çalışan olarak düzeltir
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { type: object, minProperties: 1, properties: { customer_id: { type: integer, format: int64, minimum: 1 }, visited_at: { type: string, format: date-time }, service_ids: { type: array, minItems: 1, uniqueItems: true, items: { type: integer, format: int64, minimum: 1 } } } }
+      responses:
+        '204': { description: Ziyaret düzeltildi }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Kayıt bulunamadı veya erişim yok }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      tags: [Visits]
+      summary: Ziyareti işletme sahibi veya kaydeden çalışan olarak iptal eder
+      security: [{ bearerAuth: [] }]
+      responses:
+        '204': { description: Ziyaret iptal edildi }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Kayıt bulunamadı veya erişim yok }
         '500': { $ref: '#/components/responses/ServerError' }
 components:
   securitySchemes:

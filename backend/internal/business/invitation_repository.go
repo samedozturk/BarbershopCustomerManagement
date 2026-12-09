@@ -19,7 +19,7 @@ type invitationSummary struct {
 
 func (r invitationRepository) list(ctx context.Context, businessID, userID int64) ([]invitationSummary, error) {
 	var owner bool
-	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner')`, businessID, userID).Scan(&owner); err != nil {
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL AND role = 'owner')`, businessID, userID).Scan(&owner); err != nil {
 		return nil, err
 	}
 	if !owner {
@@ -54,7 +54,7 @@ func (r invitationRepository) create(ctx context.Context, businessID, userID int
 		INSERT INTO business_invitations (business_id, invited_by_membership_id, token_hash, expires_at)
 		SELECT $1, id, $2, $3
 		FROM business_memberships
-		WHERE business_id = $1 AND user_id = $4 AND role = 'owner'
+		WHERE business_id = $1 AND user_id = $4 AND removed_at IS NULL AND role = 'owner' FOR SHARE
 		RETURNING business_invitations.id`, businessID, tokenHash, expiresAt, userID).Scan(&id)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
@@ -72,6 +72,23 @@ func (r invitationRepository) accept(ctx context.Context, userID int64, tokenHas
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, userID).Scan(&userID); err != nil {
+		return 0, err
+	}
+	// Lock the inviter before the invitation so account deletion cannot leave a new employee behind.
+	var inviterID int64
+	err = tx.QueryRow(ctx, `
+		SELECT m.id FROM business_invitations i
+		JOIN business_memberships m ON m.business_id = i.business_id AND m.id = i.invited_by_membership_id
+		WHERE i.token_hash = $1 AND m.role = 'owner' AND m.removed_at IS NULL FOR SHARE OF m`,
+		tokenHash).Scan(&inviterID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errInvalidInvitation
+	}
+	if err != nil {
+		return 0, err
+	}
+
 	var invitationID, businessID int64
 	var usable bool
 	err = tx.QueryRow(ctx, `
@@ -88,7 +105,9 @@ func (r invitationRepository) accept(ctx context.Context, userID int64, tokenHas
 	}
 
 	tag, err := tx.Exec(ctx,
-		"INSERT INTO business_memberships (business_id, user_id, role) VALUES ($1, $2, 'employee') ON CONFLICT (business_id, user_id) DO NOTHING",
+		`INSERT INTO business_memberships (business_id, user_id, role) VALUES ($1, $2, 'employee')
+		ON CONFLICT (business_id, user_id) DO UPDATE SET removed_at = NULL
+		WHERE business_memberships.role = 'employee' AND business_memberships.removed_at IS NOT NULL`,
 		businessID, userID,
 	)
 	if err != nil {
@@ -118,7 +137,7 @@ func (r invitationRepository) revoke(ctx context.Context, businessID, invitation
 		  AND i.accepted_at IS NULL AND i.revoked_at IS NULL AND i.expires_at > clock_timestamp()
 		  AND EXISTS (
 		      SELECT 1 FROM business_memberships m
-		      WHERE m.business_id = i.business_id AND m.user_id = $3 AND m.role = 'owner'
+		      WHERE m.business_id = i.business_id AND m.user_id = $3 AND m.removed_at IS NULL AND m.role = 'owner'
 		  )
 		RETURNING i.id`, invitationID, businessID, userID).Scan(&id)
 }

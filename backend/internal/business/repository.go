@@ -40,6 +40,10 @@ func (r repository) createWithOwner(ctx context.Context, userID int64, name stri
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 
+	if err := tx.QueryRow(ctx, `SELECT id FROM users WHERE id = $1 AND deleted_at IS NULL FOR SHARE`, userID).Scan(&userID); err != nil {
+		return 0, err
+	}
+
 	var businessID int64
 	if err := tx.QueryRow(ctx, "INSERT INTO businesses (name) VALUES ($1) RETURNING id", name).Scan(&businessID); err != nil {
 		return 0, err
@@ -61,7 +65,7 @@ func (r repository) listForUser(ctx context.Context, userID int64) ([]membership
 		SELECT b.id, b.name, bm.role
 		FROM businesses b
 		JOIN business_memberships bm ON bm.business_id = b.id
-		WHERE bm.user_id = $1
+		WHERE bm.user_id = $1 AND bm.removed_at IS NULL
 		ORDER BY b.name, b.id`, userID)
 	if err != nil {
 		return nil, err
@@ -89,7 +93,7 @@ func (r repository) deleteOwned(ctx context.Context, businessID, userID int64) e
 	var membershipID int64
 	err = tx.QueryRow(ctx, `
 		SELECT id FROM business_memberships
-		WHERE business_id = $1 AND user_id = $2 AND role = 'owner'
+		WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL AND role = 'owner'
 		FOR UPDATE`, businessID, userID).Scan(&membershipID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotBusinessOwner

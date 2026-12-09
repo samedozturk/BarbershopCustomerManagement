@@ -2,11 +2,14 @@ package auth
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"strconv"
 	"strings"
 
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/jackc/pgx/v5"
 )
 
 type userIDKey struct{}
@@ -19,7 +22,7 @@ func (h *Handler) RequireAuth(next http.Handler) http.Handler {
 			return
 		}
 
-		claims := new(jwt.RegisteredClaims)
+		claims := new(tokenClaims)
 		token, err := jwt.ParseWithClaims(parts[1], claims, func(token *jwt.Token) (any, error) {
 			return h.service.secret, nil
 		}, jwt.WithValidMethods([]string{jwt.SigningMethodHS256.Alg()}), jwt.WithIssuer("barbershop"), jwt.WithExpirationRequired())
@@ -29,6 +32,19 @@ func (h *Handler) RequireAuth(next http.Handler) http.Handler {
 		}
 		id, err := strconv.ParseInt(claims.Subject, 10, 64)
 		if err != nil || id < 1 {
+			writeError(w, http.StatusUnauthorized, "invalid or expired token")
+			return
+		}
+
+		var version int64
+		err = h.service.repo.db.QueryRow(r.Context(), `SELECT token_version FROM users
+			WHERE id = $1 AND deleted_at IS NULL`, id).Scan(&version)
+		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
+			slog.ErrorContext(r.Context(), "account verification failed")
+			writeError(w, http.StatusInternalServerError, "could not verify account")
+			return
+		}
+		if err != nil || version != claims.Version {
 			writeError(w, http.StatusUnauthorized, "invalid or expired token")
 			return
 		}

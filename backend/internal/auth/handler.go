@@ -10,7 +10,7 @@ import (
 
 type Handler struct{ service service }
 
-func NewHandler(db queryRower, secret string) *Handler {
+func NewHandler(db accountStore, secret string) *Handler {
 	return &Handler{service: service{repo: repository{db: db}, secret: []byte(secret)}}
 }
 
@@ -77,7 +77,7 @@ func (h *Handler) Login() http.Handler {
 	})
 }
 
-func decode(w http.ResponseWriter, r *http.Request, dst *credentials) bool {
+func decode(w http.ResponseWriter, r *http.Request, dst any) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
 	decoder := json.NewDecoder(r.Body)
 	decoder.DisallowUnknownFields()

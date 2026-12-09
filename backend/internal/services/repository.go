@@ -23,7 +23,7 @@ type repository struct{ db store }
 
 func (r repository) list(ctx context.Context, businessID, userID int64) ([]item, error) {
 	var role string
-	if err := r.db.QueryRow(ctx, `SELECT role FROM business_memberships WHERE business_id = $1 AND user_id = $2`, businessID, userID).Scan(&role); errors.Is(err, pgx.ErrNoRows) {
+	if err := r.db.QueryRow(ctx, `SELECT role FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL`, businessID, userID).Scan(&role); errors.Is(err, pgx.ErrNoRows) {
 		return nil, errNotMember
 	} else if err != nil {
 		return nil, err
@@ -46,7 +46,7 @@ func (r repository) list(ctx context.Context, businessID, userID int64) ([]item,
 
 func (r repository) create(ctx context.Context, businessID, userID int64, name, price string) (item, error) {
 	var v item
-	err := r.db.QueryRow(ctx, `INSERT INTO services (business_id, name, current_price) SELECT $1, $3, $4 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner' RETURNING id, name, current_price::text, active`, businessID, userID, name, price).Scan(&v.ID, &v.Name, &v.Price, &v.Active)
+	err := r.db.QueryRow(ctx, `INSERT INTO services (business_id, name, current_price) SELECT $1, $3, $4 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL AND role = 'owner' FOR SHARE RETURNING id, name, current_price::text, active`, businessID, userID, name, price).Scan(&v.ID, &v.Name, &v.Price, &v.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return item{}, errNotOwner
 	}
@@ -55,10 +55,16 @@ func (r repository) create(ctx context.Context, businessID, userID int64, name, 
 
 func (r repository) update(ctx context.Context, businessID, serviceID, userID int64, name, price string, active bool) (item, error) {
 	var v item
-	err := r.db.QueryRow(ctx, `UPDATE services s SET name = $4, current_price = $5, active = $6 FROM business_memberships m WHERE s.id = $3 AND s.business_id = $1 AND m.business_id = $1 AND m.user_id = $2 AND m.role = 'owner' RETURNING s.id, s.name, s.current_price::text, s.active`, businessID, userID, serviceID, name, price, active).Scan(&v.ID, &v.Name, &v.Price, &v.Active)
+	err := r.db.QueryRow(ctx, `WITH owner AS (
+		SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2
+			AND removed_at IS NULL AND role = 'owner' FOR SHARE
+	)
+	UPDATE services s SET name = $4, current_price = $5, active = $6
+	WHERE s.id = $3 AND s.business_id = $1 AND EXISTS (SELECT 1 FROM owner)
+	RETURNING s.id, s.name, s.current_price::text, s.active`, businessID, userID, serviceID, name, price, active).Scan(&v.ID, &v.Name, &v.Price, &v.Active)
 	if errors.Is(err, pgx.ErrNoRows) {
 		var owner bool
-		if e := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner')`, businessID, userID).Scan(&owner); e != nil {
+		if e := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL AND role = 'owner')`, businessID, userID).Scan(&owner); e != nil {
 			return item{}, e
 		}
 		if !owner {

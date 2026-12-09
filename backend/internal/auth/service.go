@@ -36,7 +36,7 @@ func (s service) register(ctx context.Context, email, password string) (string, 
 	if err != nil {
 		return "", 0, err
 	}
-	token, err := s.issueToken(id)
+	token, err := s.issueToken(id, 0)
 	return token, id, err
 }
 
@@ -49,7 +49,7 @@ func (s service) login(ctx context.Context, email, password string) (string, int
 	if err != nil || bcrypt.CompareHashAndPassword([]byte(u.passwordHash), []byte(password)) != nil {
 		return "", 0, errInvalidCredentials
 	}
-	token, err := s.issueToken(u.id)
+	token, err := s.issueToken(u.id, u.tokenVersion)
 	return token, u.id, err
 }
 
@@ -62,13 +62,18 @@ func normalizeEmail(value string) (string, error) {
 	return email, nil
 }
 
-func (s service) issueToken(userID int64) (string, error) {
+type tokenClaims struct {
+	jwt.RegisteredClaims
+	Version int64 `json:"ver,omitempty"`
+}
+
+func (s service) issueToken(userID, version int64) (string, error) {
 	now := time.Now()
-	claims := jwt.RegisteredClaims{
+	claims := tokenClaims{Version: version, RegisteredClaims: jwt.RegisteredClaims{
 		Subject:   strconv.FormatInt(userID, 10),
 		Issuer:    "barbershop",
 		IssuedAt:  jwt.NewNumericDate(now),
 		ExpiresAt: jwt.NewNumericDate(now.Add(24 * time.Hour)),
-	}
+	}}
 	return jwt.NewWithClaims(jwt.SigningMethodHS256, claims).SignedString(s.secret)
 }
