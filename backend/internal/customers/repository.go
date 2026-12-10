@@ -32,16 +32,20 @@ func (h *Handler) search(ctx context.Context, businessID, userID int64, query st
 	if !member {
 		return result, errNotMember
 	}
-	if err := h.db.QueryRow(ctx, `SELECT count(*) FROM customers WHERE business_id = $1 AND deleted_at IS NULL AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR COALESCE(phone, '') ILIKE '%' || $2 || '%')`, businessID, query).Scan(&result.Total); err != nil {
+	const visible = `
+		FROM customers c
+		JOIN business_memberships m ON m.business_id = c.business_id AND m.user_id = $3 AND m.removed_at IS NULL
+		WHERE c.business_id = $1 AND c.deleted_at IS NULL
+		AND ($2 = '' OR c.name ILIKE '%' || $2 || '%' OR COALESCE(c.phone, '') ILIKE '%' || $2 || '%')
+		AND (m.role = 'owner' OR EXISTS (
+			SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
+			AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL))`
+	if err := h.db.QueryRow(ctx, `SELECT count(*)`+visible, businessID, query, userID).Scan(&result.Total); err != nil {
 		return result, err
 	}
 	offset := (page - 1) * pageSize
-	rows, err := h.db.Query(ctx, `
-		SELECT id, name, phone, created_at::text
-		FROM customers
-		WHERE business_id = $1 AND deleted_at IS NULL AND ($2 = '' OR name ILIKE '%' || $2 || '%' OR COALESCE(phone, '') ILIKE '%' || $2 || '%')
-		ORDER BY name, id
-		LIMIT $3 OFFSET $4`, businessID, query, pageSize, offset)
+	rows, err := h.db.Query(ctx, `SELECT c.id, c.name, c.phone, c.created_at::text`+visible+`
+		ORDER BY c.name, c.id LIMIT $4 OFFSET $5`, businessID, query, userID, pageSize, offset)
 	if err != nil {
 		return result, err
 	}
@@ -69,11 +73,16 @@ func (h *Handler) matchFace(ctx context.Context, businessID, userID int64, model
 		FROM (
 			SELECT DISTINCT ON (customer_id) customer_id, embedding <=> $2::vector AS distance
 			FROM face_embeddings
-			WHERE business_id = $1 AND model_version = $3 AND vector_dims(embedding) = vector_dims($2::vector) AND revoked_at IS NULL AND consented_at IS NOT NULL
+			WHERE business_id = $1 AND EXISTS (
+				SELECT 1 FROM business_memberships m WHERE m.business_id = face_embeddings.business_id
+				AND m.user_id = $4 AND m.removed_at IS NULL AND (m.role = 'owner' OR EXISTS (
+					SELECT 1 FROM visits v WHERE v.business_id = m.business_id AND v.customer_id = face_embeddings.customer_id
+					AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL)))
+				AND model_version = $3 AND vector_dims(embedding) = vector_dims($2::vector) AND revoked_at IS NULL AND consented_at IS NOT NULL
 			ORDER BY customer_id, distance
 		) ranked
 		ORDER BY distance, customer_id
-		LIMIT 5`, businessID, embedding, modelVersion)
+		LIMIT 5`, businessID, embedding, modelVersion, userID)
 	if err != nil {
 		return nil, err
 	}

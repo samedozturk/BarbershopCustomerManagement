@@ -81,7 +81,7 @@ func (r repository) changeVisit(ctx context.Context, businessID, userID, visitID
 		_, err = tx.Exec(ctx, `UPDATE visits SET cancelled_at = now() WHERE business_id = $1 AND id = $2`, businessID, visitID)
 	} else {
 		if correction.CustomerID != nil {
-			if _, err := resolveCustomer(ctx, tx, businessID, confirmInput{CustomerID: correction.CustomerID}); err != nil {
+			if _, err := resolveCustomer(ctx, tx, businessID, memberID, role, confirmInput{CustomerID: correction.CustomerID}); err != nil {
 				return err
 			}
 		}

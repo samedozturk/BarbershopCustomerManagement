@@ -1,5 +1,5 @@
 WITH member AS (
-    SELECT business_id FROM business_memberships
+    SELECT business_id, id, role FROM business_memberships
     WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL
 ), dates AS (
     SELECT $3::text::date AS start_on, $4::text::date AS end_on,
@@ -17,7 +17,7 @@ WITH member AS (
     FROM member m
     JOIN visits v USING (business_id)
     CROSS JOIN bounds b
-    WHERE v.cancelled_at IS NULL AND (
+    WHERE (m.role = 'owner' OR v.employee_membership_id = m.id) AND v.cancelled_at IS NULL AND (
         (v.visited_at >= b.starts_at AND v.visited_at < b.ends_at)
         OR (v.visited_at >= b.compare_starts_at AND v.visited_at < b.compare_ends_at)
     )
@@ -53,7 +53,7 @@ WITH member AS (
     JOIN visits v USING (business_id)
     JOIN customers c ON c.business_id = v.business_id AND c.id = v.customer_id
     CROSS JOIN bounds b
-    WHERE v.cancelled_at IS NULL AND c.deleted_at IS NULL AND v.visited_at < b.ends_at
+    WHERE (m.role = 'owner' OR v.employee_membership_id = m.id) AND v.cancelled_at IS NULL AND c.deleted_at IS NULL AND v.visited_at < b.ends_at
     WINDOW history AS (PARTITION BY v.customer_id ORDER BY v.visited_at, v.id)
 ), customer_activity AS (
     SELECT count(*) FILTER (WHERE v.visit_number = 1) AS new_count,

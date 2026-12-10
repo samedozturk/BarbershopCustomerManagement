@@ -389,6 +389,7 @@ paths:
     get:
       tags: [Service sessions]
       summary: İşletmenin berber onayı bekleyen hizmet oturumlarını listeler
+      description: Atanmamış oturumlar işletme sahibine açıktır.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -410,6 +411,7 @@ paths:
     get:
       tags: [Customers]
       summary: İnsan kullanımı için müşterileri ada veya telefona göre arayıp sayfalı döndürür
+      description: İşletme sahibi tüm müşterileri, çalışan kendi iptal edilmemiş ziyaretlerinde yer alan müşterileri arar.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: q
@@ -457,7 +459,7 @@ paths:
     get:
       tags: [Visits]
       summary: İşletmedeki bir müşterinin ziyaret geçmişini sayfalı listeler
-      description: Çağıran kullanıcı işletme üyesi olmalı ve müşteri aynı işletmeye ait olmalıdır.
+      description: Çağıran kullanıcı işletme üyesi olmalı ve müşteri aynı işletmeye ait olmalıdır. İşletme sahibi tüm müşteri geçmişini, çalışan yalnızca kendi ziyaretlerini görür.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -562,6 +564,7 @@ paths:
     get:
       tags: [Forecasts]
       summary: İşletme üyesine gün içi ziyaret yoğunluğu tahminini döndürür
+      description: Bu uç işletme sahibine açıktır.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
@@ -594,6 +597,7 @@ paths:
     get:
       tags: [Forecasts]
       summary: İşletme üyesine müşterinin tahmini dönüş tarihini ve aralığını döndürür
+      description: Bu uç işletme sahibine açıktır.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
@@ -627,7 +631,7 @@ paths:
     get:
       tags: [Visits]
       summary: İşletmenin seçilen aralıktaki ziyaret sayısını ve gelirini döndürür
-      description: Başlangıç dahil, bitiş hariçtir. İptal edilen ziyaretler dışarıda kalır ve kayıtlı hizmet fiyatları kullanılır.
+      description: Başlangıç dahil, bitiş hariçtir. İptal edilen ziyaretler dışarıda kalır ve kayıtlı hizmet fiyatları kullanılır. İşletme sahibi tüm işletme gelirini, çalışan kendi ziyaretlerinden gelen tutarı görür.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: businessID
@@ -663,7 +667,7 @@ paths:
     get:
       tags: [Visits]
       summary: Günlük gelir, dönem karşılaştırması, hizmet ve müşteri istatistiklerini döndürür
-      description: İstanbul saatine göre başlangıç dahil, bitiş hariçtir. Her dönem en fazla 366 gündür. Varsayılan karşılaştırma seçilen dönemin hemen öncesindeki eşit uzunlukta dönemdir. Sayfalama yalnızca uzun süredir gelmeyen müşterilere uygulanır.
+      description: İstanbul saatine göre başlangıç dahil, bitiş hariçtir. Her dönem en fazla 366 gündür. Varsayılan karşılaştırma seçilen dönemin hemen öncesindeki eşit uzunlukta dönemdir. Sayfalama yalnızca uzun süredir gelmeyen müşterilere uygulanır. İşletme sahibi işletme genelini, çalışan yalnızca kendi ziyaretlerini ve müşterilerini görür.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
@@ -700,7 +704,7 @@ paths:
     get:
       tags: [Visits]
       summary: İşletmenin ziyaret geçmişini sayfalı listeler
-      description: Her ziyareti, hizmetlerini ve toplam tutarını döner. Çağıran kullanıcı işletme üyesi olmalıdır.
+      description: Her ziyareti, hizmetlerini ve toplam tutarını döner. Çağıran kullanıcı işletme üyesi olmalıdır. Ziyaret geçmişi işletme sahibine tüm ziyaretleri, çalışana yalnızca kendi ziyaretlerini gösterir.
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -745,7 +749,7 @@ paths:
     post:
       tags: [AI integration]
       summary: Yüz embedding vektörüyle izinli müşteri adaylarını arar
-      description: Yalnızca aynı işletmedeki, izni etkin ve aynı model sürümüyle kayıtlı embedding'leri karşılaştırır. Dönen uzaklık değeri aday sıralamasıdır; tek başına kimlik doğrulaması değildir. Çağıran kullanıcı JWT üzerinden işletme üyesi olmalıdır.
+      description: Yalnızca aynı işletmedeki, izni etkin ve aynı model sürümüyle kayıtlı embedding'leri karşılaştırır. Dönen uzaklık değeri aday sıralamasıdır; tek başına kimlik doğrulaması değildir. Çağıran kullanıcı JWT üzerinden işletme üyesi olmalıdır. Çalışanın yüz adayı araması kendi müşterileriyle sınırlıdır.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true

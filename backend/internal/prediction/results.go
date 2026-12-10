@@ -38,7 +38,7 @@ func Intraday(db *database.DB) http.Handler {
 			'forecast', f.result, 'generated_at', f.generated_at)
 		FROM business_memberships m
 		LEFT JOIN intraday_forecasts f ON f.business_id = m.business_id AND f.target_date = $3
-		WHERE m.business_id = $1 AND m.user_id = $2 AND m.removed_at IS NULL`,
+		WHERE m.business_id = $1 AND m.user_id = $2 AND m.role = 'owner' AND m.removed_at IS NULL`,
 		func(r *http.Request) ([]any, bool) {
 			day, ok := queryDate(r, "date")
 			return []any{day}, ok
@@ -58,7 +58,7 @@ func CustomerReturn(db *database.DB) http.Handler {
 			AND f.revision = COALESCE(rev.revision, 0)
 			AND (f.result->>'status' <> 'available' OR
 				(f.result->>'through')::date >= (now() AT TIME ZONE 'Europe/Istanbul')::date)
-		WHERE m.business_id = $1 AND m.user_id = $2 AND m.removed_at IS NULL`,
+		WHERE m.business_id = $1 AND m.user_id = $2 AND m.role = 'owner' AND m.removed_at IS NULL`,
 		func(r *http.Request) ([]any, bool) {
 			customerID, err := strconv.ParseInt(r.PathValue("customerID"), 10, 64)
 			return []any{customerID}, err == nil && customerID > 0

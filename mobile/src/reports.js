@@ -1,13 +1,13 @@
 import React, { useEffect, useState } from 'react';
 import { recordDiagnostic } from './diagnostics';
 import { addDays, money, query, time, today, weekStart } from './api';
-import { Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Title, useLoad } from './ui';
+import { Box, Button, Divider, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Title, useLoad } from './ui';
 
 function midnight(date) {
   return date + 'T00:00:00+03:00';
 }
 
-export function Dashboard({ prefix, business, go }) {
+export function Dashboard({ prefix, business, go, message }) {
   const day = today();
   const revenue = useLoad(prefix + '/revenue-summary?' + query({ from: midnight(day), to: midnight(addDays(day, 1)) }));
   const visits = useLoad(prefix + '/visits?page_size=3');
@@ -16,18 +16,19 @@ export function Dashboard({ prefix, business, go }) {
   }, [revenue.data, visits.data]);
   return <Screen>
     <Title>{business.name}</Title>
+    {message && <Label accessibilityRole="alert">{message}</Label>}
     <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan'}</Label>
     <Button title="Yeni ziyaret" primary onPress={() => go('form')} />
     <Section title="Bugün">
       <Result load={revenue}>{data => <Box highlighted>
-        <Label muted>Günlük gelir</Label>
+        <Label muted>{business.role === 'owner' ? 'Günlük işletme geliri' : 'Kendi ziyaretlerimden günlük gelir'}</Label>
         <Label size={32} bold>{money(data.total_amount)}</Label>
         <Label muted>{data.visit_count} ziyaret</Label>
       </Box>}</Result>
     </Section>
     <Row>
       <Button title="Raporlar ve tahminler" onPress={() => go('reports')} />
-      <Button title="Bekleyen oturumlar" onPress={() => go('sessions')} />
+      {business.role === 'owner' && <Button title="Bekleyen oturumlar" onPress={() => go('sessions')} />}
     </Row>
     <Section title="Son ziyaretler">
       <Result load={visits}>{data => data.items?.length ? data.items.map(visit => <Box key={visit.visit_id}>
@@ -48,14 +49,14 @@ function DateField({ label, value, onChangeText }) {
   return <Field {...{ label, value, onChangeText }} placeholder="YYYY-AA-GG" autoCapitalize="none" autoCorrect={false} />;
 }
 
-export function Reports({ prefix, owner, go }) {
+export function Reports({ prefix, owner, message }) {
   const [tab, setTab] = useState('statistics');
   return <Screen>
-    <Row><Button title="Özete dön" onPress={() => go('home')} /></Row>
-    <Title>Raporlar</Title>
+    <Title>{owner ? 'İşletme istatistikleri' : 'İstatistiklerim'}</Title>
+    {message && <Label accessibilityRole="alert">{message}</Label>}
     <Row>
       <Button title="İstatistikler" selected={tab === 'statistics'} onPress={() => setTab('statistics')} />
-      <Button title="Tahminler" selected={tab === 'forecast'} onPress={() => setTab('forecast')} />
+      {owner && <Button title="Tahminler" selected={tab === 'forecast'} onPress={() => setTab('forecast')} />}
     </Row>
     {tab === 'statistics' ? <Statistics prefix={prefix} /> : <Forecasts prefix={prefix} owner={owner} />}
   </Screen>;
@@ -73,6 +74,9 @@ function Statistics({ prefix }) {
   const [error, setError] = useState(null);
   const statistics = useLoad(prefix + '/visit-statistics?' + query({ ...filter, page }));
   const revenue = useLoad(prefix + '/revenue-summary?' + query({ from: midnight(filter.from), to: midnight(filter.to) }));
+  useEffect(() => {
+    if (revenue.data && statistics.data) recordDiagnostic('summary_ready');
+  }, [revenue.data, statistics.data]);
   const validRange = (start, end) => validDay(start) && validDay(end) && end > start && Date.parse(end) - Date.parse(start) <= 366 * 86400000;
 
   function apply() {
@@ -108,35 +112,31 @@ function Statistics({ prefix }) {
       const customers = data.customers;
       return <>
         <Section title="Dönem karşılaştırması">
-          <Box>
             <Label muted>{comparison.from} – {comparison.to} (bitiş hariç)</Label>
             <Label>Önceki dönem · {comparison.visit_count} ziyaret · {money(comparison.total_amount)}</Label>
             <Label>Değişim · {data.change.visit_count} ziyaret · {money(data.change.total_amount)}</Label>
             <Label>Ortalama ziyaret tutarı · {money(data.current_period.average_amount)}</Label>
             <Label>Ortalama tutar değişimi · {money(data.change.average_amount)}</Label>
-          </Box>
         </Section>
         <Section title="Günlük kayıtlar">
-          {data.daily?.map(day => <Box key={day.date}>
+          {data.daily?.map(day => <Stack key={day.date}>
             <Label bold>{day.date}</Label><Label>{day.visit_count} ziyaret · {money(day.total_amount)}</Label>
-          </Box>)}
+          <Divider /></Stack>)}
         </Section>
         <Section title="Hizmetler">
-          {data.services?.length ? data.services.map(service => <Box key={service.service_id}>
+          {data.services?.length ? data.services.map(service => <Stack key={service.service_id}>
             <Label bold>{service.name}</Label><Label>{service.use_count} işlem · {money(service.total_amount)}</Label>
-          </Box>) : <Label muted>Bu dönemde hizmet kaydı yok.</Label>}
+          <Divider /></Stack>) : <Label muted>Bu dönemde hizmet kaydı yok.</Label>}
         </Section>
         <Section title="Müşteri davranışı">
-          <Box>
             <Label>Yeni müşteri · {customers.new_count}</Label>
             <Label>Tekrar gelen · {customers.returning_count}</Label>
             <Label>Tipik ziyaret aralığı · {customers.median_visit_gap_days == null ? '—' : customers.median_visit_gap_days + ' gün'}</Label>
-          </Box>
         </Section>
         <Section title={customers.inactive.threshold_days + ' gündür gelmeyenler'}>
-          {customers.inactive.items?.length ? customers.inactive.items.map(customer => <Box key={customer.customer_id}>
+          {customers.inactive.items?.length ? customers.inactive.items.map(customer => <Stack key={customer.customer_id}>
             <Label bold>{customer.name}</Label><Label muted>Son ziyaret · {time(customer.last_visit_at)} · {customer.days_since_last_visit} gün önce</Label>
-          </Box>) : <Label muted>Bu grupta müşteri yok.</Label>}
+          <Divider /></Stack>) : <Label muted>Bu grupta müşteri yok.</Label>}
           <Pagination data={customers.inactive} setPage={setPage} />
         </Section>
       </>;

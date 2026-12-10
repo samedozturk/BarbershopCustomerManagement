@@ -1,15 +1,16 @@
-import React, { useContext, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { Api, Box, Button, Feedback, Field, Label, Result, Row, Screen, Section, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { useBackAction } from './navigation';
+import { Api, Button, DangerAction, DangerList, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 
-export function SignIn({ signIn, themeButton, serverButton, diagnosticsButton, notice }) {
+export function SignIn({ signIn, themeButton, serverButton, notice }) {
   const request = useContext(Api);
-  const [mode, setMode] = useState('login');
+  const [mode, setMode] = useState('welcome');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [info, setInfo] = useState(null);
-  const titles = { login: 'Giriş yap', register: 'Hesap oluştur', request: 'Şifremi unuttum', reset: 'Yeni parola belirle' };
+  const titles = { login: 'Giriş yap', register: 'Kayıt ol', request: 'Şifremi unuttum', reset: 'Yeni parola belirle' };
   function change(next) {
     setPassword('');
     setCode('');
@@ -17,8 +18,22 @@ export function SignIn({ signIn, themeButton, serverButton, diagnosticsButton, n
     setMode(next);
   }
 
-  return <Screen>
+  function back() {
+    change(mode === 'reset' ? 'request' : mode === 'request' ? 'login' : 'welcome');
+  }
+  useBackAction(back, mode !== 'welcome');
+
+  if (mode === 'welcome') return <Screen>
+    <View style={pickerStyles.topRight}>{themeButton}</View>
     <Title>Berber Yönetimi</Title>
+    {notice && <Label muted>{notice}</Label>}
+    <Button primary title="Giriş yap" onPress={() => change('login')} />
+    <Button title="Kayıt ol" onPress={() => change('register')} />
+    {serverButton && <Row>{serverButton}</Row>}
+  </Screen>;
+
+  return <Screen>
+    <ScreenHeader title={titles[mode]} onBack={back} />
     {notice && <Label muted>{notice}</Label>}
     {info && <Label muted>{info}</Label>}
     <Credentials key={mode} {...{ mode, email, setEmail, password, setPassword, code, setCode }}
@@ -38,31 +53,24 @@ export function SignIn({ signIn, themeButton, serverButton, diagnosticsButton, n
           await signIn(result.token);
         }
       }} />
-    <Row>
-      {mode !== 'login' && <Button title="Girişe dön" onPress={() => change('login')} />}
-      {mode === 'login' && <>
-        <Button title="Hesap oluştur" onPress={() => change('register')} />
-        <Button title="Şifremi unuttum" onPress={() => change('request')} />
-      </>}
-    </Row>
-    <Row>{themeButton}{serverButton}{diagnosticsButton}</Row>
+    {mode === 'login' && <Row><Button title="Şifremi unuttum" onPress={() => change('request')} /></Row>}
   </Screen>;
 }
 
 function Credentials({ mode, title, email, setEmail, password, setPassword, code, setCode, submit }) {
   const action = useAction();
   const valid = email.trim() && (mode === 'request' || (password.length >= (mode === 'login' ? 1 : 12) && (mode !== 'reset' || code.trim())));
-  return <Section title={title}>
+  return <View style={pickerStyles.form}>
     <Field label="E-posta" keyboardType="email-address" autoCapitalize="none" autoComplete="email" value={email} onChangeText={setEmail} />
     {mode === 'reset' && <Field label="Doğrulama kodu" autoCapitalize="none" autoCorrect={false} autoComplete="one-time-code" value={code} onChangeText={setCode} />}
     {mode !== 'request' && <Field label={mode === 'reset' ? 'Yeni parola' : 'Parola'} secureTextEntry autoCapitalize="none" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} />}
     {(mode === 'register' || mode === 'reset') && <Label muted size={14}>En az 12 karakter kullanın.</Label>}
     <Feedback error={action.error} />
     <Button primary title={mode === 'request' ? 'Kod iste' : title} disabled={!valid || action.busy} onPress={() => action.run(submit)} />
-  </Section>;
+  </View>;
 }
 
-export function BusinessPicker({ choose, account, diagnostics }) {
+export function BusinessPicker({ choose, autoSelect }) {
   const api = useContext(Api);
   const businesses = useLoad('/businesses');
   const create = useAction();
@@ -70,26 +78,34 @@ export function BusinessPicker({ choose, account, diagnostics }) {
   const [name, setName] = useState('');
   const [invitation, setInvitation] = useState('');
   const [setup, setSetup] = useState(null);
+  const [showSetup, setShowSetup] = useState(false);
+  useBackAction(() => {
+    if (setup) setSetup(null);
+    else setShowSetup(false);
+  }, Boolean(setup || showSetup), 20);
+  useEffect(() => {
+    if (autoSelect && businesses.data?.length === 1) choose(businesses.data[0]);
+  }, [autoSelect, businesses.data, choose]);
 
   return <Screen>
-    <Row>{diagnostics}</Row>
-    <Title>İşletme seç</Title>
+    <Title>{businesses.data?.length === 0 ? 'İşletme kurulumu' : 'İşletme seç'}</Title>
     <Result load={businesses}>{data => data?.length ? data.map(business =>
       <BusinessCard key={business.business_id} business={business} onPress={() => choose(business)} />
-    ) : <Box><Label muted>Henüz bir işletmeye bağlı değilsiniz.</Label></Box>}</Result>
-    <Row>
+    ) : <Label muted>Henüz bir işletmeye bağlı değilsiniz.</Label>}</Result>
+    {Boolean(businesses.data?.length) && <Row><Button title="İşletme ekle" selected={showSetup} onPress={() => setShowSetup(!showSetup)} /></Row>}
+    {(showSetup || businesses.data?.length === 0) && <Row>
       <Button title="İşletme oluştur" selected={setup === 'create'} onPress={() => setSetup(setup === 'create' ? null : 'create')} />
       <Button title="Davetle katıl" selected={setup === 'join'} onPress={() => setSetup(setup === 'join' ? null : 'join')} />
-    </Row>
-    {setup === 'create' && <Box>
+    </Row>}
+    {(showSetup || businesses.data?.length === 0) && setup === 'create' && <Stack>
       <Field label="İşletme adı" value={name} onChangeText={setName} />
       <Feedback error={create.error} />
       <Button primary title="Oluştur" disabled={!name.trim() || create.busy} onPress={() => create.run(async () => {
         const business = await api('/businesses', { method: 'POST', body: { name: name.trim() } });
         await choose(business);
       })} />
-    </Box>}
-    {setup === 'join' && <Box>
+    </Stack>}
+    {(showSetup || businesses.data?.length === 0) && setup === 'join' && <Stack>
       <Field label="Davet kodu" autoCapitalize="none" autoCorrect={false} value={invitation} onChangeText={setInvitation} />
       <Feedback error={join.error} />
       <Button primary title="Daveti kabul et" disabled={!invitation.trim() || join.busy} onPress={() => join.run(async () => {
@@ -98,8 +114,7 @@ export function BusinessPicker({ choose, account, diagnostics }) {
         setSetup(null);
         businesses.reload();
       })} />
-    </Box>}
-    {account}
+    </Stack>}
   </Screen>;
 }
 
@@ -125,28 +140,39 @@ function BusinessCard({ business, onPress }) {
 }
 
 const pickerStyles = StyleSheet.create({
+  form: { gap: 12 },
+  topRight: { alignSelf: 'flex-end' },
   card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, minHeight: 82, borderRadius: 18, borderWidth: 1 },
   initials: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
   info: { flex: 1, minWidth: 0, gap: 5 },
 });
 
-export function Account({ themeButton, serverButton, diagnosticsButton, signOut }) {
+export function Account({ business, signOut, children }) {
   const api = useContext(Api);
   const action = useAction();
   const [deleting, setDeleting] = useState(false);
   const [password, setPassword] = useState('');
-  return <Section title="Hesap">
-    <Row>{themeButton}{serverButton}{diagnosticsButton}<Button title="Çıkış yap" onPress={signOut} /></Row>
-    {deleting ? <Box>
-      <Field label="Mevcut parola" secureTextEntry value={password} onChangeText={setPassword} />
-      <Feedback error={action.error?.status === 409 ? 'Sahibi olduğunuz işletmelerde aktif çalışanlar varken hesap silinemez.' : action.error} />
-      <Row>
-        <Button title="Vazgeç" disabled={action.busy} onPress={() => { setDeleting(false); setPassword(''); }} />
-        <Button title="Hesabı kalıcı sil" danger disabled={!password || action.busy} onPress={() => confirm('Hesabı sil', 'Hesabınız kalıcı olarak silinecek.', () => action.run(async () => {
-          await api('/auth/me', { method: 'DELETE', body: { password } });
-          await signOut();
-        }))} />
-      </Row>
-    </Box> : <Row><Button title="Hesabı sil" danger onPress={() => setDeleting(true)} /></Row>}
-  </Section>;
+  return <>
+    <Stack>
+      {business && <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan berber'}</Label>}
+      <Row><Button title="Çıkış yap" onPress={signOut} /></Row>
+    </Stack>
+    <Section title="Kalıcı işlemler">
+      <DangerList>
+        <DangerAction title="Hesabı sil" onPress={() => setDeleting(true)} disabled={action.busy} />
+        {children && <><Divider />{children}</>}
+      </DangerList>
+      {deleting && <Stack>
+        <Field label="Mevcut parola" secureTextEntry value={password} onChangeText={setPassword} />
+        <Feedback error={action.error?.status === 409 ? 'Sahibi olduğunuz işletmelerde aktif çalışanlar varken hesap silinemez.' : action.error} />
+        <Row>
+          <Button title="Vazgeç" disabled={action.busy} onPress={() => { setDeleting(false); setPassword(''); }} />
+          <Button title="Hesabı kalıcı sil" danger disabled={!password || action.busy} onPress={() => confirm('Hesabı sil', 'Hesabınız kalıcı olarak silinecek.', () => action.run(async () => {
+            await api('/auth/me', { method: 'DELETE', body: { password } });
+            await signOut();
+          }))} />
+        </Row>
+      </Stack>}
+    </Section>
+  </>;
 }

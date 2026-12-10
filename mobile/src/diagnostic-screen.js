@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { Platform, Share } from 'react-native';
-import { Box, Button, Feedback, Label, Row, Screen, Title, useAction } from './ui';
+import { Button, Feedback, Label, Row, Screen, ScreenHeader, Stack, Title, useAction } from './ui';
 import { clearDiagnostics, getDiagnostics, recordDiagnostic } from './diagnostics';
 
 export class ScreenBoundary extends React.Component {
@@ -40,10 +40,9 @@ export function DiagnosticsScreen({ close }) {
     entry.at, entry.code, entry.status, entry.kind, entry.reason, entry.position,
   ].filter(Boolean).join(' · '));
   return <Screen>
-    <Title>Tanılama</Title>
+    <ScreenHeader title="Tanılama" onBack={close} />
     <Label muted>Son uygulama olayları bu cihazda tutulur. Parola, müşteri bilgisi ve sunucu adresi kayda eklenmez.</Label>
     <Row>
-      <Button title="Geri" onPress={close} />
       <Button title="Paylaş" primary disabled={!lines.length || action.busy} onPress={() => action.run(() => Share.share({
         message: ['Berber Yönetimi · Tanılama', 'Sürüm ' + build, Platform.OS + ' ' + Platform.Version, ...lines].join('\n'),
       }))} />
@@ -53,8 +52,8 @@ export function DiagnosticsScreen({ close }) {
       })} />
     </Row>
     <Feedback error={action.error} />
-    <Box>{lines.length ? lines.map((line, index) => <Label key={index} selectable size={13}>{line}</Label>)
-      : <Label muted>Henüz tanılama kaydı yok.</Label>}</Box>
+    <Stack>{lines.length ? lines.map((line, index) => <Label key={index} selectable size={13}>{line}</Label>)
+      : <Label muted>Henüz tanılama kaydı yok.</Label>}</Stack>
     <Label size={13} muted>Sürüm {build}</Label>
   </Screen>;
 }

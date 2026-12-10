@@ -81,7 +81,7 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 			return result, errNotFound
 		}
 	}
-	if err := r.db.QueryRow(ctx, `SELECT count(*) FROM visits WHERE business_id = $1 AND cancelled_at IS NULL AND ($2::bigint IS NULL OR customer_id = $2)`, businessID, customerID).Scan(&result.Total); err != nil {
+	if err := r.db.QueryRow(ctx, `SELECT count(*) FROM visits WHERE business_id = $1 AND cancelled_at IS NULL AND ($2::bigint IS NULL OR customer_id = $2) AND ($3 = 'owner' OR employee_membership_id = $4)`, businessID, customerID, role, memberID).Scan(&result.Total); err != nil {
 		return result, err
 	}
 	offset := (page - 1) * pageSize
@@ -96,6 +96,7 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 		LEFT JOIN visit_services vs ON vs.business_id = v.business_id AND vs.visit_id = v.id
 		LEFT JOIN services s ON s.business_id = vs.business_id AND s.id = vs.service_id
 		WHERE v.business_id = $1 AND v.cancelled_at IS NULL AND ($2::bigint IS NULL OR v.customer_id = $2)
+		AND ($5 = 'owner' OR v.employee_membership_id = $6::bigint)
 		GROUP BY v.id, c.id, c.name, v.visited_at
 		ORDER BY v.visited_at DESC, v.id DESC
 		LIMIT $3 OFFSET $4`, businessID, customerID, pageSize, offset, role, memberID)
@@ -122,14 +123,15 @@ func (r repository) createManualVisit(ctx context.Context, businessID, userID in
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var membershipID int64
-	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
+	var role string
+	err = tx.QueryRow(ctx, `SELECT id, role FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errNotMember
 	}
 	if err != nil {
 		return 0, err
 	}
-	customerID, err := resolveCustomer(ctx, tx, businessID, input)
+	customerID, err := resolveCustomer(ctx, tx, businessID, membershipID, role, input)
 	if err != nil {
 		return 0, err
 	}
@@ -157,7 +159,7 @@ func (r repository) createSession(ctx context.Context, businessID, userID int64,
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var membershipID int64
-	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
+	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner' AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errNotMember
 	}
@@ -165,7 +167,7 @@ func (r repository) createSession(ctx context.Context, businessID, userID int64,
 		return 0, err
 	}
 	if suggestedCustomerID != nil {
-		if _, err := resolveCustomer(ctx, tx, businessID, confirmInput{CustomerID: suggestedCustomerID}); err != nil {
+		if _, err := resolveCustomer(ctx, tx, businessID, membershipID, "owner", confirmInput{CustomerID: suggestedCustomerID}); err != nil {
 			return 0, err
 		}
 	}
@@ -180,10 +182,12 @@ func (r repository) createSession(ctx context.Context, businessID, userID int64,
 	return sessionID, nil
 }
 
-func resolveCustomer(ctx context.Context, tx pgx.Tx, businessID int64, input confirmInput) (int64, error) {
+func resolveCustomer(ctx context.Context, tx pgx.Tx, businessID, membershipID int64, role string, input confirmInput) (int64, error) {
 	if input.CustomerID != nil {
 		var customerID int64
-		err := tx.QueryRow(ctx, `SELECT id FROM customers WHERE business_id = $1 AND id = $2 AND deleted_at IS NULL FOR SHARE`, businessID, *input.CustomerID).Scan(&customerID)
+		err := tx.QueryRow(ctx, `SELECT c.id FROM customers c WHERE c.business_id = $1 AND c.id = $2 AND c.deleted_at IS NULL
+			AND ($3 = 'owner' OR EXISTS (SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
+				AND v.employee_membership_id = $4 AND v.cancelled_at IS NULL)) FOR SHARE`, businessID, *input.CustomerID, role, membershipID).Scan(&customerID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, errNotFound
 		}
@@ -229,7 +233,7 @@ func insertVisitServices(ctx context.Context, tx pgx.Tx, businessID, visitID int
 
 func (r repository) listSessions(ctx context.Context, businessID, userID int64) ([]sessionItem, error) {
 	var member bool
-	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL)`, businessID, userID).Scan(&member); err != nil {
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner' AND removed_at IS NULL)`, businessID, userID).Scan(&member); err != nil {
 		return nil, err
 	}
 	if !member {
@@ -267,7 +271,7 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var membershipID int64
-	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
+	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner' AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errNotMember
 	}
@@ -286,7 +290,7 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	if status != "pending" {
 		return 0, errNotPending
 	}
-	customerID, err := resolveCustomer(ctx, tx, businessID, input)
+	customerID, err := resolveCustomer(ctx, tx, businessID, membershipID, "owner", input)
 	if err != nil {
 		return 0, err
 	}
@@ -317,7 +321,7 @@ func (r repository) dismissSession(ctx context.Context, businessID, userID, sess
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var membershipID int64
-	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
+	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner' AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotMember
 	}

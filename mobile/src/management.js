@@ -1,39 +1,33 @@
 import React, { useContext, useState } from 'react';
 import { Share } from 'react-native';
+import { Account } from './account';
+import { useBackAction } from './navigation';
 import { money, time } from './api';
-import { Api, Box, Button, Feedback, Field, Label, Result, Row, Screen, Section, Title, confirm, useAction, useLoad } from './ui';
+import { Api, Box, Button, DangerAction, Feedback, Field, Label, Result, Row, Screen, Section, Stack, Title, confirm, useAction, useLoad } from './ui';
 
-export function Management({ prefix, owner, business, changeBusiness, account }) {
+export function Management({ prefix, owner, business, changeBusiness, signOut, section }) {
   const api = useContext(Api);
   const deletion = useAction();
-  const [section, setSection] = useState('services');
 
   return <Screen>
-    <Title>Yönetim</Title>
-    <Label muted>{business.name}</Label>
-    <Row><Button title="İşletme değiştir" onPress={changeBusiness} /></Row>
-    <Row>
-      <Button title="Hizmetler" selected={section === 'services'} onPress={() => setSection('services')} />
-      {owner && <Button title="Ekip ve davetler" selected={section === 'team'} onPress={() => setSection('team')} />}
-      <Button title="Hesap" selected={section === 'account'} onPress={() => setSection('account')} />
-    </Row>
+    <Title>{{ services: 'Hizmetler', team: 'Çalışanlar', account: 'Hesap' }[section]}</Title>
     {section === 'services' && <Services prefix={prefix} owner={owner} />}
     {section === 'team' && owner && <Team prefix={prefix} />}
     {section === 'account' && <>
-      {account}
-      {owner && <Section title="İşletme">
-        <Feedback error={deletion.error} />
-        <Button title="İşletmeyi kalıcı sil" danger disabled={deletion.busy} onPress={() => confirm(
+      <Account business={business} signOut={signOut}>
+        {owner && <DangerAction title="İşletmeyi sil" disabled={deletion.busy} onPress={() => confirm(
           'İşletmeyi sil', business.name + ' ve ilişkili tüm kayıtlar kalıcı olarak silinecek.',
           () => deletion.run(async () => { await api(prefix, { method: 'DELETE' }); changeBusiness(); }),
-        )} />
-      </Section>}
+        )} />}
+      </Account>
+      <Feedback error={deletion.error} />
     </>}
   </Screen>;
 }
 
 function Services({ prefix, owner }) {
   const [editing, setEditing] = useState(null);
+  useBackAction(() => setEditing(null), Boolean(editing), 20);
   const path = prefix + '/services';
   const list = useLoad(path);
   return <Section title="Hizmet kataloğu">
@@ -55,7 +49,7 @@ function ServiceForm({ service, path, close, saved }) {
   const [price, setPrice] = useState(String(service.current_price ?? '').replace('.', ','));
   const [active, setActive] = useState(service.active ?? true);
 
-  return <Box>
+  return <Stack>
     <Field label="Hizmet adı" value={name} onChangeText={setName} />
     <Field label="Fiyat (TL)" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
     {service.service_id && <Row>
@@ -74,7 +68,7 @@ function ServiceForm({ service, path, close, saved }) {
         saved();
       })} />
     </Row>
-  </Box>;
+  </Stack>;
 }
 
 const invitationStatuses = { pending: 'Bekliyor', expired: 'Süresi doldu', revoked: 'İptal edildi' };
@@ -86,13 +80,33 @@ function Team({ prefix }) {
   const employeeAction = useAction();
   const inviteAction = useAction();
   const [created, setCreated] = useState(null);
+  function renderInvitation(invite) {
+    const token = invite.status === 'pending' && created?.invitation_id === invite.invitation_id ? created.token : null;
+    return <Box key={invite.invitation_id}>
+      <Label bold>{invitationStatuses[invite.status] ?? invite.status}</Label>
+      <Label muted>Geçerlilik · {time(invite.expires_at)}</Label>
+      {token && <Label selectable>{token}</Label>}
+      {invite.status === 'pending' && <Row>
+        {token && <Button title="Kodu paylaş" onPress={() => inviteAction.run(() => Share.share({ message: token }))} />}
+        <Button title="Daveti iptal et" danger disabled={inviteAction.busy} onPress={() => confirm(
+          'Daveti iptal et', 'Bu davet koduyla işletmeye katılmak artık mümkün olmayacak.',
+          () => inviteAction.run(async () => {
+            await api(prefix + '/invitations/' + invite.invitation_id, { method: 'DELETE' });
+            if (created?.invitation_id === invite.invitation_id) setCreated(null);
+            invitations.reload();
+          }),
+        )} />
+      </Row>}
+    </Box>;
+  }
+
   return <>
     <Section title="Ekip">
       <Feedback error={employeeAction.error} />
       <Result load={employees}>{data => data?.length ? data.map(employee => <Box key={employee.membership_id}>
         <Label bold>{employee.email}</Label>
-        <Row><Button title="Erişimi kapat" danger disabled={employeeAction.busy} onPress={() => confirm(
-          'Çalışan erişimini kapat', 'Çalışanın geçmiş ziyaretleri korunacak.',
+        <Row><Button title="Ekipten çıkar" danger disabled={employeeAction.busy} onPress={() => confirm(
+          'Çalışanı ekipten çıkar', 'Çalışan bu işletmeye erişemeyecek. Geçmiş ziyaretleri korunacak.',
           () => employeeAction.run(async () => {
             await api(prefix + '/employees/' + employee.membership_id, { method: 'DELETE' });
             employees.reload();
@@ -107,24 +121,9 @@ function Team({ prefix }) {
         try { setCreated(await api(prefix + '/invitations', { method: 'POST' })); }
         finally { invitations.reload(); }
       })} /></Row>
-      {created && <Box>
-        <Label bold>Tek kullanımlık davet kodu</Label>
-        <Label selectable>{created.token}</Label>
-        <Label muted>Geçerlilik · {time(created.expires_at)}</Label>
-        <Row><Button title="Paylaş" onPress={() => inviteAction.run(() => Share.share({ message: created.token }))} /></Row>
-      </Box>}
-      <Result load={invitations}>{data => data?.length ? data.map(invite => <Box key={invite.invitation_id}>
-        <Label bold>{invitationStatuses[invite.status] ?? invite.status}</Label>
-        <Label muted>Geçerlilik · {time(invite.expires_at)}</Label>
-        {invite.status === 'pending' && <Row><Button title="Daveti iptal et" danger disabled={inviteAction.busy} onPress={() => confirm(
-          'Daveti iptal et', 'Bu davet koduyla işletmeye katılmak artık mümkün olmayacak.',
-          () => inviteAction.run(async () => {
-            await api(prefix + '/invitations/' + invite.invitation_id, { method: 'DELETE' });
-            if (created?.invitation_id === invite.invitation_id) setCreated(null);
-            invitations.reload();
-          }),
-        )} /></Row>}
-      </Box>) : <Label muted>Davet kaydı yok.</Label>}</Result>
+      {created && !invitations.data && renderInvitation({ ...created, status: 'pending' })}
+      <Result load={invitations}>{data => data?.length ? data.map(renderInvitation)
+        : <Label muted>Davet kaydı yok.</Label>}</Result>
     </Section>
   </>;
 }

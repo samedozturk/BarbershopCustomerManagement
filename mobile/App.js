@@ -1,21 +1,26 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { StatusBar, View, useColorScheme } from 'react-native';
+import { Modal, Pressable, ScrollView, StatusBar, StyleSheet, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import { defaultServer, normalizeServer, request } from './src/api';
-import { Api, Button, Feedback, Field, Loading, Row, Screen, TabBar, Theme, Title, palettes, useAction } from './src/ui';
+import { Api, Button, Feedback, Field, IconButton, Label, Loading, Row, Screen, ScreenHeader, TabBar, Theme, palettes, useAction } from './src/ui';
 import { Account, BusinessPicker, SignIn } from './src/account';
 import { Customers, Visits, VisitForm, Sessions } from './src/visits';
 import { Dashboard, Reports } from './src/reports';
 import { Management } from './src/management';
 import { DiagnosticsScreen, ScreenBoundary } from './src/diagnostic-screen';
-import { recordDiagnostic } from './src/diagnostics';
+import { ActiveScreen, BackProvider, useBack, useBackAction } from './src/navigation';
+import { getDiagnostics, recordDiagnostic } from './src/diagnostics';
 
 const sessionKey = 'barber-session-v1';
 const themeKey = 'barber-theme';
 const serverKey = 'barber-server';
 
 export default function App() {
+  return <BackProvider><Application /></BackProvider>;
+}
+
+function Application() {
   const system = useColorScheme();
   const [theme, setTheme] = useState(null);
   const [token, setToken] = useState(null);
@@ -24,22 +29,39 @@ export default function App() {
   const [business, setBusiness] = useState(null);
   const [server, setServer] = useState(defaultServer);
   const [editingServer, setEditingServer] = useState(false);
+  const [settings, setSettings] = useState(false);
+  const [pickerMenu, setPickerMenu] = useState(false);
+  const [pickerAccount, setPickerAccount] = useState(false);
+  const [forcePicker, setForcePicker] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const choosing = useRef(false);
   const [notice, setNotice] = useState(null);
+  const developmentBuild = (typeof __DEV__ !== 'undefined' && __DEV__)
+    || process.env.EXPO_PUBLIC_BARBER_RELEASE?.startsWith('android-test-');
   const activeTheme = theme ?? (system === 'dark' ? 'dark' : 'light');
   const colors = palettes[activeTheme];
 
   const signOut = useCallback(async () => {
     setToken(null);
     setBusiness(null);
+    setForcePicker(false);
+    setPickerAccount(false);
     await SecureStore.deleteItemAsync(sessionKey).catch(setError);
   }, []);
 
-  const restore = useCallback(async () => {
+  const restore = useCallback(async (checkPreviousLaunch = false) => {
     setBooting(true);
     setError(null);
     try {
+      if (checkPreviousLaunch) {
+        const events = await getDiagnostics();
+        const lastSelection = events.map(entry => entry.code).lastIndexOf('business_selected');
+        const afterSelection = events.slice(lastSelection + 1);
+        if (lastSelection >= 0 && !afterSelection.some(entry => ['summary_ready', 'app_started'].includes(entry.code))) {
+          setForcePicker(true);
+        }
+        recordDiagnostic('app_started');
+      }
       const [stored, preference, savedServer] = await Promise.all([
         SecureStore.getItemAsync(sessionKey), SecureStore.getItemAsync(themeKey), SecureStore.getItemAsync(serverKey),
       ]);
@@ -64,8 +86,7 @@ export default function App() {
   }, [signOut]);
 
   useEffect(() => {
-    recordDiagnostic('app_started');
-    restore();
+    restore(true);
     const errors = globalThis.ErrorUtils;
     const previous = errors?.getGlobalHandler?.();
     if (!previous || !errors.setGlobalHandler) return;
@@ -90,6 +111,7 @@ export default function App() {
   async function signIn(nextToken) {
     await SecureStore.setItemAsync(sessionKey, nextToken);
     setNotice(null);
+    setForcePicker(false);
     setToken(nextToken);
   }
 
@@ -112,45 +134,77 @@ export default function App() {
     setEditingServer(false);
   }
 
-  async function chooseBusiness(nextBusiness) {
+  const chooseBusiness = useCallback(async nextBusiness => {
     if (choosing.current) return;
     choosing.current = true;
     try {
       await recordDiagnostic('business_selected');
       setBusiness(nextBusiness);
+      setForcePicker(false);
     } finally {
       choosing.current = false;
     }
-  }
+  }, []);
 
   function openDiagnostics() {
     setShowDiagnostics(true);
   }
 
-  function recoverToDiagnostics() {
+  function changeBusiness() {
+    setForcePicker(true);
     setBusiness(null);
+  }
+
+  function recoverToDiagnostics() {
+    changeBusiness();
     openDiagnostics();
+  }
+
+  function closeOverlay() {
+    if (showDiagnostics) setShowDiagnostics(false);
+    else if (editingServer) setEditingServer(false);
+    else if (pickerAccount) setPickerAccount(false);
+    else setSettings(false);
   }
 
   const diagnosticsButton = <Button title="Tanılama" onPress={openDiagnostics} />;
   const serverButton = <Button title="Sunucu adresi" onPress={() => setEditingServer(true)} />;
-  const themeButton = <Button title={activeTheme === 'light' ? 'Koyu tema' : 'Açık tema'} onPress={changeTheme} />;
-  const account = <Account themeButton={themeButton} serverButton={serverButton} diagnosticsButton={business ? diagnosticsButton : undefined} signOut={signOut} />;
+  const themeLabel = activeTheme === 'light' ? 'Koyu tema' : 'Açık tema';
+  const themeButton = <IconButton icon={activeTheme === 'light' ? 'moon' : 'sun'} label={themeLabel} onPress={changeTheme} />;
+  const account = <Account business={business} signOut={signOut} />;
 
   return <SafeAreaProvider>
     <Theme.Provider value={colors}>
       <Api.Provider value={api}>
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
           <StatusBar barStyle={activeTheme === 'dark' ? 'light-content' : 'dark-content'} />
-          {showDiagnostics ? <DiagnosticsScreen close={() => setShowDiagnostics(false)} />
-            : booting ? <Screen><Loading /></Screen>
-            : editingServer || !server ? <ServerSettings current={server} save={saveServer} close={server ? () => setEditingServer(false) : undefined} />
-            : error ? <Screen><Feedback error={error} /><Button title="Tekrar dene" onPress={restore} />{serverButton}{diagnosticsButton}</Screen>
-            : !token ? <SignIn signIn={signIn} themeButton={themeButton} serverButton={serverButton} diagnosticsButton={diagnosticsButton} notice={notice} />
-            : !business ? <BusinessPicker choose={chooseBusiness} account={account} diagnostics={diagnosticsButton} />
-            : <ScreenBoundary key={business.business_id} onDiagnostics={recoverToDiagnostics} onRecover={() => setBusiness(null)}>
-              <Workspace business={business} changeBusiness={() => setBusiness(null)} account={account} />
+          {booting ? <Screen><Loading /></Screen>
+            : error ? <Screen><Feedback error={error} /><Button title="Tekrar dene" onPress={() => restore()} /><Button title="Ayarlar" onPress={() => setSettings(true)} /></Screen>
+            : !token ? <SignIn signIn={signIn} themeButton={themeButton} serverButton={developmentBuild ? serverButton : null} notice={notice} />
+            : !business ? <>
+              <View style={layout.header}><Button title="☰" accessibilityLabel="Menüyü aç" onPress={() => setPickerMenu(true)} /></View>
+              <BusinessPicker choose={chooseBusiness} autoSelect={!forcePicker && !pickerAccount && !settings && !pickerMenu} />
+              <Drawer visible={pickerMenu} close={() => setPickerMenu(false)} items={[
+                ['Ayarlar', () => setSettings(true)], ['Hesap', () => setPickerAccount(true)],
+              ]} />
+            </>
+            : <ScreenBoundary key={business.business_id} onDiagnostics={recoverToDiagnostics} onRecover={changeBusiness}>
+              <Workspace business={business} changeBusiness={changeBusiness} signOut={signOut} openSettings={() => setSettings(true)} />
             </ScreenBoundary>}
+          <Modal visible={settings || showDiagnostics || editingServer || pickerAccount} animationType="slide"
+            onRequestClose={closeOverlay}>
+            <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+              {showDiagnostics ? <DiagnosticsScreen close={closeOverlay} />
+                : editingServer ? <ServerSettings current={server} save={saveServer} close={closeOverlay} />
+                : pickerAccount ? <Screen><ScreenHeader title="Hesap" onBack={closeOverlay} />{account}</Screen>
+                : settings ? <Screen>
+                  <ScreenHeader title="Ayarlar" onBack={closeOverlay} />
+                  <Button title={themeLabel} onPress={changeTheme} />
+                  {serverButton}
+                  {diagnosticsButton}
+                </Screen> : null}
+            </SafeAreaView>
+          </Modal>
         </SafeAreaView>
       </Api.Provider>
     </Theme.Provider>
@@ -161,12 +215,11 @@ function ServerSettings({ current, save, close }) {
   const [address, setAddress] = useState(current ?? '');
   const action = useAction();
   return <Screen>
-    <Title>Sunucu adresi</Title>
+    <ScreenHeader title="Sunucu adresi" onBack={action.busy ? null : close} />
     <Field label="Go API adresi" placeholder="http://192.168.1.42:8080" keyboardType="url"
       autoCapitalize="none" autoCorrect={false} value={address} onChangeText={setAddress} />
     <Feedback error={action.error} />
     <Row>
-      {close && <Button title="Vazgeç" disabled={action.busy} onPress={close} />}
       <Button title="Kaydet" primary disabled={!address.trim() || action.busy} onPress={() => action.run(async () => {
         const server = normalizeServer(address);
         const signal = AbortSignal.timeout(5000);
@@ -181,36 +234,115 @@ function ServerSettings({ current, save, close }) {
   </Screen>;
 }
 
-const tabs = [
-  ['home', 'Özet'], ['visits', 'Ziyaretler'], ['customers', 'Müşteriler'], ['manage', 'Yönetim'],
-];
+function Drawer({ visible, close, items }) {
+  const palette = React.useContext(Theme);
+  return <Modal visible={visible} transparent animationType="fade" onRequestClose={close}>
+    <View style={layout.overlay}>
+      <SafeAreaView style={[layout.drawer, { backgroundColor: palette.surface }]}>
+        <View style={layout.drawerHeader}>
+          <Label size={17} bold>Menü</Label>
+          <Pressable accessibilityRole="button" accessibilityLabel="Menüyü kapat" onPress={close} style={layout.drawerClose}>
+            <Label size={25}>×</Label>
+          </Pressable>
+        </View>
+        <ScrollView keyboardShouldPersistTaps="handled">
+          {items.map(([label, action]) => <Pressable key={label} accessibilityRole="button" onPress={() => {
+            close();
+            action();
+          }} style={({ pressed }) => [layout.drawerItem, {
+            borderTopColor: palette.border, backgroundColor: pressed ? palette.accentSurface : palette.surface,
+          }]}>
+            <Label>{label}</Label>
+          </Pressable>)}
+        </ScrollView>
+      </SafeAreaView>
+      <Pressable style={{ flex: 1 }} accessible={false} onPress={close} />
+    </View>
+  </Modal>;
+}
 
-function Workspace({ business, changeBusiness, account }) {
-  const [route, setRoute] = useState({ name: 'home' });
+const layout = StyleSheet.create({
+  header: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14, gap: 12 },
+  overlay: { flex: 1, flexDirection: 'row', backgroundColor: 'rgba(0,0,0,0.5)' },
+  drawer: { width: '64%', maxWidth: 264 },
+  drawerHeader: { minHeight: 56, paddingLeft: 18, paddingRight: 8, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  drawerClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  drawerItem: { minHeight: 49, paddingHorizontal: 18, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
+});
+
+function Workspace({ business, changeBusiness, signOut, openSettings }) {
+  const [history, setHistory] = useState([{ name: 'home', id: 0 }]);
+  const nextId = useRef(1);
+  const [menu, setMenu] = useState(false);
+  const back = useBack();
   useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
   const prefix = '/businesses/' + business.business_id;
   const owner = business.role === 'owner';
+  const route = history[history.length - 1];
+  const tabs = [
+    ['home', owner ? 'İstatistik' : 'Özet'], ['visits', 'Ziyaretler'], ['customers', 'Müşteriler'],
+  ];
+
+  useBackAction(() => setHistory(current => current.length > 1 ? current.slice(0, -1) : current), history.length > 1);
+
   function go(name, details = {}) {
-    setRoute({ name, ...details });
+    const entry = { name, ...details, id: nextId.current++ };
+    setHistory(current => [...current, entry]);
   }
-  const props = { prefix, owner, go };
-  let screen;
-  switch (route.name) {
-    case 'visits': screen = <Visits {...props} message={route.message} />; break;
-    case 'customers': screen = <Customers {...props} customer={route.customer} />; break;
-    case 'form':
-      screen = <VisitForm {...props} {...route} done={message => setRoute(current => current === route ? { name: 'visits', message } : current)} />;
-      break;
-    case 'sessions': screen = <Sessions {...props} conflict={route.conflict} />; break;
-    case 'reports': screen = <Reports {...props} />; break;
-    case 'manage':
-      screen = <Management {...props} business={business} changeBusiness={changeBusiness} account={account} />;
-      break;
-    default: screen = <Dashboard {...props} business={business} />;
+
+  function selectTab(name) {
+    if (route.name === name && !route.customer) return;
+    const entry = { name, id: nextId.current++ };
+    setHistory(([home]) => name === 'home' ? [home] : [home, entry]);
   }
+
+  function complete(entry, message) {
+    const id = nextId.current++;
+    setHistory(current => {
+      if (current[current.length - 1]?.id !== entry.id) return current;
+      const parent = current[current.length - 2];
+      if (!parent) return current;
+      const customer = parent.customer && entry.customer?.customer_id === parent.customer.customer_id
+        ? entry.customer : parent.customer;
+      return [...current.slice(0, -2), { ...parent, customer, id, message, conflict: message == null }];
+    });
+  }
+
+  function render(entry) {
+    const props = { prefix, owner, go };
+    switch (entry.name) {
+      case 'visits': return <Visits {...props} message={entry.message} />;
+      case 'customers': return <Customers {...props} customer={entry.customer} message={entry.message} />;
+      case 'form': return <VisitForm {...props} {...entry} done={message => complete(entry, message)} />;
+      case 'sessions': return owner ? <Sessions {...props} conflict={entry.conflict} message={entry.message} /> : null;
+      case 'reports': return <Reports {...props} />;
+      case 'services':
+      case 'team':
+      case 'account':
+        return <Management {...props} section={entry.name} business={business} changeBusiness={changeBusiness} signOut={signOut} />;
+      default: return owner ? <Reports {...props} root /> : <Dashboard {...props} business={business} message={entry.message} />;
+    }
+  }
+
+  const selectedTab = [...history].reverse().find(entry =>
+    ['home', 'visits', 'customers'].includes(entry.name))?.name;
   return <View style={{ flex: 1 }}>
-    <View style={{ flex: 1 }} key={route.name}>{screen}</View>
-    <TabBar tabs={tabs} selected={route.name === 'form' ? 'visits'
-      : ['reports', 'sessions'].includes(route.name) ? 'home' : route.name} onSelect={go} />
+    <View style={layout.header}>
+      {history.length > 1 && <IconButton icon="back" label="Geri" onPress={back} />}
+      <Button title="☰" accessibilityLabel="Menüyü aç" onPress={() => setMenu(true)} />
+      <Label muted numberOfLines={1} style={{ flex: 1 }}>{business.name}</Label>
+    </View>
+    {history.map(entry => <ActiveScreen.Provider key={entry.id} value={entry === route}>
+      <View style={{ flex: 1, display: entry === route ? 'flex' : 'none' }}>
+        {render(entry)}
+      </View>
+    </ActiveScreen.Provider>)}
+    <TabBar tabs={tabs} selected={selectedTab} onSelect={selectTab} />
+    <Drawer visible={menu} close={() => setMenu(false)} items={[
+      ['Ayarlar', openSettings], ['Hesap', () => go('account')], ['İşletme değiştir', changeBusiness],
+      ['Hizmetler', () => go('services')],
+      ...(owner ? [['Çalışanlar', () => go('team')], ['Bekleyen oturumlar', () => go('sessions')]]
+        : [['İstatistiklerim', () => go('reports')]]),
+    ]} />
   </View>;
 }

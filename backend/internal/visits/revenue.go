@@ -49,6 +49,7 @@ func (r repository) revenue(ctx context.Context, businessID, userID int64, from,
 		SELECT count(DISTINCT v.id), COALESCE(sum(vs.price), 0.00)::text
 		FROM business_memberships bm
 		LEFT JOIN visits v ON v.business_id = bm.business_id
+			AND (bm.role = 'owner' OR v.employee_membership_id = bm.id)
 			AND v.cancelled_at IS NULL AND v.visited_at >= $3 AND v.visited_at < $4
 		LEFT JOIN visit_services vs ON vs.business_id = v.business_id AND vs.visit_id = v.id
 		WHERE bm.business_id = $1 AND bm.user_id = $2 AND bm.removed_at IS NULL

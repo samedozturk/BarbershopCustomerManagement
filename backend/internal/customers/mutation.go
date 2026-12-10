@@ -41,11 +41,13 @@ func (h *Handler) ChangeCustomer() http.Handler {
 			}
 			err = h.db.QueryRow(r.Context(), `
 				WITH member AS (
-					SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2
+					SELECT id, role FROM business_memberships WHERE business_id = $1 AND user_id = $2
 						AND removed_at IS NULL FOR SHARE
 				)
 				UPDATE customers SET name = $4, phone = NULLIF($5::text, '')
-				WHERE business_id = $1 AND id = $3 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM member)
+				WHERE business_id = $1 AND id = $3 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM member m WHERE m.role = 'owner' OR EXISTS (
+					SELECT 1 FROM visits v WHERE v.business_id = customers.business_id AND v.customer_id = customers.id
+					AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL))
 				RETURNING id`, businessID, userID, customerID, strings.TrimSpace(input.Name), input.Phone).Scan(&id)
 		}
 		switch {

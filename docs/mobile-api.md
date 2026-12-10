@@ -42,7 +42,7 @@ Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği gö
 | [x] | `POST /api/businesses/{businessID}/visits` | Manuel ziyaret ekle. `customer_id` veya `new_customer: {name, phone}` seçeneklerinden birini ve benzersiz `service_ids` listesi gönder. |
 | [x] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |
 | [x] | `DELETE /api/businesses/{businessID}/visits/{visitID}` | Sahip veya kaydı giren çalışan ziyareti iptal eder. Başarılı iptalden sonra geçmişi ve özeti yenile. |
-| [x] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Ziyareti kaydeden üye isteğe bağlı `likelihood` gönderir. Değerler `low`, `medium`, `high`, `unsure`. |
+| [ ] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Mobil ziyaret kartında kullanılmaz. Ziyareti kaydeden üye isteğe bağlı `likelihood` gönderebilir. Değerler `low`, `medium`, `high`, `unsure`. |
 | [x] | `GET /api/businesses/{businessID}/service-sessions` | Onay bekleyen hizmet oturumları. Kamera akışı hazır olduğunda onay listesini doldurur. |
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Berber müşteriyi ve hizmetleri seçer. Gövde manuel ziyaretle aynı alanları kullanır. |
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Berber yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
@@ -57,15 +57,21 @@ Müşteri oluşturma ziyaret girerken veya oturum onaylanırken yapılır. Müş
 | [x] | `GET /api/businesses/{businessID}/visit-statistics` | Üyeler için günlük toplam, dönem karşılaştırması, hizmetler ve müşteri istatistikleri. `from` ve `to` tarihleri zorunlu. Özel karşılaştırmada `compare_from` ile `compare_to` birlikte gönderilir. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/weekly` | Sahip için haftalık kart. `week_start` İstanbul takvimine göre pazartesi. `pending_close` durumunda gerçekleşen sonuç beklenir, `finalized` durumunda tahmin ve gerçekleşen sonuç birlikte gösterilir. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/business` | Sahip için 1 veya 30 günlük ziyaret ve gelir kartı. `start_date` ve `days=1` ya da `days=30` gönder. |
-| [x] | `GET /api/businesses/{businessID}/forecasts/intraday` | Üyeler için gün içi yoğunluk. `date` gönder. Yanıtta `morning`, `afternoon` ve `evening` bulunur. |
-| [x] | `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Üyeler için dönüş tarihi ve aralığı. `method` değeri `median` veya `timing_model`. Bu uç yalnız aynı işletmenin silinmemiş müşterisini döndürür. |
+| [x] | `GET /api/businesses/{businessID}/forecasts/intraday` | Sahip için gün içi yoğunluk. `date` gönder. Yanıtta `morning`, `afternoon` ve `evening` bulunur. |
+| [x] | `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Sahip için dönüş tarihi ve aralığı. `method` değeri `median` veya `timing_model`. Bu uç yalnız aynı işletmenin silinmemiş müşterisini döndürür. |
 
 - Tahminlerde `200 + unavailable` beklenen bir boş durumdur. `forecast: null` sıfır ziyaret veya sıfır gelir anlamına gelmez. Haftalık `actual` hafta kapanana kadar `null` olur. Kapanış karşılaştırmaları `below`, `within` veya `above` gelir.
 - Dönüş ekranı `insufficient_history`, `missing_records`, `estimate_elapsed` ve `unavailable` durumlarını ele almalı. `available` durumunda bile `estimated_date` boş olabilir. `from` ve `through` dahil dönüş aralığını göster. Ziyaret eklenince veya tarih/müşteri/iptal durumu değişince önceki tahmin yeniden yayınlanana kadar görünmeyebilir.
 - Gün içi dilimler İstanbul saatine göre 12.00 öncesi, 12.00 dahil 17.00 hariç ve 17.00 dahil sonrasıdır. Kesirli değerler beklenen ziyaret sayısıdır. Haftalık ve işletme tahminlerinde dönem bitişi hariçtir. İstatistik tarih aralığı en fazla 366 gündür.
 - Tahmin gelirleri kuruş cinsindendir. Geçmişteki `total_amount` ve kaydedilmiş hizmet `price` alanları TL cinsinden ondalık metindir. Güncel katalog fiyatı, eski ziyaretin ücretini değiştirmez.
 
-Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanlarını döndürür. Mobil ekran işlemleri bu alanlara göre gösterir. Düzenleme ve iptal uçları işletme sahibi veya kaydı giren üye için, dönüş değerlendirmesi ise kaydı giren üye için yetkiyi yeniden kontrol eder.
+Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanlarını döndürür. Mobil ekran düzenleme ve iptal işlemlerini `can_edit` alanına göre gösterir. Düzenleme ve iptal uçları işletme sahibi veya kaydı giren üye için, dönüş değerlendirmesi ise kaydı giren üye için yetkiyi yeniden kontrol eder.
+
+## İşletme sahibi ve çalışan kapsamı
+
+İşletme sahibi tüm müşteri, ziyaret ve gelir kayıtlarını görür. Çalışanın müşteri listesine kendi iptal edilmemiş ziyaretini kaydettiği profiller girer. Çalışan bu profillerde yalnız kendi ziyaret geçmişini görür. Ziyaret istatistikleri ve gelir özeti de çalışanın kendi kayıtlı hizmet tutarlarından hesaplanır. Bu tutar bir ücret veya prim hesabı değildir.
+
+İşletme geneli ve müşteri geçmişiyle eğitilen tahminler ile çalışana atanmamış kamera oturumları işletme sahibine açıktır. Mevcut müşteriyi ziyaret kaydına eklerken veya bilgilerini değiştirirken çalışanın müşteri erişimi sunucuda doğrulanır.
 
 ## Ortak entegrasyon kuralları
 

@@ -1,6 +1,8 @@
 import React, { useContext, useEffect, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import { useBackAction } from './navigation';
 import { money, parseApiTime, query, time } from './api';
-import { Api, Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Title, confirm, useAction, useLoad } from './ui';
+import { Api, Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Title, confirm, useAction, useLoad } from './ui';
 
 function phoneDigits(input) {
   let digits = input.replace(/\D/g, '');
@@ -47,12 +49,14 @@ function CustomerSearch({ prefix, select }) {
   </>;
 }
 
-export function Customers({ prefix, owner, go, customer }) {
-  if (customer) return <CustomerDetail key={customer.customer_id} {...{ prefix, owner, go, customer }} />;
+export function Customers({ prefix, owner, go, customer, message }) {
+  if (customer) return <CustomerDetail key={customer.customer_id} {...{ prefix, owner, go, customer, message }} />;
   return <Screen>
     <Title>Müşteriler</Title>
+    {message && <Label accessibilityRole="alert">{message}</Label>}
+    {!owner && <Row><Button primary title="Müşteri ekle" onPress={() => go('form', { startNew: true })} /></Row>}
     <CustomerSearch prefix={prefix} select={customer => go('customers', { customer })} />
-    <Button title="Yeni müşteriyle ziyaret kaydet" onPress={() => go('form', { startNew: true })} />
+    {owner && <Button title="Yeni müşteriyle ziyaret kaydet" onPress={() => go('form', { startNew: true })} />}
   </Screen>;
 }
 
@@ -63,7 +67,7 @@ const returnStates = {
   unavailable: 'Dönüş tahmini henüz hazır değil.',
 };
 
-function CustomerDetail({ prefix, owner, go, customer }) {
+function CustomerDetail({ prefix, owner, go, customer, message }) {
   const api = useContext(Api);
   const [profile, setProfile] = useState(customer);
   const [editing, setEditing] = useState(false);
@@ -71,16 +75,17 @@ function CustomerDetail({ prefix, owner, go, customer }) {
   const [phone, setPhone] = useState(customer.phone ?? '');
   const action = useAction();
   const path = prefix + '/customers/' + customer.customer_id;
-  const forecast = useLoad(path + '/forecasts/return');
+  useBackAction(() => setEditing(false), editing, 20);
+  const forecast = useLoad(owner ? path + '/forecasts/return' : null);
   return <Screen>
-    <Row><Button title="Müşterilere dön" onPress={() => go('customers')} /></Row>
     <Title>{profile.name}</Title>
+    {message && <Label accessibilityRole="alert">{message}</Label>}
     {profile.phone && <Label muted>{profile.phone}</Label>}
     <Row>
       <Button primary title="Yeni ziyaret" onPress={() => go('form', { customer: profile })} />
       <Button title="Bilgileri düzenle" selected={editing} onPress={() => setEditing(!editing)} />
     </Row>
-    {editing && <Box>
+    {editing && <Stack>
       <Field label="Ad" value={name} onChangeText={setName} />
       <PhoneField value={phone} onChangeText={setPhone} original={profile.phone ?? ''} />
       <Button title="Değişiklikleri kaydet" disabled={!name.trim() || (phone !== (profile.phone ?? '') && !validPhone(phone)) || action.busy} onPress={() => action.run(async () => {
@@ -89,15 +94,15 @@ function CustomerDetail({ prefix, owner, go, customer }) {
         setProfile({ ...profile, ...values });
         setEditing(false);
       })} />
-    </Box>}
+    </Stack>}
     <Feedback error={action.error} />
-    <Section title="Dönüş tahmini">
+    {owner && <Section title="Dönüş tahmini">
       <Result load={forecast}>{data => data.forecast ? <Box>
         {data.forecast.estimated_date && <Label>Tahmini tarih · {data.forecast.estimated_date}</Label>}
         <Label>Beklenen aralık · {data.forecast.from} – {data.forecast.through}</Label>
         <Label muted>{data.forecast.method === 'median' ? 'Geçmiş ziyaret aralıklarına göre' : 'Dönüş zamanlama modeline göre'}</Label>
       </Box> : <Label muted>{returnStates[data.status] ?? returnStates.unavailable}</Label>}</Result>
-    </Section>
+    </Section>}
     <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile} /></Section>
     {owner && <Button title="Müşteri profilini sil" danger disabled={action.busy} onPress={() => confirm(
       'Müşteri profilini sil', 'Ad ve telefon bilgileri silinecek. Ziyaret ve gelir kayıtları korunacak.',
@@ -129,44 +134,50 @@ function VisitList({ prefix, path, go, profile }) {
   </>;
 }
 
-const ratings = [
-  ['low', 'Düşük'], ['medium', 'Orta'], ['high', 'Yüksek'], ['unsure', 'Emin değilim'],
-];
-
 function VisitCard({ visit, prefix, profile, go, removed }) {
   const api = useContext(Api);
   const action = useAction();
   const [expanded, setExpanded] = useState(false);
-  const [rating, setRating] = useState(null);
   const path = prefix + '/visits/' + visit.visit_id;
   const canEdit = visit.can_edit ?? true;
-  const canRate = visit.can_rate_return ?? true;
+  const services = visit.services ?? [];
+  const remaining = Math.max(0, services.length - 2);
+  const visibleServices = expanded ? services : services.slice(0, 2);
   return <Box>
-    <Label bold>{visit.customer_name}</Label>
-    <Label muted>{time(visit.visited_at)}</Label>
-    <Label>{visit.services?.map(service => service.name).join(', ')} · {money(visit.total_amount)}</Label>
-    {(canEdit || canRate) && <Row><Button title={expanded ? 'İşlemleri gizle' : 'İşlemler'} onPress={() => setExpanded(!expanded)} /></Row>}
-    {expanded && <>
-      {canEdit && <Row>
+    <Pressable accessibilityRole="button" accessibilityState={{ expanded }}
+      accessibilityHint={expanded ? 'Ziyaret ayrıntılarını kapatır' : 'Tüm hizmetleri ve ziyaret ayrıntılarını açar'}
+      onPress={() => setExpanded(value => !value)} style={visitCardStyles.content}>
+      <View style={visitCardStyles.line}>
+        <Label bold numberOfLines={1} style={visitCardStyles.name}>{visit.customer_name}</Label>
+        <Label bold>{money(visit.total_amount)}</Label>
+        <Label size={16} muted accessible={false}>{expanded ? '⌃' : '⌄'}</Label>
+      </View>
+      <Label size={13} muted>{time(visit.visited_at)}</Label>
+      {visibleServices.map((service, index) => <View key={service.service_id} style={visitCardStyles.line}>
+        <Label size={13} muted numberOfLines={expanded ? undefined : 1} style={visitCardStyles.name}>{service.name}</Label>
+        {expanded && service.price != null && <Label size={13} muted>{money(service.price)}</Label>}
+        {!expanded && remaining > 0 && index === visibleServices.length - 1 &&
+          <Label size={12} bold muted accessibilityLabel={remaining + ' hizmet daha'}>+{remaining}</Label>}
+      </View>)}
+    </Pressable>
+    {expanded && canEdit && <>
+      <Row>
         <Button title="Düzenle" onPress={() => go('form', { visit, customer: profile })} />
         <Button title="Ziyareti iptal et" danger disabled={action.busy} onPress={() => confirm('Ziyareti iptal et', 'Bu ziyaret geçmişten ve gelir toplamından çıkarılacak.', () => action.run(async () => {
           await api(path, { method: 'DELETE' });
           removed();
         }))} />
-      </Row>}
-      {canRate && <>
-      <Label bold>30 gün içinde dönme ihtimali</Label>
-      <Row>{ratings.map(([key, label]) => <Button key={key} title={label} selected={rating === key} disabled={action.busy}
-        onPress={() => action.run(async () => {
-          await api(path + '/return-rating', { method: 'PUT', body: { likelihood: key } });
-          setRating(key);
-        })} />)}</Row>
-      {rating && <Label size={14} muted>Değerlendirme kaydedildi.</Label>}
-      </>}
+      </Row>
       <Feedback error={action.error} />
     </>}
   </Box>;
 }
+
+const visitCardStyles = StyleSheet.create({
+  content: { gap: 5 },
+  line: { flexDirection: 'row', alignItems: 'flex-start', gap: 8 },
+  name: { flex: 1, minWidth: 0 },
+});
 
 function visitTime(value) {
   const date = parseApiTime(value);
@@ -192,7 +203,7 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   const total = ids.reduce((sum, id) => sum + Math.round(Number(existing.find(s => s.service_id === id)?.price ?? options.find(s => s.service_id === id)?.current_price ?? 0) * 100), 0);
   const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) && ids.length && !services.loading && !services.error;
   const uncertain = action.error?.uncertain;
-  const back = () => go(session ? 'sessions' : 'visits');
+  useBackAction(() => {}, action.busy, 20);
 
   function submit() {
     return action.run(async () => {
@@ -218,7 +229,7 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
           await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids } });
           done(session ? 'Hizmet oturumu onaylandı.' : 'Ziyaret kaydedildi.');
         } catch (error) {
-          if (session && error.status === 409) { go('sessions', { conflict: true }); return; }
+          if (session && error.status === 409) { done(null); return; }
           throw error;
         }
       }
@@ -226,7 +237,6 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   }
 
   return <Screen>
-    <Row><Button title="Geri" disabled={action.busy} onPress={back} /></Row>
     <Title>{visit ? 'Ziyareti düzenle' : session ? 'Oturumu onayla' : 'Yeni ziyaret'}</Title>
     <Section title="Müşteri">
       {!visit && <Row>
@@ -236,10 +246,10 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
       {isNew ? <>
         <Field label="Müşteri adı" value={name} onChangeText={setName} />
         <PhoneField value={phone} onChangeText={setPhone} />
-      </> : selected ? <Box>
+      </> : selected ? <Stack>
         <Label bold>{selected.name}</Label>
         <Row><Button title="Müşteriyi değiştir" onPress={() => setSelected(null)} /></Row>
-      </Box> : <CustomerSearch prefix={prefix} select={setSelected} />}
+      </Stack> : <CustomerSearch prefix={prefix} select={setSelected} />}
     </Section>
     {visit && <Field label="Ziyaret zamanı (İstanbul)" placeholder="YYYY-AA-GG SS:DD" value={date} onChangeText={setDate} />}
     {session && <Label muted>Oturum bitişi · {time(session.ended_at)}</Label>}
@@ -260,13 +270,13 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   </Screen>;
 }
 
-export function Sessions({ prefix, go, conflict }) {
+export function Sessions({ prefix, go, conflict, message }) {
   const api = useContext(Api);
   const list = useLoad(prefix + '/service-sessions');
   const action = useAction();
   return <Screen>
-    <Row><Button title="Özete dön" onPress={() => go('home')} /></Row>
     <Title>Bekleyen oturumlar</Title>
+    {message && <Label accessibilityRole="alert">{message}</Label>}
     {conflict && <Label muted>Oturum başka bir işlemde sonuçlandı. Liste güncellendi.</Label>}
     <Feedback error={action.error} />
     <Row><Button title="Listeyi yenile" onPress={list.reload} /></Row>

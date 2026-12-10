@@ -3,7 +3,7 @@ import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, Text
 
 export const palettes = {
   light: { background: '#f5f7f9', surface: '#ffffff', text: '#162330', muted: '#526273', border: '#d8e0e7', accent: '#155b4d', accentSurface: '#dcefe9', inverse: '#ffffff', danger: '#a32323' },
-  dark: { background: '#101820', surface: '#19242e', text: '#f3f7f8', muted: '#b0c1ce', border: '#354653', accent: '#8cddc5', accentSurface: '#24453e', inverse: '#102820', danger: '#ffa6a6' },
+  dark: { background: '#000000', surface: '#151515', text: '#f5f5f5', muted: '#bcbcbc', border: '#363636', accent: '#8cddc5', accentSurface: '#182d27', inverse: '#102820', danger: '#ffa6a6' },
 };
 
 export const Theme = createContext(palettes.light);
@@ -18,8 +18,17 @@ export function Title({ children }) {
   return <Label size={32} bold style={{ letterSpacing: -0.7 }} accessibilityRole="header">{children}</Label>;
 }
 
+export function Stack({ children }) {
+  return <View style={styles.stack}>{children}</View>;
+}
+
+export function Divider() {
+  const p = useContext(Theme);
+  return <View style={{ height: StyleSheet.hairlineWidth, backgroundColor: p.border }} />;
+}
+
 export function Section({ title, children }) {
-  return <View style={styles.stack}><Label size={20} bold accessibilityRole="header">{title}</Label>{children}</View>;
+  return <Stack><Label size={20} bold accessibilityRole="header">{title}</Label>{children}</Stack>;
 }
 
 export function Screen({ children }) {
@@ -35,13 +44,50 @@ export function Box({ children, highlighted }) {
   return <View style={[styles.box, { borderColor: highlighted ? p.accent : p.border, backgroundColor: highlighted ? p.accentSurface : p.surface }]}>{children}</View>;
 }
 
-export function Button({ title, onPress, primary, selected, danger, disabled }) {
+export function DangerList({ children }) {
   const p = useContext(Theme);
-  return <Pressable accessibilityRole="button" accessibilityState={{ disabled, ...(selected !== undefined && { selected }) }}
+  return <View style={{ borderWidth: 1, borderColor: p.border, borderRadius: 12, overflow: 'hidden' }}>{children}</View>;
+}
+
+export function DangerAction({ title, onPress, disabled }) {
+  return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
+    style={({ pressed }) => ({ minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, justifyContent: 'center',
+      opacity: pressed || disabled ? 0.55 : 1 })}>
+    <Label danger>{title}</Label>
+  </Pressable>;
+}
+
+export function Button({ title, onPress, primary, selected, danger, disabled, accessibilityLabel }) {
+  const p = useContext(Theme);
+  return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, ...(selected !== undefined && { selected }) }}
     disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.button, { backgroundColor: primary ? p.accent : selected ? p.accentSurface : p.surface, borderColor: primary ? p.accent : selected ? p.accent : p.border, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }]}>
     <Text style={{ color: primary ? p.inverse : danger ? p.danger : selected ? p.accent : p.text, fontWeight: '600', fontSize: 15 }}>{title}</Text>
   </Pressable>;
+}
+
+export function IconButton({ icon, label, onPress }) {
+  const p = useContext(Theme);
+  return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
+    style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed ? p.accentSurface : p.background }]}>
+    {icon === 'back' ? <View style={styles.iconCanvas}>
+      <View style={[styles.arrowLine, { backgroundColor: p.text }]} />
+      <View style={[styles.arrowHead, { borderColor: p.text }]} />
+    </View> : <View style={styles.iconCanvas}>
+      <View style={[styles.themeCircle, { borderColor: p.text, ...(icon === 'sun' && { width: 8, height: 8, borderRadius: 4, left: 6, top: 6 }) }]} />
+      {icon === 'sun' ? [0, 45, 90, 135].map(angle =>
+        <View key={angle} style={[styles.sunPair, { transform: [{ rotate: angle + 'deg' }] }]}>
+          <View style={[styles.ray, { backgroundColor: p.text }]} /><View style={[styles.ray, { backgroundColor: p.text }]} />
+        </View>) : <View style={[styles.moonCutout, { backgroundColor: p.background, borderColor: p.text }]} />}
+    </View>}
+  </Pressable>;
+}
+
+export function ScreenHeader({ title, onBack }) {
+  return <View style={styles.header}>
+    {onBack && <IconButton icon="back" label="Geri" onPress={onBack} />}
+    <Label size={21} bold accessibilityRole="header" style={{ flex: 1 }}>{title}</Label>
+  </View>;
 }
 
 export function Field({ label, prefix, ...props }) {
@@ -147,6 +193,15 @@ export function Pagination({ data, setPage }) {
 }
 
 const styles = StyleSheet.create({
+  iconButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
+  iconCanvas: { width: 20, height: 20 },
+  arrowLine: { position: 'absolute', left: 3, right: 1, top: 9, height: 2, borderRadius: 1 },
+  arrowHead: { position: 'absolute', width: 10, height: 10, left: 4, top: 5, borderBottomWidth: 2, borderLeftWidth: 2, transform: [{ rotate: '45deg' }] },
+  themeCircle: { position: 'absolute', left: 2, top: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1.7 },
+  moonCutout: { position: 'absolute', left: 8, top: 0, width: 12, height: 12, borderRadius: 6, borderLeftWidth: 1.5, borderBottomWidth: 1.5 },
+  sunPair: { position: 'absolute', width: 20, height: 20, alignItems: 'center', justifyContent: 'space-between' },
+  ray: { width: 1.5, height: 3, borderRadius: 1 },
+  header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   screen: { padding: 20, paddingBottom: 32, gap: 20, width: '100%', maxWidth: 640, alignSelf: 'center' },
   stack: { gap: 10 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
