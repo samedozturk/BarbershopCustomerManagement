@@ -366,7 +366,7 @@ APK yerel ağda HTTP bağlantısına izin veren, ayrı paket kimliğine sahip bi
 
 #### İmzalama anahtarını bir kez kurma
 
-Windows'ta Java 21 ve GitHub CLI kurulu olmalı. Depo sahibi hesabıyla `gh auth login` çalıştır. Ardından repo kökünde PowerShell'i açıp betiği çalıştır:
+Windows'ta Java 21 ve GitHub CLI kurulu olmalı. Repo kökünde PowerShell'i açıp betiği çalıştır. GitHub oturumu yoksa betik tarayıcıda giriş başlatır. Depo sahibi hesabıyla devam et.
 
 ```powershell
 powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup-android-signing.ps1

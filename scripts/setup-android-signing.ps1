@@ -70,6 +70,11 @@ function Get-SigningFingerprint([string] $Password) {
     }
 }
 
+& $gh auth status --hostname github.com *> $null
+if ($LASTEXITCODE -ne 0) {
+    Invoke-GitHub auth login --hostname github.com --web
+}
+
 $repoInfo = Invoke-GitHub api repos/samedozturk/BarbershopCustomerManagement --hostname github.com | ConvertFrom-Json
 if (!$repoInfo.private -or !$repoInfo.permissions.admin) {
     throw 'This setup requires admin access to the private BarbershopCustomerManagement repository.'
