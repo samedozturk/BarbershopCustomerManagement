@@ -90,7 +90,7 @@ jobs:
             --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
             --out Berber-Yonetimi-Android-Test.apk app-release.apk
           result="$("$apksigner" verify --verbose --print-certs Berber-Yonetimi-Android-Test.apk)"
-          actual="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' <<< "$result")"
+          actual="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:|^V[0-9]+[.][0-9]+ Signer: certificate SHA-256 digest:/ { print tolower($NF) }' <<< "$result" | sort -u)"
           if [[ "$actual" != "$expected" ]]; then
             echo 'The APK signing certificate does not match the configured certificate.'
             exit 1
