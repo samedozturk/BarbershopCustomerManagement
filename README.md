@@ -362,4 +362,30 @@ Kod isteme IP başına dakikada 3, sıfırlamayı doğrulama IP başına dakikad
 
 `android-test-v*` biçimindeki bir Git etiketi GitHub Actions'ta Android test APK'sını oluşturup ön sürüm olarak yayınlar. APK'yı GitHub Releases'den Android telefona indirip kur. Bilgisayarında Go API çalışırken telefonu aynı Wi-Fi ağına bağla. Uygulamayı açıp **Sunucu adresi** alanına bilgisayarının yerel IP adresini ve API portunu yaz. Örnek adres `http://192.168.1.42:8080`. IP adresi değişirse aynı ayarı giriş veya hesap ekranından güncelleyebilirsin.
 
-APK yerel ağda HTTP bağlantısına izin veren, ayrı paket kimliğine sahip bir test sürümüdür. HTTPS adresleri de kabul edilir. Android imza uyuşmazlığı nedeniyle önceki test sürümünün üzerine kurulumu reddederse önce eski test uygulamasını kaldır.
+APK yerel ağda HTTP bağlantısına izin veren, ayrı paket kimliğine sahip bir test sürümüdür. HTTPS adresleri de kabul edilir. Geliştirme imzalı eski APK’dan sabit imzaya geçerken uygulamayı bir kez kaldırıp yeniden kur. Sonraki APK'ları aynı anahtarla ve artan Android sürüm koduyla mevcut kurulumun üzerine yükleyebilirsin. Android her kurulum için onay ister.
+
+#### İmzalama anahtarını bir kez kurma
+
+Anahtarı kendi bilgisayarında, depo dışında oluştur. Java ve GitHub CLI kurulu olmalı. `keytool` parola sorar. Bu parolayı parola yöneticisine, PKCS12 dosyasının şifreli yedeğini ayrı bir güvenli konuma kaydet. Gelecekteki güncellemeler aynı anahtara bağlıdır.
+
+```bash
+mkdir -p "$HOME/.berber-signing"
+chmod 700 "$HOME/.berber-signing"
+cd "$HOME/.berber-signing"
+umask 077
+keytool -genkeypair -keystore berber-test.p12 -storetype PKCS12 \
+  -alias berber-test -keyalg RSA -keysize 3072 -validity 10000 \
+  -dname "CN=Berber Yonetimi Android Test"
+```
+
+GitHub CLI'da depo sahibi hesabıyla oturum aç. Aşağıda parola için sorulan gizli girişe, PKCS12 oluştururken kullandığın parolayı yaz. Anahtar dosyasını ve parolayı sohbet, depo dosyası veya yayın eki olarak paylaşma.
+
+```bash
+gh auth login
+base64 < berber-test.p12 | tr -d '\r\n' | gh secret set ANDROID_KEYSTORE_BASE64 --repo samedozturk/BarbershopCustomerManagement
+gh secret set ANDROID_KEYSTORE_PASSWORD --repo samedozturk/BarbershopCustomerManagement
+keytool -exportcert -keystore berber-test.p12 -alias berber-test -file berber-test.der
+openssl dgst -sha256 -r berber-test.der | awk '{ print $1 }' | gh variable set ANDROID_SIGNER_SHA256 --repo samedozturk/BarbershopCustomerManagement
+```
+
+APK derleme işi imza sırlarını almaz. Ayrı imzalama işi APK'yı imzalar, imzasını doğrular ve sertifika özetini `ANDROID_SIGNER_SHA256` ile karşılaştırır. Özet farklıysa yayın durur.

@@ -36,23 +36,75 @@ jobs:
       - run: npx expo prebuild --clean --platform android --no-install
         env:
           BARBER_ANDROID_LAN_TEST: '1'
+          BARBER_ANDROID_VERSION_CODE: ${{ github.run_number }}
           EXPO_NO_TELEMETRY: '1'
           EXPO_NO_DOTENV: '1'
-      - name: Build signed test APK
+      - name: Build intermediate APK
         working-directory: mobile/android
         run: ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
         env:
           EXPO_NO_DOTENV: '1'
-      - run: cp android/app/build/outputs/apk/release/app-release.apk Berber-Yonetimi-Android-Test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-intermediate-apk
+          path: mobile/android/app/build/outputs/apk/release/app-release.apk
+          retention-days: 1
+          if-no-files-found: error
+
+  sign:
+    needs: apk
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '21'
+          distribution: temurin
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: build-tools;37.0.0
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-intermediate-apk
+      - name: Sign and verify the test APK
+        shell: bash
+        env:
+          ANDROID_KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_SIGNER_SHA256: ${{ vars.ANDROID_SIGNER_SHA256 }}
+        run: |
+          set -euo pipefail
+          : "${ANDROID_KEYSTORE_BASE64:?ANDROID_KEYSTORE_BASE64 is required}"
+          : "${ANDROID_KEYSTORE_PASSWORD:?ANDROID_KEYSTORE_PASSWORD is required}"
+          expected="${ANDROID_SIGNER_SHA256,,}"
+          if [[ ! "$expected" =~ ^[0-9a-f]{64}$ ]]; then
+            echo 'Set ANDROID_SIGNER_SHA256 to the SHA-256 digest of the signing certificate.'
+            exit 1
+          fi
+          umask 077
+          keyfile="$(mktemp "$RUNNER_TEMP/berber-signing.XXXXXX")"
+          trap 'rm -f -- "$keyfile"' EXIT
+          printf '%s' "$ANDROID_KEYSTORE_BASE64" | base64 --decode > "$keyfile"
+          unset ANDROID_KEYSTORE_BASE64
+          apksigner="$ANDROID_HOME/build-tools/37.0.0/apksigner"
+          "$apksigner" sign --ks "$keyfile" --ks-type PKCS12 --ks-key-alias berber-test \
+            --ks-pass env:ANDROID_KEYSTORE_PASSWORD --key-pass env:ANDROID_KEYSTORE_PASSWORD \
+            --out Berber-Yonetimi-Android-Test.apk app-release.apk
+          result="$("$apksigner" verify --verbose --print-certs Berber-Yonetimi-Android-Test.apk)"
+          actual="$(awk '/^Signer #[0-9]+ certificate SHA-256 digest:/ { print $NF }' <<< "$result")"
+          if [[ "$actual" != "$expected" ]]; then
+            echo 'The APK signing certificate does not match the configured certificate.'
+            exit 1
+          fi
+          printf 'Verified signing certificate SHA-256 %s\n' "$actual"
       - uses: actions/upload-artifact@v4
         with:
           name: android-test-apk
-          path: mobile/Berber-Yonetimi-Android-Test.apk
+          path: Berber-Yonetimi-Android-Test.apk
           if-no-files-found: error
 
   release:
     if: github.ref_type == 'tag'
-    needs: apk
+    needs: sign
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -74,5 +126,5 @@ jobs:
           Uygulamada Sunucu adresi alanına bilgisayarının yerel IP adresini port 8080 ile gir.
           Örnek adres: http://192.168.1.42:8080
 
-          Bu APK test anahtarıyla imzalanmıştır. Android eski test sürümünün üstüne kurulumu reddederse önce eski test uygulamasını kaldır.
+          Eski geliştirme imzalı APK’dan geçiyorsan bir kez kaldırıp bu sürümü kur. Sonraki sürümleri mevcut kurulumun üzerine yükleyebilirsin.
           NOTES
