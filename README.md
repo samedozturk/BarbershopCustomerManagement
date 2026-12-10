@@ -63,6 +63,8 @@ API isteklerini Postman'de denemek için yerel `postman/Barbershop.postman_colle
 
 API uçlarını Swagger UI ile inceleyip denemek için backend çalışırken `http://localhost:8080/swagger/` adresini aç. OpenAPI tanımı `backend/internal/swagger/openapi.yaml` dosyasındadır. Swagger UI arayüzü CDN'den yüklendiği için sayfanın arayüzü internet bağlantısı gerektirir.
 
+Mobil arayüz için [API entegrasyon listesi](docs/mobile-api.md) ekranları, erişim rollerini ve ele alınacak yanıt durumlarını içerir.
+
 Backend logları standart çıktıya JSON biçiminde yazılır. Arka planda başlatıldığında uygulama çıktısı terminale basılmaz veya dosyaya kaydedilmez.
 
 Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 istekle sınırlıdır. Limit süreç belleğinde tutulur; `429` yanıtındaki `Retry-After` başlığı bekleme süresini saniye olarak verir. İstemci IP'si `RemoteAddr` üzerinden alınır; güvenilir proxy yapılandırması yapılmadan `X-Forwarded-For` kullanılmaz.
@@ -227,6 +229,17 @@ JSON raporunda `metrics` değerlendirme ölçümlerini, `latest_week` dosyadaki 
 Gelir için `recent_ticket_comparison`, beklenen ziyaret sayısı ile önceki 28 takvim günündeki kayıtlı ziyaret başına ortalama gelirin çarpımını değerlendirir. Ziyaret tahmini yöntemi, her süre için test döneminden önceki aralık ayarı verisinde düşük hatayı veren yöntemdir. Gelir yöntemlerinin ortalama mutlak hataları aynı test pencerelerinde TL olarak karşılaştırılır. Bu deney nokta tahminini ölçer. Haftalık uyarı, mevcut aralıklı tahmini kullanır.
 
 ### Haftalık tahmin ve uyarı kayıtları
+
+`GET /api/businesses/{businessID}/forecasts/weekly?week_start=2026-12-14` aktif işletme sahibine kayıtlı tahmin aralığını ve varsa kapanış sonucunu döndürür. `week_start` İstanbul takvimine göre pazartesi olmalıdır ve `week_end` hariçtir. Gelir kuruş cinsindendir. `status` alanı `unavailable`, `pending_close` veya `finalized` olur. Tahmin yoksa `forecast`, hafta kapanmadıysa `actual` değeri `null` gelir. Diğer tahmin uçları `docs/decisions/0005-prediction-api.md` dosyasındadır.
+
+Mobil API için tahminleri yayınlamak üzere migration'ları uyguladıktan sonra proje kökünde işletmenin kayıt başlangıcını ver:
+
+```bash
+OMP_NUM_THREADS=2 analytics/output/.venv/bin/python analytics/publish_predictions.py \
+  --business-id 1 --history-from 2026-06-01
+```
+
+Komut bugünden başlayan 1 ve 30 günlük işletme tahminlerini, yarının gün içi yoğunluğunu ve güncel müşteri dönüş tahminlerini yayınlar. Gün içi hesap, ziyaretin kayıtlı `visited_at` saatini kullanır. Yeterli geçmişi olmayan sonuçlar oluşturulmaz. Bilinen eksik günler için `--day-status` kullanılabilir. Düzenli çalıştırmak için aşağıdaki haftalık zamanlama örneğiyle aynı biçimde bu komutu günlük çalıştır. Haftalık üretim ve kapanış ayrı komutlardır.
 
 Yerel PostgreSQL çalışırken, yukarıdaki Python ortamıyla işletmenin kendi ziyaretlerinden 1, 7 ve 30 günlük tahmin alabilirsin. Komut bugünden başlayan dönemlerin ziyaret sayısı ve toplam geliri için nokta tahmini ve aralık döndürür. Gelir kuruş cinsindendir. İsteğe bağlı `--start` ile ileri bir tarih seçebilirsin.
 

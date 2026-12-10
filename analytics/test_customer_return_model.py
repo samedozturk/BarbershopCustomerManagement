@@ -33,7 +33,7 @@ class CustomerReturnModelTest(unittest.TestCase):
                                           (6, 40, "median"), (21, 39, "median")):
             with self.subTest(estimate=estimate, count=count):
                 model = Mock()
-                model.predict.side_effect = (np.array([estimate]), np.array([21] * count))
+                model.predict.side_effect = (np.array([21] * count), np.array([estimate]))
                 rows = [earlier] * 40 + [validation] * count + [latest]
                 with (
                     patch("customer_return_model.return_observations", return_value=rows),

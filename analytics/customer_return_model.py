@@ -52,12 +52,29 @@ def within_median_limit(model_days: int, median_days: int) -> bool:
     return abs(model_days - median_days) <= MAX_MEDIAN_DIFFERENCE_DAYS
 
 
-def predict_customer(shop: Path, customer_id: str, test_from: date, as_of: date) -> dict:
-    if test_from > as_of:
-        raise ValueError("Test başlangıcı tahmin tarihinden sonra olamaz.")
-    rows = list(return_observations(shop, as_of))
-    latest = max((row for row in rows if row.customer_id == customer_id and row.day <= as_of),
-                 default=None, key=lambda row: row.day)
+def fit_return_timing(rows: list[ReturnObservation], test_from: date, as_of: date):
+    training, validation = [], []
+    for row in rows:
+        end = row.day + row.duration * DAY
+        if (not row.returned or row.duration > HORIZON or end > as_of
+                or frequent_segment(row.prior_intervals) != "regular"):
+            continue
+        if row.day >= test_from:
+            validation.append(row)
+        elif end < test_from:
+            training.append(row)
+    if len(validation) < MIN_TIMING_RETURNS:
+        return None
+    model = fit_timing(training)
+    if model is None:
+        return None
+    predicted = model.predict(np.asarray([timing_features(row) for row in validation]))
+    residuals = [row.duration - round(days) for row, days in zip(validation, predicted, strict=True)]
+    lower, _, upper = quantiles(residuals, n=4, method="inclusive")
+    return model, lower, upper
+
+
+def estimate_customer(latest: ReturnObservation | None, as_of: date, timing=None) -> dict:
     if latest is None or len(latest.prior_intervals) < 2:
         return {"method": None, "status": "insufficient_history"}
     if not latest.returned and latest.duration < (as_of - latest.day).days:
@@ -65,26 +82,13 @@ def predict_customer(shop: Path, customer_id: str, test_from: date, as_of: date)
 
     method = "median"
     low, point, high = quantiles(latest.prior_intervals, n=4, method="inclusive")
-    training, validation = [], []
-    if frequent_segment(latest.prior_intervals) == "regular":
-        for row in rows:
-            if (not row.returned or row.duration > HORIZON or row.day + row.duration * DAY > as_of
-                    or frequent_segment(row.prior_intervals) != "regular"):
-                continue
-            if row.day >= test_from:
-                validation.append(row)
-            elif row.day + row.duration * DAY < test_from:
-                training.append(row)
-        model = fit_timing(training)
-        if model is not None and len(validation) >= MIN_TIMING_RETURNS:
-            estimate = round(model.predict(np.asarray([timing_features(latest)]))[0])
-            if within_median_limit(estimate, round(point)):
-                predicted = model.predict(np.asarray([timing_features(row) for row in validation]))
-                residuals = [row.duration - round(days) for row, days in zip(validation, predicted, strict=True)]
-                method = "timing_model"
-                point = estimate
-                lower_error, _, upper_error = quantiles(residuals, n=4, method="inclusive")
-                low, high = max(1, point + min(0, lower_error)), point + max(0, upper_error)
+    if timing is not None and frequent_segment(latest.prior_intervals) == "regular":
+        model, lower_error, upper_error = timing
+        estimate = round(model.predict(np.asarray([timing_features(latest)]))[0])
+        if within_median_limit(estimate, round(point)):
+            method = "timing_model"
+            point = estimate
+            low, high = max(1, point + min(0, lower_error)), point + max(0, upper_error)
 
     lower_day = latest.day + floor(low) * DAY
     estimate = latest.day + round(point) * DAY
@@ -97,6 +101,16 @@ def predict_customer(shop: Path, customer_id: str, test_from: date, as_of: date)
         "from": max(as_of, lower_day).isoformat(), "through": upper_day.isoformat(),
     }
 
+
+def predict_customer(shop: Path, customer_id: str, test_from: date, as_of: date) -> dict:
+    if test_from > as_of:
+        raise ValueError("Test başlangıcı tahmin tarihinden sonra olamaz.")
+    rows = list(return_observations(shop, as_of))
+    latest = max((row for row in rows if row.customer_id == customer_id and row.day <= as_of),
+                 default=None, key=lambda row: row.day)
+    timing = (fit_return_timing(rows, test_from, as_of)
+              if latest is not None and frequent_segment(latest.prior_intervals) == "regular" else None)
+    return estimate_customer(latest, as_of, timing)
 
 def daily_features(row: ReturnObservation, duration: int) -> Iterator[tuple]:
     gaps = row.prior_intervals

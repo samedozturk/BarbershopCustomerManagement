@@ -1,0 +1,16 @@
+# 0005 Tahmin API'si
+
+**Durum** Okuma uçları ve yerel yayın komutu uygulandı.
+
+| Yol | Erişim | Dönen veri |
+|---|---|---|
+| `GET /api/businesses/{businessID}/forecasts/weekly?week_start=YYYY-MM-DD` | Aktif işletme sahibi | Haftalık ziyaret ve gelir aralığı, kapanmışsa gerçekleşen toplamlar ve aralığa göre durum |
+| `GET /api/businesses/{businessID}/forecasts/business?start_date=YYYY-MM-DD&days=1` | Aktif işletme sahibi | 1 veya 30 günlük ziyaret ve gelir nokta tahmini, aralığı ve hesaplanma zamanı |
+| `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Aktif işletme üyesi | Beklenen dönüş tarihi ve aralığı, kullanılan yöntem, hesaplanma zamanı |
+| `GET /api/businesses/{businessID}/forecasts/intraday?date=YYYY-MM-DD` | Aktif işletme üyesi | İstanbul saatine göre sabah, öğleden sonra ve akşam beklenen ziyaret başlangıçları, hesaplanma zamanı |
+
+- Go, kimliği mevcut Bearer token doğrulamasından alır. Sorgu aynı işletmede aktif üyeliği ve uç için gerekli rolü kontrol eder. Dönüş tahmininde müşterinin de aynı işletmede silinmemiş olması gerekir.
+- GET uçları PostgreSQL'deki hazır sonuçları okur. Eğitim ve tahmin üretimi istek dışında çalışır. Her uç işletme ve hedef tarih veya müşteri anahtarıyla tek sonuç okur. Yayın komutu bir işletmenin PostgreSQL ziyaretlerini tek sorguda alır ve yeni sonuçları bir işlemde yazar. Daha eski çalıştırma, yeni bir sonucu ezemez. Yapay kayıtlar yayın komutunun girdisi değildir.
+- Yetkili kullanıcı için sonuç yoksa `200` ve `unavailable` durumu döner. Geçersiz istek `400`, geçersiz oturum `401`, bulunamayan kaynak veya eksik işletme yetkisi `404` döner. Özel yanıtlar önbelleğe alınmaz.
+- Tarihler İstanbul takvimine, parasal alanlar tam sayı kuruşa dayanır. Haftalık bitiş tarihi hariçtir. Haftalık gerçekleşen sonuç yalnızca kapanıştan sonra gösterilir.
+- Müşteri tahmini yanıtı kişisel bilgileri tekrarlamaz. Ziyaret eklenince, iptal edilince, tarihi değişince veya başka müşteriye taşınınca ilgili müşterinin sürümü değişir. Eski sonuç bir sonraki yayına kadar API'de görünmez. Silinen müşteri ve süresi geçmiş tahmin de gösterilmez. Yeni tablolar işletme veya müşteri kalıcı olarak silindiğinde yabancı anahtarlar üzerinden temizlenir.

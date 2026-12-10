@@ -14,6 +14,7 @@ tags:
   - name: Service sessions
   - name: Visits
   - name: Customers
+  - name: Forecasts
   - name: AI integration
 paths:
   /api/health:
@@ -469,6 +470,159 @@ paths:
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme üyeliği veya aynı işletmedeki müşteri bulunamadı }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/forecasts/weekly:
+    get:
+      tags: [Forecasts]
+      summary: İşletme sahibine haftalık tahmini ve kapanış sonucunu döndürür
+      description: Haftalar İstanbul saatine göre pazartesi başlar. Bitiş tarihi hariçtir.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - name: businessID
+          in: path
+          required: true
+          schema: { type: integer, format: int64, minimum: 1 }
+        - name: week_start
+          in: query
+          required: true
+          schema: { type: string, format: date }
+          example: '2026-12-14'
+      responses:
+        '200':
+          description: Haftalık kayıt durumu, varsa tahmin ve kapanış sonucu
+          headers:
+            Cache-Control:
+              schema: { type: string, example: 'private, no-store' }
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [week_start, week_end, time_zone, status, forecast, actual]
+                properties:
+                  week_start: { type: string, format: date }
+                  week_end: { type: string, format: date }
+                  time_zone: { type: string, enum: [Europe/Istanbul] }
+                  status: { type: string, enum: [unavailable, pending_close, finalized] }
+                  forecast:
+                    type: object
+                    nullable: true
+                    required: [visit_low, visit_high, revenue_low_cents, revenue_high_cents]
+                    properties:
+                      visit_low: { type: integer, format: int64, minimum: 0 }
+                      visit_high: { type: integer, format: int64, minimum: 0 }
+                      revenue_low_cents: { type: integer, format: int64, minimum: 0 }
+                      revenue_high_cents: { type: integer, format: int64, minimum: 0 }
+                  actual:
+                    type: object
+                    nullable: true
+                    required: [visit_count, revenue_cents, visits_vs_forecast, revenue_vs_forecast]
+                    properties:
+                      visit_count: { type: integer, format: int64, minimum: 0 }
+                      revenue_cents: { type: integer, format: int64, minimum: 0 }
+                      visits_vs_forecast: { type: string, enum: [below, within, above] }
+                      revenue_vs_forecast: { type: string, enum: [below, within, above] }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya aktif sahiplik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/forecasts/business:
+    get:
+      tags: [Forecasts]
+      summary: Aktif işletme sahibine 1 veya 30 günlük ziyaret ve gelir tahminini döndürür
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: start_date, in: query, required: true, schema: { type: string, format: date } }
+        - { name: days, in: query, required: true, schema: { type: integer, enum: [1, 30] } }
+      responses:
+        '200':
+          description: İstanbul takvimindeki tahmin. end_date hariçtir.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [start_date, end_date, days, time_zone, status, forecast, generated_at]
+                properties:
+                  start_date: { type: string, format: date }
+                  end_date: { type: string, format: date }
+                  days: { type: integer, enum: [1, 30] }
+                  time_zone: { type: string, enum: [Europe/Istanbul] }
+                  status: { type: string, enum: [available, unavailable] }
+                  generated_at: { type: string, format: date-time, nullable: true }
+                  forecast:
+                    type: object
+                    nullable: true
+                    properties:
+                      visit_count: { $ref: '#/components/schemas/ForecastBounds' }
+                      revenue_cents: { $ref: '#/components/schemas/ForecastBounds' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya aktif sahiplik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/forecasts/intraday:
+    get:
+      tags: [Forecasts]
+      summary: İşletme üyesine gün içi ziyaret yoğunluğu tahminini döndürür
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: date, in: query, required: true, schema: { type: string, format: date } }
+      responses:
+        '200':
+          description: İstanbul saatine göre 12.00 öncesi, 12.00–17.00 arası ve 17.00 sonrası için tahmin
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [date, time_zone, status, forecast, generated_at]
+                properties:
+                  date: { type: string, format: date }
+                  time_zone: { type: string, enum: [Europe/Istanbul] }
+                  status: { type: string, enum: [available, unavailable] }
+                  generated_at: { type: string, format: date-time, nullable: true }
+                  forecast:
+                    type: object
+                    nullable: true
+                    properties:
+                      morning: { type: number, minimum: 0 }
+                      afternoon: { type: number, minimum: 0 }
+                      evening: { type: number, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya aktif üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/customers/{customerID}/forecasts/return:
+    get:
+      tags: [Forecasts]
+      summary: İşletme üyesine müşterinin tahmini dönüş tarihini ve aralığını döndürür
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: customerID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200':
+          description: Tahmin durumu ve varsa dahil tarih aralığı
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [customer_id, time_zone, status, forecast, generated_at]
+                properties:
+                  customer_id: { type: integer, format: int64 }
+                  time_zone: { type: string, enum: [Europe/Istanbul] }
+                  status: { type: string, enum: [available, unavailable, insufficient_history, missing_records, estimate_elapsed] }
+                  generated_at: { type: string, format: date-time, nullable: true }
+                  forecast:
+                    type: object
+                    nullable: true
+                    properties:
+                      method: { type: string, enum: [median, timing_model] }
+                      estimated_date: { type: string, format: date, nullable: true }
+                      from: { type: string, format: date }
+                      through: { type: string, format: date }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: Müşteri bulunamadı veya aynı işletmede aktif üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/revenue-summary:
     get:
       tags: [Visits]
@@ -876,6 +1030,13 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    ForecastBounds:
+      type: object
+      required: [point, low, high]
+      properties:
+        point: { type: number, minimum: 0 }
+        low: { type: integer, format: int64, minimum: 0 }
+        high: { type: integer, format: int64, minimum: 0 }
     Service:
       type: object
       properties:

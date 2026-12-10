@@ -14,6 +14,7 @@ import (
 	"barbershop/internal/health"
 	"barbershop/internal/platform/database"
 	"barbershop/internal/platform/ratelimit"
+	"barbershop/internal/prediction"
 	"barbershop/internal/services"
 	"barbershop/internal/swagger"
 	"barbershop/internal/visits"
@@ -84,6 +85,10 @@ func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail f
 	mux.Handle("GET /api/businesses/{businessID}/visits", authHandler.RequireAuth(visitHandler.ListVisits()))
 	mux.Handle("GET /api/businesses/{businessID}/revenue-summary", authHandler.RequireAuth(visitHandler.RevenueSummary()))
 	mux.Handle("GET /api/businesses/{businessID}/visit-statistics", authHandler.RequireAuth(visitHandler.Statistics()))
+	mux.Handle("GET /api/businesses/{businessID}/forecasts/weekly", authHandler.RequireAuth(prediction.Weekly(db)))
+	mux.Handle("GET /api/businesses/{businessID}/forecasts/business", authHandler.RequireAuth(prediction.Business(db)))
+	mux.Handle("GET /api/businesses/{businessID}/forecasts/intraday", authHandler.RequireAuth(prediction.Intraday(db)))
+	mux.Handle("GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return", authHandler.RequireAuth(prediction.CustomerReturn(db)))
 	mux.Handle("POST /api/businesses/{businessID}/visits", authHandler.RequireAuth(visitHandler.CreateManualVisit()))
 	mux.Handle("PATCH /api/businesses/{businessID}/visits/{visitID}", authHandler.RequireAuth(visitHandler.ChangeVisit()))
 	mux.Handle("PUT /api/businesses/{businessID}/visits/{visitID}/return-rating", authHandler.RequireAuth(visitHandler.RateReturn()))

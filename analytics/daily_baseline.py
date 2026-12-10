@@ -16,8 +16,8 @@ ROOT = Path(__file__).resolve().parent.parent
 WEEKDAY_HISTORY = 4
 
 
-def run_local_sql(filename: str, **variables: str) -> str:
-    sql = Path(__file__).with_name(filename).read_text(encoding="utf-8")
+def run_local_sql(filename: str, *, sql_prefix: str = "", **variables: str) -> str:
+    sql = sql_prefix + Path(__file__).with_name(filename).read_text(encoding="utf-8")
     command = [
         "docker", "compose", "exec", "-T", "db", "sh", "-c",
         'exec psql -Xq -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB" "$@"',

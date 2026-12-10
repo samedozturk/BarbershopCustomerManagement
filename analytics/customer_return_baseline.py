@@ -3,7 +3,7 @@
 import argparse
 from bisect import bisect_right
 from collections import defaultdict, deque
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping
 import csv
 from dataclasses import dataclass
 from datetime import date
@@ -43,6 +43,12 @@ def return_observations(shop: Path, test_from: date | None = None) -> Iterator[R
                 raise ValueError(f"{day}: Ziyaret için gözlemlenmiş gün ve müşteri kimliği gerekli.")
             visits[row["customer_id"]].add(day)
 
+    yield from observations_from_dates(visits, missing, end)
+
+
+def observations_from_dates(
+    visits: Mapping[str, set[date]], missing: list[date], end: date,
+) -> Iterator[ReturnObservation]:
     for customer_id, dates in visits.items():
         ordered = sorted(dates)
         intervals = deque(maxlen=4)
