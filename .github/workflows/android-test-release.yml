@@ -27,8 +27,8 @@ jobs:
           java-version: '21'
           distribution: temurin
       - uses: android-actions/setup-android@v3
-      - name: Install Android SDK components
-        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+        with:
+          packages: platform-tools platforms;android-37 build-tools;37.0.0 ndk;27.1.12297006
       - run: npm ci
       - run: npx expo prebuild --clean --platform android --no-install
         env:
