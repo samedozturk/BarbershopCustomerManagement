@@ -366,6 +366,14 @@ APK yerel ağda HTTP bağlantısına izin veren, ayrı paket kimliğine sahip bi
 
 #### İmzalama anahtarını bir kez kurma
 
+Fedora'da Java ve GitHub CLI eksikse `sudo dnf install java-21-openjdk-devel gh` çalıştır. Ardından repo kökünde:
+
+```bash
+./scripts/setup-android-signing.sh
+```
+
+Betiğin ilk çalıştırması GitHub oturumunu açabilir. Depo sahibi hesabıyla devam et. Şifreli anahtar `~/.berber-signing/berber-test.p12` konumunda tutulur.
+
 Windows'ta Java 21 ve GitHub CLI kurulu olmalı. Repo kökünde PowerShell'i açıp betiği çalıştır. GitHub oturumu yoksa betik tarayıcıda giriş başlatır. Depo sahibi hesabıyla devam et.
 
 ```powershell
