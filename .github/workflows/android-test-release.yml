@@ -2,6 +2,8 @@ name: Android APK test release
 
 on:
   push:
+    branches:
+      - android-test-release
     tags:
       - 'android-test-v*'
 
@@ -47,6 +49,7 @@ jobs:
           if-no-files-found: error
 
   release:
+    if: github.ref_type == 'tag'
     needs: apk
     runs-on: ubuntu-latest
     permissions:
