@@ -28,7 +28,10 @@ jobs:
           distribution: temurin
       - uses: android-actions/setup-android@v3
         with:
-          packages: platform-tools platforms;android-36 build-tools;36.0.0 ndk;27.1.12297006
+          packages: platform-tools platforms;android-37.0 build-tools;37.0.0 ndk;27.1.12297006
+      - uses: gradle/actions/setup-gradle@v5
+        with:
+          cache-read-only: false
       - run: npm ci
       - run: npx expo prebuild --clean --platform android --no-install
         env:
@@ -37,7 +40,7 @@ jobs:
           EXPO_NO_DOTENV: '1'
       - name: Build signed test APK
         working-directory: mobile/android
-        run: ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a -Pandroid.compileSdkVersion=36 -Pandroid.buildToolsVersion=36.0.0
+        run: ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
         env:
           EXPO_NO_DOTENV: '1'
       - run: cp android/app/build/outputs/apk/release/app-release.apk Berber-Yonetimi-Android-Test.apk
