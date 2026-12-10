@@ -1,0 +1,11 @@
+[Unit]
+Description=Generate next week's Barbershop forecast for business %i
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/barbershop/forecast-%i.env
+Environment=OMP_NUM_THREADS=2 BARBERSHOP_DAY_STATUS_ARGS=
+TimeoutStartSec=15min
+# A wake-up after midnight must not generate the forecast for a different week.
+ExecCondition=/bin/sh -c 'test "$$(TZ=Europe/Istanbul date +%%u)" = 7'
+ExecStart=/usr/bin/env "${BARBERSHOP_PROJECT_DIR}/analytics/output/.venv/bin/python" "${BARBERSHOP_PROJECT_DIR}/analytics/weekly_forecasts.py" --business-id %i --week-start auto generate --history-from ${BARBERSHOP_HISTORY_FROM} $BARBERSHOP_DAY_STATUS_ARGS

@@ -239,7 +239,7 @@ OMP_NUM_THREADS=2 analytics/output/.venv/bin/python analytics/publish_prediction
   --business-id 1 --history-from 2026-06-01
 ```
 
-Komut bugünden başlayan 1 ve 30 günlük işletme tahminlerini, yarının gün içi yoğunluğunu ve güncel müşteri dönüş tahminlerini yayınlar. Gün içi hesap, ziyaretin kayıtlı `visited_at` saatini kullanır. Yeterli geçmişi olmayan sonuçlar oluşturulmaz. Bilinen eksik günler için `--day-status` kullanılabilir. Düzenli çalıştırmak için aşağıdaki haftalık zamanlama örneğiyle aynı biçimde bu komutu günlük çalıştır. Haftalık üretim ve kapanış ayrı komutlardır.
+Komut bugünden başlayan 1 ve 30 günlük işletme tahminlerini, yarının gün içi yoğunluğunu ve güncel müşteri dönüş tahminlerini yayınlar. Gün içi hesap, ziyaretin kayıtlı `visited_at` saatini kullanır. Yeterli geçmişi olmayan sonuçlar oluşturulmaz. Bilinen eksik günler için `--day-status` kullanılabilir. Kalıcı kurulum için aşağıdaki zamanlayıcıları kullan. Haftalık üretim ve kapanış ayrı komutlardır.
 
 Yerel PostgreSQL çalışırken, yukarıdaki Python ortamıyla işletmenin kendi ziyaretlerinden 1, 7 ve 30 günlük tahmin alabilirsin. Komut bugünden başlayan dönemlerin ziyaret sayısı ve toplam geliri için nokta tahmini ve aralık döndürür. Gelir kuruş cinsindendir. İsteğe bağlı `--start` ile ileri bir tarih seçebilirsin.
 
@@ -295,21 +295,27 @@ Tahmini hafta başlamadan kaydet. İlk aralık korunur. `finalize` komutunu haft
 
 `--week-start auto`, İstanbul saatine göre `generate` için bir sonraki pazartesiyi, `finalize` için son tamamlanmış haftanın pazartesisini seçer. Kaçırılmış eski haftaları kapatmak için tarihlerini açıkça gir.
 
-Linux'ta aşağıdaki örnek, proje kökünden çalıştırıldığında kullanıcı oturumunda pazar 22.00'de tahmin üretir. İşletme kimliğini ve geçmiş başlangıcını kendi değerlerinle değiştir. Pazartesi 10.00 kapanış örneğini yalnızca o saatte ziyaret girişlerinin tamamlandığı işletmelerde etkinleştir. Kayıtlar sonradan tamamlanıyorsa haftayı kontrol edip elle kapat.
+#### Sunucuda kalıcı zamanlama
+
+`deploy/systemd/` dosyaları her işletme için iki görev tanımlar. İstanbul saatine göre günlük yayın **00.15'te**, gelecek haftanın üretimi **pazar 22.00'de** çalışır. Sunucu kapalı kalırsa günlük görev açılışta yalnızca güncel sonucu üretir. Pazar görevi başka bir güne taşınmaz. Hafta kapanışını ziyaret kayıtlarının tamamlandığını doğruladıktan sonra `finalize` ile yap.
+
+Sunucuda proje dizininden, Docker Compose veritabanına erişebilen kullanıcıyla çalıştır. PostgreSQL çalışıyor ve migration'lar uygulanmış olmalı. Python ortamı `analytics/output/.venv` içinde hazır olmalı. Örnekteki `1` değerini işletme kimliğinle, geçmiş başlangıcını da işletmenin düzenli kayıt tutmaya başladığı tarihle değiştir.
 
 ```bash
-systemd-run --user --unit=barbershop-generate-1 \
-  --on-calendar='Sun *-*-* 22:00:00 Europe/Istanbul' \
-  "$PWD/analytics/output/.venv/bin/python" "$PWD/analytics/weekly_forecasts.py" \
-  --business-id 1 --week-start auto generate --history-from 2026-06-01
-
-systemd-run --user --unit=barbershop-finalize-1 \
-  --on-calendar='Mon *-*-* 10:00:00 Europe/Istanbul' \
-  "$PWD/analytics/output/.venv/bin/python" "$PWD/analytics/weekly_forecasts.py" \
-  --business-id 1 --week-start auto finalize
+mkdir -p ~/.config/systemd/user ~/.config/barbershop
+install -m 644 deploy/systemd/barbershop-forecast-* ~/.config/systemd/user/
+cat > ~/.config/barbershop/forecast-1.env <<EOF
+BARBERSHOP_PROJECT_DIR="$PWD"
+BARBERSHOP_HISTORY_FROM=2026-06-01
+EOF
+systemctl --user daemon-reload
+systemctl --user enable --now barbershop-forecast-daily@1.timer barbershop-forecast-weekly@1.timer
+systemctl --user list-timers 'barbershop-forecast-*'
 ```
 
-Bu örnek zamanlayıcılar geçicidir. Kullanıcı oturumu veya makine yeniden başladığında kalıcı kurulum gerekir. PostgreSQL görev saatinde çalışıyor olmalı. İşletme üyesi bazında `notified_at` ve `seen_at` ayrı saklanabilir. Arayüz bu sayede henüz görülmemiş uyarılara öncelik verebilir.
+Kullanıcı oturum açmadan görevlerin çalışması için sunucu yöneticisi ilgili hesapta `loginctl enable-linger` ayarını etkinleştirmeli. Veritabanı ayarları proje kökündeki `.env` dosyasında kalır. Eksik gün dosyası kullanılıyorsa işletmenin ayarına `BARBERSHOP_DAY_STATUS_ARGS='--day-status "/mutlak/yol/day-status.csv"'` satırını ekle. Günlük görevi hemen denemek için `systemctl --user start barbershop-forecast-daily@1.service`, çıktısını görmek için `journalctl --user -u barbershop-forecast-daily@1.service` kullan.
+
+İşletme üyesi bazında `notified_at` ve `seen_at` ayrı saklanabilir. Arayüz henüz görülmemiş uyarılara öncelik verebilir.
 
 ### Kayıtları yönetme
 

@@ -1,0 +1,9 @@
+[Unit]
+Description=Publish daily Barbershop forecasts for business %i
+
+[Service]
+Type=oneshot
+EnvironmentFile=%h/.config/barbershop/forecast-%i.env
+Environment=OMP_NUM_THREADS=2 BARBERSHOP_DAY_STATUS_ARGS=
+TimeoutStartSec=15min
+ExecStart=/usr/bin/env "${BARBERSHOP_PROJECT_DIR}/analytics/output/.venv/bin/python" "${BARBERSHOP_PROJECT_DIR}/analytics/publish_predictions.py" --business-id %i --history-from ${BARBERSHOP_HISTORY_FROM} $BARBERSHOP_DAY_STATUS_ARGS

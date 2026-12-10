@@ -1,0 +1,9 @@
+[Unit]
+Description=Daily Barbershop forecast schedule for business %i
+
+[Timer]
+OnCalendar=*-*-* 00:15:00 Europe/Istanbul
+Persistent=true
+
+[Install]
+WantedBy=timers.target
