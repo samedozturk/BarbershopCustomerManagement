@@ -27,8 +27,12 @@ const errors = {
   429: 'Çok fazla istek gönderildi.',
 };
 
-export async function request(path, { method = 'GET', body, signal, token, expired, server = defaultServer } = {}) {
+export async function request(path, { method = 'GET', body, signal, token, expired, diagnose, server = defaultServer } = {}) {
   if (!server) throw new Error('Önce sunucu adresini girin.');
+  const resource = path.split('?')[0];
+  const event = method === 'GET' && (resource === '/businesses' ? 'businesses_response'
+    : /^\/businesses\/\d+\/revenue-summary$/.test(resource) ? 'summary_response'
+      : /^\/businesses\/\d+\/visits$/.test(resource) ? 'visits_response' : null);
   let response;
   try {
     response = await fetch(server + '/api' + path, {
@@ -42,10 +46,12 @@ export async function request(path, { method = 'GET', body, signal, token, expir
     });
   } catch (error) {
     if (signal?.aborted) throw error;
+    diagnose?.('network_failed');
     throw Object.assign(new Error(method === 'GET'
       ? 'API bağlantısı kurulamadı.'
       : 'Bağlantı kesildi. Tekrar göndermeden önce güncel listeyi kontrol edin.'), { uncertain: method !== 'GET' });
   }
+  if (event) diagnose?.(event, { status: response.status });
   if (!response.ok) {
     const accountPasswordRejected = response.status === 401 && path === '/auth/me' && method === 'DELETE'
       && (await response.json().catch(() => null))?.error === 'invalid credentials';
@@ -58,7 +64,13 @@ export async function request(path, { method = 'GET', body, signal, token, expir
     else if (response.status === 503 && path === '/auth/password/reset/request') message = 'Parola sıfırlama şu anda kullanılamıyor.';
     throw Object.assign(new Error(message), { status: response.status, retryAfter });
   }
-  return response.status === 204 ? undefined : response.json();
+  if (response.status === 204) return undefined;
+  try {
+    return await response.json();
+  } catch (error) {
+    if (!signal?.aborted) diagnose?.('invalid_response', { status: response.status, error });
+    throw new Error('Sunucudan gelen yanıt okunamadı.');
+  }
 }
 
 export function query(values) {

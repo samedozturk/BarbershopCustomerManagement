@@ -1,4 +1,5 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
+import { recordDiagnostic } from './diagnostics';
 import { addDays, money, query, time, today, weekStart } from './api';
 import { Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Title, useLoad } from './ui';
 
@@ -10,6 +11,9 @@ export function Dashboard({ prefix, business, go }) {
   const day = today();
   const revenue = useLoad(prefix + '/revenue-summary?' + query({ from: midnight(day), to: midnight(addDays(day, 1)) }));
   const visits = useLoad(prefix + '/visits?page_size=3');
+  useEffect(() => {
+    if (revenue.data && visits.data) recordDiagnostic('summary_ready');
+  }, [revenue.data, visits.data]);
   return <Screen>
     <Title>{business.name}</Title>
     <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan'}</Label>

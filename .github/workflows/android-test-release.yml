@@ -44,12 +44,19 @@ jobs:
         run: ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
         env:
           EXPO_NO_DOTENV: '1'
+          EXPO_PUBLIC_BARBER_RELEASE: ${{ github.ref_name }}
       - uses: actions/upload-artifact@v4
         with:
           name: android-intermediate-apk
           path: mobile/android/app/build/outputs/apk/release/app-release.apk
           retention-days: 1
           if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-diagnostic-source-map
+          path: mobile/android/app/build/generated/sourcemaps/react/release/index.android.bundle.map
+          retention-days: 14
+          if-no-files-found: warn
 
   sign:
     needs: apk

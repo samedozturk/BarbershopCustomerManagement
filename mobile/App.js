@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { StatusBar, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
@@ -8,6 +8,8 @@ import { Account, BusinessPicker, SignIn } from './src/account';
 import { Customers, Visits, VisitForm, Sessions } from './src/visits';
 import { Dashboard, Reports } from './src/reports';
 import { Management } from './src/management';
+import { DiagnosticsScreen, ScreenBoundary } from './src/diagnostic-screen';
+import { recordDiagnostic } from './src/diagnostics';
 
 const sessionKey = 'barber-session-v1';
 const themeKey = 'barber-theme';
@@ -22,6 +24,8 @@ export default function App() {
   const [business, setBusiness] = useState(null);
   const [server, setServer] = useState(defaultServer);
   const [editingServer, setEditingServer] = useState(false);
+  const [showDiagnostics, setShowDiagnostics] = useState(false);
+  const choosing = useRef(false);
   const [notice, setNotice] = useState(null);
   const activeTheme = theme ?? (system === 'dark' ? 'dark' : 'light');
   const colors = palettes[activeTheme];
@@ -59,10 +63,24 @@ export default function App() {
     }
   }, [signOut]);
 
-  useEffect(() => { restore(); }, [restore]);
+  useEffect(() => {
+    recordDiagnostic('app_started');
+    restore();
+    const errors = globalThis.ErrorUtils;
+    const previous = errors?.getGlobalHandler?.();
+    if (!previous || !errors.setGlobalHandler) return;
+    const handler = (failure, fatal) => {
+      if (fatal) recordDiagnostic('fatal_js_error', { error: failure });
+      previous(failure, fatal);
+    };
+    errors.setGlobalHandler(handler);
+    return () => {
+      if (errors.getGlobalHandler() === handler) errors.setGlobalHandler(previous);
+    };
+  }, [restore]);
 
   const api = useCallback((path, options) => request(path, {
-    ...options, token, server,
+    ...options, token, server, diagnose: recordDiagnostic,
     expired: () => {
       setNotice('Oturumunuz sona erdi. Tekrar giriş yapın.');
       signOut();
@@ -94,21 +112,45 @@ export default function App() {
     setEditingServer(false);
   }
 
+  async function chooseBusiness(nextBusiness) {
+    if (choosing.current) return;
+    choosing.current = true;
+    try {
+      await recordDiagnostic('business_selected');
+      setBusiness(nextBusiness);
+    } finally {
+      choosing.current = false;
+    }
+  }
+
+  function openDiagnostics() {
+    setShowDiagnostics(true);
+  }
+
+  function recoverToDiagnostics() {
+    setBusiness(null);
+    openDiagnostics();
+  }
+
+  const diagnosticsButton = <Button title="Tanılama" onPress={openDiagnostics} />;
   const serverButton = <Button title="Sunucu adresi" onPress={() => setEditingServer(true)} />;
   const themeButton = <Button title={activeTheme === 'light' ? 'Koyu tema' : 'Açık tema'} onPress={changeTheme} />;
-  const account = <Account themeButton={themeButton} serverButton={serverButton} signOut={signOut} />;
+  const account = <Account themeButton={themeButton} serverButton={serverButton} diagnosticsButton={business ? diagnosticsButton : undefined} signOut={signOut} />;
 
   return <SafeAreaProvider>
     <Theme.Provider value={colors}>
       <Api.Provider value={api}>
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
           <StatusBar barStyle={activeTheme === 'dark' ? 'light-content' : 'dark-content'} />
-          {booting ? <Screen><Loading /></Screen>
+          {showDiagnostics ? <DiagnosticsScreen close={() => setShowDiagnostics(false)} />
+            : booting ? <Screen><Loading /></Screen>
             : editingServer || !server ? <ServerSettings current={server} save={saveServer} close={server ? () => setEditingServer(false) : undefined} />
-            : error ? <Screen><Feedback error={error} /><Button title="Tekrar dene" onPress={restore} />{serverButton}</Screen>
-            : !token ? <SignIn signIn={signIn} themeButton={themeButton} serverButton={serverButton} notice={notice} />
-            : !business ? <BusinessPicker choose={setBusiness} account={account} />
-            : <Workspace key={business.business_id} business={business} changeBusiness={() => setBusiness(null)} account={account} />}
+            : error ? <Screen><Feedback error={error} /><Button title="Tekrar dene" onPress={restore} />{serverButton}{diagnosticsButton}</Screen>
+            : !token ? <SignIn signIn={signIn} themeButton={themeButton} serverButton={serverButton} diagnosticsButton={diagnosticsButton} notice={notice} />
+            : !business ? <BusinessPicker choose={chooseBusiness} account={account} diagnostics={diagnosticsButton} />
+            : <ScreenBoundary key={business.business_id} onDiagnostics={recoverToDiagnostics} onRecover={() => setBusiness(null)}>
+              <Workspace business={business} changeBusiness={() => setBusiness(null)} account={account} />
+            </ScreenBoundary>}
         </SafeAreaView>
       </Api.Provider>
     </Theme.Provider>
@@ -145,6 +187,7 @@ const tabs = [
 
 function Workspace({ business, changeBusiness, account }) {
   const [route, setRoute] = useState({ name: 'home' });
+  useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
   const prefix = '/businesses/' + business.business_id;
   const owner = business.role === 'owner';
   function go(name, details = {}) {

@@ -89,6 +89,8 @@ Expo SDK 58 ile uyumlu Expo Go kullan. Android emülatöründe API aynı bilgisa
 
 İlk akış giriş, işletme seçimi, özet ve manuel ziyaret kaydıdır. Hizmet kataloğu, müşteri ve ziyaret geçmişi, ekip, davetler, hesap, istatistikler ve tahminler uygulama içinde bulunur. Açık ve koyu tema arasında giriş veya hesap ekranından geçiş yapabilirsin. Kamera entegrasyonu sonraki aşamada geliştirilecek.
 
+**Tanılama** ekranı girişten, işletme seçiminden veya hesap ayarlarından açılır. Son olaylar cihazda tutulur. **Paylaş** ile tanılama metni gönderilebilir. Android işlemi doğrudan kapanırsa son kaydedilen olaylar bir sonraki açılışta görülebilir ve yerel Android hata günlüğü `adb logcat` üzerinden alınabilir.
+
 ### Gelir özeti
 
 `GET /api/businesses/{businessID}/revenue-summary` işletme üyelerine seçilen aralıktaki `visit_count` ve `total_amount` değerlerini döndürür. `from` ve `to` saat dilimi içeren RFC3339 değerleridir. Başlangıç dahil, bitiş hariçtir. İptal edilen ziyaretler sayılmaz ve tutar ziyaretlerde kayıtlı hizmet fiyatlarından hesaplanır.
