@@ -1,0 +1,11 @@
+{
+  "expo": {
+    "name": "Berber Yönetimi",
+    "slug": "berber-yonetimi",
+    "version": "1.0.0",
+    "userInterfaceStyle": "automatic",
+    "plugins": ["expo-secure-store"],
+    "ios": { "bundleIdentifier": "com.barbershop.management" },
+    "android": { "package": "com.barbershop.management" }
+  }
+}

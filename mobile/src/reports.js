@@ -1,0 +1,201 @@
+import React, { useState } from 'react';
+import { addDays, money, query, time, today, weekStart } from './api';
+import { Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Title, useLoad } from './ui';
+
+function midnight(date) {
+  return date + 'T00:00:00+03:00';
+}
+
+export function Dashboard({ prefix, business, go }) {
+  const day = today();
+  const revenue = useLoad(prefix + '/revenue-summary?' + query({ from: midnight(day), to: midnight(addDays(day, 1)) }));
+  const visits = useLoad(prefix + '/visits?page_size=3');
+  return <Screen>
+    <Title>{business.name}</Title>
+    <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan'}</Label>
+    <Button title="Yeni ziyaret" primary onPress={() => go('form')} />
+    <Section title="Bugün">
+      <Result load={revenue}>{data => <Box>
+        <Label size={28} bold>{money(data.total_amount)}</Label>
+        <Label muted>{data.visit_count} ziyaret</Label>
+      </Box>}</Result>
+    </Section>
+    <Row>
+      <Button title="Raporlar ve tahminler" onPress={() => go('reports')} />
+      <Button title="Bekleyen oturumlar" onPress={() => go('sessions')} />
+    </Row>
+    <Section title="Son ziyaretler">
+      <Result load={visits}>{data => data.items?.length ? data.items.map(visit => <Box key={visit.visit_id}>
+        <Label bold>{visit.customer_name}</Label>
+        <Label muted>{time(visit.visited_at)} · {money(visit.total_amount)}</Label>
+      </Box>) : <Label muted>Henüz ziyaret kaydı yok.</Label>}</Result>
+    </Section>
+  </Screen>;
+}
+
+function validDay(value) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+function DateField({ label, value, onChangeText }) {
+  return <Field {...{ label, value, onChangeText }} placeholder="YYYY-AA-GG" autoCapitalize="none" autoCorrect={false} />;
+}
+
+export function Reports({ prefix, owner, go }) {
+  const [tab, setTab] = useState('statistics');
+  return <Screen>
+    <Row><Button title="Özete dön" onPress={() => go('home')} /></Row>
+    <Title>Raporlar</Title>
+    <Row>
+      <Button title="İstatistikler" selected={tab === 'statistics'} onPress={() => setTab('statistics')} />
+      <Button title="Tahminler" selected={tab === 'forecast'} onPress={() => setTab('forecast')} />
+    </Row>
+    {tab === 'statistics' ? <Statistics prefix={prefix} /> : <Forecasts prefix={prefix} owner={owner} />}
+  </Screen>;
+}
+
+function Statistics({ prefix }) {
+  const day = today();
+  const [from, setFrom] = useState(addDays(day, -6));
+  const [to, setTo] = useState(addDays(day, 1));
+  const [compareFrom, setCompareFrom] = useState('');
+  const [compareTo, setCompareTo] = useState('');
+  const [custom, setCustom] = useState(false);
+  const [filter, setFilter] = useState({ from, to });
+  const [page, setPage] = useState(1);
+  const [error, setError] = useState(null);
+  const statistics = useLoad(prefix + '/visit-statistics?' + query({ ...filter, page }));
+  const revenue = useLoad(prefix + '/revenue-summary?' + query({ from: midnight(filter.from), to: midnight(filter.to) }));
+  const validRange = (start, end) => validDay(start) && validDay(end) && end > start && Date.parse(end) - Date.parse(start) <= 366 * 86400000;
+
+  function apply() {
+    if (!validRange(from, to) || custom && !validRange(compareFrom, compareTo)) {
+      setError('Geçerli bir başlangıç ve hariç bitiş tarihi girin. Bir dönem en fazla 366 gün olabilir.');
+      return;
+    }
+    setError(null);
+    setPage(1);
+    setFilter({ from, to, ...(custom && { compare_from: compareFrom, compare_to: compareTo }) });
+    statistics.reload();
+    revenue.reload();
+  }
+
+  return <>
+    <DateField label="Başlangıç" value={from} onChangeText={setFrom} />
+    <DateField label="Bitiş (hariç)" value={to} onChangeText={setTo} />
+    <Row><Button title="Özel karşılaştırma dönemi" selected={custom} onPress={() => setCustom(!custom)} /></Row>
+    {custom && <>
+      <DateField label="Karşılaştırma başlangıcı" value={compareFrom} onChangeText={setCompareFrom} />
+      <DateField label="Karşılaştırma bitişi (hariç)" value={compareTo} onChangeText={setCompareTo} />
+    </>}
+    <Feedback error={error} />
+    <Button title="Dönemi göster" primary onPress={apply} />
+    <Section title="Gelir özeti">
+      <Result load={revenue}>{data => <Box>
+        <Label bold>{money(data.total_amount)}</Label>
+        <Label muted>{data.visit_count} ziyaret · {filter.from} – {filter.to}</Label>
+      </Box>}</Result>
+    </Section>
+    <Result load={statistics}>{data => {
+      const comparison = data.comparison_period;
+      const customers = data.customers;
+      return <>
+        <Section title="Dönem karşılaştırması">
+          <Box>
+            <Label muted>{comparison.from} – {comparison.to} (bitiş hariç)</Label>
+            <Label>Önceki dönem · {comparison.visit_count} ziyaret · {money(comparison.total_amount)}</Label>
+            <Label>Değişim · {data.change.visit_count} ziyaret · {money(data.change.total_amount)}</Label>
+            <Label>Ortalama ziyaret tutarı · {money(data.current_period.average_amount)}</Label>
+            <Label>Ortalama tutar değişimi · {money(data.change.average_amount)}</Label>
+          </Box>
+        </Section>
+        <Section title="Günlük kayıtlar">
+          {data.daily?.map(day => <Box key={day.date}>
+            <Label bold>{day.date}</Label><Label>{day.visit_count} ziyaret · {money(day.total_amount)}</Label>
+          </Box>)}
+        </Section>
+        <Section title="Hizmetler">
+          {data.services?.length ? data.services.map(service => <Box key={service.service_id}>
+            <Label bold>{service.name}</Label><Label>{service.use_count} işlem · {money(service.total_amount)}</Label>
+          </Box>) : <Label muted>Bu dönemde hizmet kaydı yok.</Label>}
+        </Section>
+        <Section title="Müşteri davranışı">
+          <Box>
+            <Label>Yeni müşteri · {customers.new_count}</Label>
+            <Label>Tekrar gelen · {customers.returning_count}</Label>
+            <Label>Tipik ziyaret aralığı · {customers.median_visit_gap_days == null ? '—' : customers.median_visit_gap_days + ' gün'}</Label>
+          </Box>
+        </Section>
+        <Section title={customers.inactive.threshold_days + ' gündür gelmeyenler'}>
+          {customers.inactive.items?.length ? customers.inactive.items.map(customer => <Box key={customer.customer_id}>
+            <Label bold>{customer.name}</Label><Label muted>Son ziyaret · {time(customer.last_visit_at)} · {customer.days_since_last_visit} gün önce</Label>
+          </Box>) : <Label muted>Bu grupta müşteri yok.</Label>}
+          <Pagination data={customers.inactive} setPage={setPage} />
+        </Section>
+      </>;
+    }}</Result>
+  </>;
+}
+
+const comparisons = { below: 'Aralığın altında', within: 'Aralık içinde', above: 'Aralığın üstünde' };
+const number = value => Number(value).toLocaleString('tr-TR', { maximumFractionDigits: 2 });
+const cents = value => money(value / 100);
+
+function Bounds({ label, data, format }) {
+  return data ? <Label>{label} · {format(data.point)} ({format(data.low)} – {format(data.high)})</Label> : null;
+}
+
+function Forecasts({ prefix, owner }) {
+  const [date, setDate] = useState(today);
+  const [day, setDay] = useState(date);
+  const [days, setDays] = useState(1);
+  const [error, setError] = useState(null);
+  const daily = useLoad(prefix + '/forecasts/intraday?' + query({ date: day }));
+  const weekly = useLoad(owner ? prefix + '/forecasts/weekly?' + query({ week_start: weekStart(day) }) : null);
+  const business = useLoad(owner ? prefix + '/forecasts/business?' + query({ start_date: day, days }) : null);
+  const empty = <Label muted>Bu tarih için tahmin bulunmuyor.</Label>;
+
+  return <>
+    <DateField label="Tahmin tarihi" value={date} onChangeText={setDate} />
+    <Feedback error={error} />
+    <Button title="Tahminleri göster" primary onPress={() => {
+      if (!validDay(date)) { setError('Geçerli bir tarih girin.'); return; }
+      setError(null);
+      setDay(date);
+      daily.reload();
+      weekly.reload();
+      business.reload();
+    }} />
+    <Section title="Gün içi yoğunluk">
+      <Result load={daily}>{data => data.forecast ? <Box>
+        <Label muted>{data.date} · Beklenen ziyaret</Label>
+        <Label>Sabah · {number(data.forecast.morning)}</Label>
+        <Label>Öğleden sonra · {number(data.forecast.afternoon)}</Label>
+        <Label>Akşam · {number(data.forecast.evening)}</Label>
+      </Box> : empty}</Result>
+    </Section>
+    {owner && <>
+      <Section title="İşletme tahmini">
+        <Row>{[1, 30].map(period => <Button key={period} title={period + ' gün'} selected={days === period} onPress={() => setDays(period)} />)}</Row>
+        <Result load={business}>{data => data.forecast ? <Box>
+          <Label muted>{data.start_date} – {data.end_date} (bitiş hariç)</Label>
+          <Bounds label="Ziyaret" data={data.forecast.visit_count} format={number} />
+          <Bounds label="Gelir" data={data.forecast.revenue_cents} format={cents} />
+        </Box> : empty}</Result>
+      </Section>
+      <Section title="Haftalık tahmin">
+        <Result load={weekly}>{data => data.forecast ? <Box>
+          <Label muted>{data.week_start} – {data.week_end} (bitiş hariç)</Label>
+          <Label>Ziyaret · {data.forecast.visit_low} – {data.forecast.visit_high}</Label>
+          <Label>Gelir · {cents(data.forecast.revenue_low_cents)} – {cents(data.forecast.revenue_high_cents)}</Label>
+          {data.actual ? <>
+            <Label>Gerçekleşen ziyaret · {data.actual.visit_count} · {comparisons[data.actual.visits_vs_forecast]}</Label>
+            <Label>Gerçekleşen gelir · {cents(data.actual.revenue_cents)} · {comparisons[data.actual.revenue_vs_forecast]}</Label>
+          </> : <Label muted>Hafta kapanışı bekleniyor.</Label>}
+        </Box> : empty}</Result>
+      </Section>
+    </>}
+  </>;
+}

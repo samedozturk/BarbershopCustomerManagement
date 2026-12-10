@@ -1,51 +1,51 @@
 # Mobil arayüz için API entegrasyon listesi
 
-Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği göndermiyor. Aşağıdaki liste backend'de kayıtlı yolları kapsıyor. Mobil ekranları bağladıkça ilgili satırı işaretle. İstek ve yanıt şemaları [OpenAPI sözleşmesinde](../backend/internal/swagger/openapi.yaml) yer alıyor.
+Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği göndermiyor. Aşağıdaki liste backend'de kayıtlı yolları kapsıyor. `[x]` işareti ilgili uç için mobil istemcide bir çağrı olduğunu gösterir. İstek ve yanıt şemaları [OpenAPI sözleşmesinde](../backend/internal/swagger/openapi.yaml) yer alıyor.
 
 ## Oturum ve hesap
 
 | Bağlandı | Uç | Ekran ve davranış |
 |---|---|---|
-| [ ] | `POST /api/auth/register` | Kayıt. `email` ve `password` alır, `201` ile token döner. |
-| [ ] | `POST /api/auth/login` | Giriş. `email` ve `password` alır, `200` ile token döner. |
-| [ ] | `GET /api/auth/me` | Uygulama açılışında saklanan oturumu doğrula. Yanıtta `user_id` var. |
-| [ ] | `POST /api/auth/password/reset/request` | Şifremi unuttum. `email` gönder ve `202` sonrası kod girişini aç. |
-| [ ] | `POST /api/auth/password/reset` | `email`, `code`, `new_password` gönder. `204` sonrası yeniden giriş iste. |
-| [ ] | `DELETE /api/auth/me` | Hesap silme onayı. Gövdede `password` gönder. `204` sonrası oturumu temizle. |
+| [x] | `POST /api/auth/register` | Kayıt. `email` ve `password` alır, `201` ile token döner. |
+| [x] | `POST /api/auth/login` | Giriş. `email` ve `password` alır, `200` ile token döner. |
+| [x] | `GET /api/auth/me` | Uygulama açılışında saklanan oturumu doğrula. Yanıtta `user_id` var. |
+| [x] | `POST /api/auth/password/reset/request` | Şifremi unuttum. `email` gönder ve `202` sonrası kod girişini aç. |
+| [x] | `POST /api/auth/password/reset` | `email`, `code`, `new_password` gönder. `204` sonrası yeniden giriş iste. |
+| [x] | `DELETE /api/auth/me` | Hesap silme onayı. Gövdede `password` gönder. `204` sonrası oturumu temizle. |
 
 ## İşletme, ekip ve hizmetler
 
 | Bağlandı | Uç | Ekran ve davranış |
 |---|---|---|
-| [ ] | `GET /api/businesses` | İşletme seçici. Aktif üyelikleri ve `owner` / `employee` rolünü al. |
-| [ ] | `POST /api/businesses` | İşletme oluştur. `name` gönder. Oluşturan kişi `owner` olur. |
-| [ ] | `DELETE /api/businesses/{businessID}` | Sahip için işletme silme onayı. İşletmenin ilişkili verileri kalıcı silinir. |
-| [ ] | `GET /api/businesses/{businessID}/employees` | Sahip için ekip listesi. Erişim kapatırken `membership_id` kullan. |
-| [ ] | `DELETE /api/businesses/{businessID}/employees/{membershipID}` | Sahip çalışan erişimini kapatır. Geçmiş ziyaretler korunur. |
-| [ ] | `GET /api/businesses/{businessID}/invitations` | Sahip bekleyen, süresi dolmuş veya iptal edilmiş davetleri görür. |
-| [ ] | `POST /api/businesses/{businessID}/invitations` | Sahip, 72 saat geçerli tek kullanımlık davet çıkarır. `token` oluşturma yanıtında gelir. |
-| [ ] | `DELETE /api/businesses/{businessID}/invitations/{invitationID}` | Sahip kullanılmamış daveti iptal eder. |
-| [ ] | `POST /api/invitations/accept` | Giriş yapmış kişi davet `token`ını gönderir. Başarıda işletme listesini yenile. |
-| [ ] | `GET /api/businesses/{businessID}/services` | Katalog ve ziyaret formu. Çalışan yalnızca aktif hizmetleri görür. |
-| [ ] | `POST /api/businesses/{businessID}/services` | Sahip `name` ve TL cinsinden sayısal `current_price` ile hizmet ekler. |
-| [ ] | `PUT /api/businesses/{businessID}/services/{serviceID}` | Sahip `name`, `current_price` ve `active` alanlarıyla hizmeti günceller veya pasifleştirir. |
+| [x] | `GET /api/businesses` | İşletme seçici. Aktif üyelikleri ve `owner` / `employee` rolünü al. |
+| [x] | `POST /api/businesses` | İşletme oluştur. `name` gönder. Oluşturan kişi `owner` olur. |
+| [x] | `DELETE /api/businesses/{businessID}` | Sahip için işletme silme onayı. İşletmenin ilişkili verileri kalıcı silinir. |
+| [x] | `GET /api/businesses/{businessID}/employees` | Sahip için ekip listesi. Erişim kapatırken `membership_id` kullan. |
+| [x] | `DELETE /api/businesses/{businessID}/employees/{membershipID}` | Sahip çalışan erişimini kapatır. Geçmiş ziyaretler korunur. |
+| [x] | `GET /api/businesses/{businessID}/invitations` | Sahip bekleyen, süresi dolmuş veya iptal edilmiş davetleri görür. |
+| [x] | `POST /api/businesses/{businessID}/invitations` | Sahip, 72 saat geçerli tek kullanımlık davet çıkarır. `token` oluşturma yanıtında gelir. |
+| [x] | `DELETE /api/businesses/{businessID}/invitations/{invitationID}` | Sahip kullanılmamış daveti iptal eder. |
+| [x] | `POST /api/invitations/accept` | Giriş yapmış kişi davet `token`ını gönderir. Başarıda işletme listesini yenile. |
+| [x] | `GET /api/businesses/{businessID}/services` | Katalog ve ziyaret formu. Çalışan yalnızca aktif hizmetleri görür. |
+| [x] | `POST /api/businesses/{businessID}/services` | Sahip `name` ve TL cinsinden sayısal `current_price` ile hizmet ekler. |
+| [x] | `PUT /api/businesses/{businessID}/services/{serviceID}` | Sahip `name`, `current_price` ve `active` alanlarıyla hizmeti günceller veya pasifleştirir. |
 
 ## Müşteri, ziyaret ve onay
 
 | Bağlandı | Uç | Ekran ve davranış |
 |---|---|---|
-| [ ] | `GET /api/businesses/{businessID}/customers` | Müşteri arama ve seçim. `q` ad veya telefon arar. Sayfalıdır. |
-| [ ] | `PUT /api/businesses/{businessID}/customers/{customerID}` | Üye müşterinin `name` ve `phone` bilgilerini günceller. Boş veya `null` telefon numarayı temizler. |
-| [ ] | `DELETE /api/businesses/{businessID}/customers/{customerID}` | Sahip müşteri profilini anonimleştirir. Ziyaret ve gelir geçmişi korunur. |
-| [ ] | `GET /api/businesses/{businessID}/customers/{customerID}/visits` | Müşteri detayında ziyaret geçmişi. Sayfalıdır. |
-| [ ] | `GET /api/businesses/{businessID}/visits` | İşletme ziyaret geçmişi. Sayfalıdır. |
-| [ ] | `POST /api/businesses/{businessID}/visits` | Manuel ziyaret ekle. `customer_id` veya `new_customer: {name, phone}` seçeneklerinden birini ve benzersiz `service_ids` listesi gönder. |
-| [ ] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |
-| [ ] | `DELETE /api/businesses/{businessID}/visits/{visitID}` | Sahip veya kaydı giren çalışan ziyareti iptal eder. Başarılı iptalden sonra geçmişi ve özeti yenile. |
-| [ ] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Ziyareti kaydeden üye isteğe bağlı `likelihood` gönderir. Değerler `low`, `medium`, `high`, `unsure`. |
-| [ ] | `GET /api/businesses/{businessID}/service-sessions` | Onay bekleyen hizmet oturumları. Kamera akışı hazır olduğunda onay listesini doldurur. |
-| [ ] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Berber müşteriyi ve hizmetleri seçer. Gövde manuel ziyaretle aynı alanları kullanır. |
-| [ ] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Berber yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
+| [x] | `GET /api/businesses/{businessID}/customers` | Müşteri arama ve seçim. `q` ad veya telefon arar. Sayfalıdır. |
+| [x] | `PUT /api/businesses/{businessID}/customers/{customerID}` | Üye müşterinin `name` ve `phone` bilgilerini günceller. Boş veya `null` telefon numarayı temizler. |
+| [x] | `DELETE /api/businesses/{businessID}/customers/{customerID}` | Sahip müşteri profilini anonimleştirir. Ziyaret ve gelir geçmişi korunur. |
+| [x] | `GET /api/businesses/{businessID}/customers/{customerID}/visits` | Müşteri detayında ziyaret geçmişi. Sayfalıdır. |
+| [x] | `GET /api/businesses/{businessID}/visits` | İşletme ziyaret geçmişi. Sayfalıdır. |
+| [x] | `POST /api/businesses/{businessID}/visits` | Manuel ziyaret ekle. `customer_id` veya `new_customer: {name, phone}` seçeneklerinden birini ve benzersiz `service_ids` listesi gönder. |
+| [x] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |
+| [x] | `DELETE /api/businesses/{businessID}/visits/{visitID}` | Sahip veya kaydı giren çalışan ziyareti iptal eder. Başarılı iptalden sonra geçmişi ve özeti yenile. |
+| [x] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Ziyareti kaydeden üye isteğe bağlı `likelihood` gönderir. Değerler `low`, `medium`, `high`, `unsure`. |
+| [x] | `GET /api/businesses/{businessID}/service-sessions` | Onay bekleyen hizmet oturumları. Kamera akışı hazır olduğunda onay listesini doldurur. |
+| [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Berber müşteriyi ve hizmetleri seçer. Gövde manuel ziyaretle aynı alanları kullanır. |
+| [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Berber yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
 
 Müşteri oluşturma ziyaret girerken veya oturum onaylanırken yapılır. Müşteriyi bağımsız oluşturan bir uç ve tekil müşteri profilini okuyan bir uç henüz yok. Profil ekranına arama sonucundan gelen veriyi taşı ve ziyaret geçmişini ayrıca al. Oturum onayında `409` gelirse listeyi yenile. Görüntü işleme oturumunda ziyaret zamanı mevcut backend'de oturumun bitiş saatinden gelir. Gün içi yoğunluk tahmini kayıtlı `visited_at` saatini kullanır.
 
@@ -53,12 +53,12 @@ Müşteri oluşturma ziyaret girerken veya oturum onaylanırken yapılır. Müş
 
 | Bağlandı | Uç | Ekran ve davranış |
 |---|---|---|
-| [ ] | `GET /api/businesses/{businessID}/revenue-summary` | Üyeler için `from` ve `to` RFC3339 zamanlarıyla ziyaret sayısı ve kayıtlı gelir. |
-| [ ] | `GET /api/businesses/{businessID}/visit-statistics` | Üyeler için günlük toplam, dönem karşılaştırması, hizmetler ve müşteri istatistikleri. `from` ve `to` tarihleri zorunlu. Özel karşılaştırmada `compare_from` ile `compare_to` birlikte gönderilir. |
-| [ ] | `GET /api/businesses/{businessID}/forecasts/weekly` | Sahip için haftalık kart. `week_start` İstanbul takvimine göre pazartesi. `pending_close` durumunda gerçekleşen sonuç beklenir, `finalized` durumunda tahmin ve gerçekleşen sonuç birlikte gösterilir. |
-| [ ] | `GET /api/businesses/{businessID}/forecasts/business` | Sahip için 1 veya 30 günlük ziyaret ve gelir kartı. `start_date` ve `days=1` ya da `days=30` gönder. |
-| [ ] | `GET /api/businesses/{businessID}/forecasts/intraday` | Üyeler için gün içi yoğunluk. `date` gönder. Yanıtta `morning`, `afternoon` ve `evening` bulunur. |
-| [ ] | `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Üyeler için dönüş tarihi ve aralığı. `method` değeri `median` veya `timing_model`. Bu uç yalnız aynı işletmenin silinmemiş müşterisini döndürür. |
+| [x] | `GET /api/businesses/{businessID}/revenue-summary` | Üyeler için `from` ve `to` RFC3339 zamanlarıyla ziyaret sayısı ve kayıtlı gelir. |
+| [x] | `GET /api/businesses/{businessID}/visit-statistics` | Üyeler için günlük toplam, dönem karşılaştırması, hizmetler ve müşteri istatistikleri. `from` ve `to` tarihleri zorunlu. Özel karşılaştırmada `compare_from` ile `compare_to` birlikte gönderilir. |
+| [x] | `GET /api/businesses/{businessID}/forecasts/weekly` | Sahip için haftalık kart. `week_start` İstanbul takvimine göre pazartesi. `pending_close` durumunda gerçekleşen sonuç beklenir, `finalized` durumunda tahmin ve gerçekleşen sonuç birlikte gösterilir. |
+| [x] | `GET /api/businesses/{businessID}/forecasts/business` | Sahip için 1 veya 30 günlük ziyaret ve gelir kartı. `start_date` ve `days=1` ya da `days=30` gönder. |
+| [x] | `GET /api/businesses/{businessID}/forecasts/intraday` | Üyeler için gün içi yoğunluk. `date` gönder. Yanıtta `morning`, `afternoon` ve `evening` bulunur. |
+| [x] | `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Üyeler için dönüş tarihi ve aralığı. `method` değeri `median` veya `timing_model`. Bu uç yalnız aynı işletmenin silinmemiş müşterisini döndürür. |
 
 - Tahminlerde `200 + unavailable` beklenen bir boş durumdur. `forecast: null` sıfır ziyaret veya sıfır gelir anlamına gelmez. Haftalık `actual` hafta kapanana kadar `null` olur. Kapanış karşılaştırmaları `below`, `within` veya `above` gelir.
 - Dönüş ekranı `insufficient_history`, `missing_records`, `estimate_elapsed` ve `unavailable` durumlarını ele almalı. `available` durumunda bile `estimated_date` boş olabilir. `from` ve `through` dahil dönüş aralığını göster. Ziyaret eklenince veya tarih/müşteri/iptal durumu değişince önceki tahmin yeniden yayınlanana kadar görünmeyebilir.

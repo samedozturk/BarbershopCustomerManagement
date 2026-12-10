@@ -28,6 +28,7 @@ BarbershopCustomerManagement/
 ├── frontend/
 │   ├── src.jsx, style.css              # Şimdiki küçük arayüz
 │   └── package.json                    # React/Vite bağımlılıkları ve komutları
+├── mobile/                             # Expo ile iOS ve Android uygulaması
 ├── analytics/                          # Günlük tahmin, referans ölçümü ve model eğitimi
 ├── reports/                            # Haftalık raporlar; Git tarafından izlenmez
 │   └── 1. hafta/
@@ -72,6 +73,21 @@ Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 ist
 `004_service_sessions.sql`, AI tarafından algılanıp berber onayı bekleyen hizmet oturumlarını tutan `service_sessions` tablosunu ekler. Kamera olmadan manuel ziyaret kaydı da oluşturulabilir. Oturum API'si AI tarafından belirlenen oturumu beklemeye alır; berber listeleyebilir, reddedebilir veya müşteri ve hizmetleri seçerek onaylayabilir. Onay, ziyaret ve hizmet kayıtlarını tek transaction içinde oluşturur. AI modelinin bu API'ye bağlanması sonraki adımdır.
 
 `POST /api/auth/register` ve `POST /api/auth/login` uçları `{ "email": "...", "password": "..." }` JSON gövdesi alır. `GET /api/auth/me`, `Authorization: Bearer <token>` başlığını doğrular. `POST /api/businesses`, `{ "name": "..." }` gövdesiyle işletme oluşturur ve token sahibini aynı veritabanı işlemi içinde `owner` olarak ekler. `GET /api/businesses`, yalnızca token sahibinin üye olduğu işletmeleri döndürür. İşletme sahibi 72 saat geçerli tek kullanımlık davet oluşturabilir; `GET /api/businesses/{businessID}/invitations` kabul edilmemiş davetleri durumlarıyla listeler, token'ı döndürmez. Owner daveti bu listeden aldığı ID ile iptal edebilir; giriş yapan çalışan token’ı kabul ederek `employee` olarak eklenir. `GET /api/businesses/{businessID}/services` işletme üyelerine kataloğu gösterir; çalışanlar yalnızca aktif hizmetleri görür. Owner `POST` ile hizmet ekler, `PUT /api/businesses/{businessID}/services/{serviceID}` ile ad/fiyat/aktif durumunu günceller. İnsan kullanımındaki `GET /api/businesses/{businessID}/customers?q=...` müşterileri arayıp sayfalı döndürür; `POST /api/businesses/{businessID}/visits` manuel ziyaret oluşturur. `GET /api/businesses/{businessID}/visits` işletmenin ziyaretlerini, `GET /api/businesses/{businessID}/customers/{customerID}/visits` ise bir müşterinin ziyaret geçmişini hizmetler ve toplam tutarlarıyla sayfalı döndürür. Bu liste uçlarında `page` varsayılanı 1, `page_size` varsayılanı 20 ve en yüksek sayfa boyutu 50’dir; yanıt `items`, `page`, `page_size` ve `total` alanlarını içerir. AI uçları `POST /api/businesses/{businessID}/ai/customer-match` yüz embedding'iyle adayları sıralar, `POST /api/businesses/{businessID}/ai/service-sessions` tamamlanan oturumu onaya gönderir. Berber `GET /api/businesses/{businessID}/service-sessions` ile bekleyenleri listeler; `POST .../{sessionID}/confirm` onaylar, `POST .../{sessionID}/dismiss` reddeder. `DELETE /api/businesses/{businessID}` yalnızca owner tarafından çağrılabilir ve işletmenin ilişkili müşteri, bekleyen hizmet oturumu, ziyaret, hizmet, üyelik ve davet verilerini kalıcı olarak siler.
+
+### Mobil uygulamayı çalıştırma
+
+Go API'yi başlat, ardından mobil projenin yapılandırmasını oluştur:
+
+```bash
+cd mobile
+cp .env.example .env
+npm ci
+npm start
+```
+
+Expo SDK 58 ile uyumlu Expo Go kullan. Android emülatöründe API aynı bilgisayarda çalışıyorsa `EXPO_PUBLIC_API_URL=http://10.0.2.2:8080` kullan. iOS simülatöründe `http://localhost:8080`, fiziksel cihazda aynı ağdaki API bilgisayarının IP adresini ve portunu kullan. Üretimde HTTPS adresi kullan. API adresini değiştirdiğinde Expo'yu yeniden başlat.
+
+İlk akış giriş, işletme seçimi, özet ve manuel ziyaret kaydıdır. Hizmet kataloğu, müşteri ve ziyaret geçmişi, ekip, davetler, hesap, istatistikler ve tahminler uygulama içinde bulunur. Açık ve koyu tema arasında giriş veya hesap ekranından geçiş yapabilirsin. Kamera entegrasyonu sonraki aşamada geliştirilecek.
 
 ### Gelir özeti
 
@@ -341,3 +357,9 @@ Kayıt yönetimi entegrasyon testini çalıştırmak için migration'ları ayrı
 2. `POST /api/auth/password/reset` adresine `{"email":"...","code":"...","new_password":"..."}` gönder. Kod 15 dakika geçerlidir. Sıfırlama kodu tüketir ve eski tokenları geçersiz kılar.
 
 Kod isteme IP başına dakikada 3, sıfırlamayı doğrulama IP başına dakikada 5 istekle sınırlıdır. Hesap başına en az 2 dakika beklenir ve bir saatlik pencerede en çok 3 gönderim denenir. Tüm uygulama UTC gününde en çok 30 gönderim dener. Hesap ve uygulama sınırları PostgreSQL'de tutulur. Yerel `postman/PasswordReset.postman_collection.json` için mevcut bir test hesabının e-postasını ve gelen kodu kullan.
+
+### Android test APK'sı
+
+`android-test-v*` biçimindeki bir Git etiketi GitHub Actions'ta Android test APK'sını oluşturup ön sürüm olarak yayınlar. APK'yı GitHub Releases'den Android telefona indirip kur. Bilgisayarında Go API çalışırken telefonu aynı Wi-Fi ağına bağla. Uygulamayı açıp **Sunucu adresi** alanına bilgisayarının yerel IP adresini ve API portunu yaz. Örnek adres `http://192.168.1.42:8080`. IP adresi değişirse aynı ayarı giriş veya hesap ekranından güncelleyebilirsin.
+
+APK yerel ağda HTTP bağlantısına izin veren, ayrı paket kimliğine sahip bir test sürümüdür. HTTPS adresleri de kabul edilir. Android imza uyuşmazlığı nedeniyle önceki test sürümünün üzerine kurulumu reddederse önce eski test uygulamasını kaldır.

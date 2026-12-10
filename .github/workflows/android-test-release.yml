@@ -1,0 +1,73 @@
+name: Android APK test release
+
+on:
+  push:
+    tags:
+      - 'android-test-v*'
+
+permissions:
+  contents: read
+
+jobs:
+  apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        working-directory: mobile
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: mobile/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '21'
+          distribution: temurin
+      - name: Install Android SDK components
+        run: sdkmanager "platforms;android-37" "build-tools;37.0.0" "ndk;27.1.12297006"
+      - run: npm ci
+      - run: npx expo prebuild --clean --platform android --no-install
+        env:
+          BARBER_ANDROID_LAN_TEST: '1'
+          EXPO_NO_TELEMETRY: '1'
+          EXPO_NO_DOTENV: '1'
+      - name: Build signed test APK
+        working-directory: mobile/android
+        run: ./gradlew --no-daemon :app:assembleRelease -PreactNativeArchitectures=arm64-v8a,armeabi-v7a
+        env:
+          EXPO_NO_DOTENV: '1'
+      - run: cp android/app/build/outputs/apk/release/app-release.apk Berber-Yonetimi-Android-Test.apk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: android-test-apk
+          path: mobile/Berber-Yonetimi-Android-Test.apk
+          if-no-files-found: error
+
+  release:
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: android-test-apk
+      - name: Publish test prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ github.ref_name }}
+        run: |
+          gh release create "$RELEASE_TAG" Berber-Yonetimi-Android-Test.apk \
+            --repo "$GITHUB_REPOSITORY" --verify-tag --prerelease \
+            --title "Berber Yönetimi Android Test · $RELEASE_TAG" --notes-file - <<'NOTES'
+          APK'yı Android telefona indirip kur. Expo Go gerekmez.
+
+          Bilgisayarda Go API'yi başlat. Telefonu aynı Wi-Fi ağına bağla.
+          Uygulamada Sunucu adresi alanına bilgisayarının yerel IP adresini port 8080 ile gir.
+          Örnek adres: http://192.168.1.42:8080
+
+          Bu APK test anahtarıyla imzalanmıştır. Android eski test sürümünün üstüne kurulumu reddederse önce eski test uygulamasını kaldır.
+          NOTES

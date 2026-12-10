@@ -9,3 +9,9 @@
 /.run/
 /analytics/output/
 /analytics/__pycache__/
+
+/mobile/node_modules/
+/mobile/.expo/
+/mobile/dist/
+/mobile/android/
+/mobile/ios/
