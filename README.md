@@ -366,26 +366,14 @@ APK yerel ağda HTTP bağlantısına izin veren, ayrı paket kimliğine sahip bi
 
 #### İmzalama anahtarını bir kez kurma
 
-Anahtarı kendi bilgisayarında, depo dışında oluştur. Java ve GitHub CLI kurulu olmalı. `keytool` parola sorar. Bu parolayı parola yöneticisine, PKCS12 dosyasının şifreli yedeğini ayrı bir güvenli konuma kaydet. Gelecekteki güncellemeler aynı anahtara bağlıdır.
+Windows'ta Java 21 ve GitHub CLI kurulu olmalı. Depo sahibi hesabıyla `gh auth login` çalıştır. Ardından repo kökünde PowerShell'i açıp betiği çalıştır:
 
-```bash
-mkdir -p "$HOME/.berber-signing"
-chmod 700 "$HOME/.berber-signing"
-cd "$HOME/.berber-signing"
-umask 077
-keytool -genkeypair -keystore berber-test.p12 -storetype PKCS12 \
-  -alias berber-test -keyalg RSA -keysize 3072 -validity 10000 \
-  -dname "CN=Berber Yonetimi Android Test"
+```powershell
+powershell -NoProfile -ExecutionPolicy RemoteSigned -File .\scripts\setup-android-signing.ps1
 ```
 
-GitHub CLI'da depo sahibi hesabıyla oturum aç. Aşağıda parola için sorulan gizli girişe, PKCS12 oluştururken kullandığın parolayı yaz. Anahtar dosyasını ve parolayı sohbet, depo dosyası veya yayın eki olarak paylaşma.
+Betik `%USERPROFILE%\.berber-signing\berber-test.p12` dosyasını oluşturur veya aynı dosyayı tekrar kullanır. İlk çalıştırmada Java anahtar parolasını belirlemeni ister. Betik daha sonra parolayı gizli alır, anahtarı doğrular ve GitHub Actions ayarlarını günceller. GitHub'da başka bir sertifika parmak izi varsa durur. Eski anahtarın yerine yeni bir anahtar oluşturmaz.
 
-```bash
-gh auth login
-base64 < berber-test.p12 | tr -d '\r\n' | gh secret set ANDROID_KEYSTORE_BASE64 --repo samedozturk/BarbershopCustomerManagement
-gh secret set ANDROID_KEYSTORE_PASSWORD --repo samedozturk/BarbershopCustomerManagement
-keytool -exportcert -keystore berber-test.p12 -alias berber-test -file berber-test.der
-openssl dgst -sha256 -r berber-test.der | awk '{ print $1 }' | gh variable set ANDROID_SIGNER_SHA256 --repo samedozturk/BarbershopCustomerManagement
-```
+Parolayı parola yöneticisine, şifreli PKCS12 dosyasının yedeğini ayrı bir güvenli konuma kaydet. Gelecekteki güncellemeler aynı anahtara bağlıdır. Anahtar dosyasını ve parolayı sohbet, depo dosyası veya yayın eki olarak paylaşma.
 
 APK derleme işi imza sırlarını almaz. Ayrı imzalama işi APK'yı imzalar, imzasını doğrular ve sertifika özetini `ANDROID_SIGNER_SHA256` ile karşılaştırır. Özet farklıysa yayın durur.
