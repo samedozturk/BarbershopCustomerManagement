@@ -141,6 +141,74 @@ analytics/output/.venv/bin/python analytics/train_daily.py --synthetic \
 
 Her işletmenin `daily.csv` dosyası açık, kapalı ve eksik kayıt günlerini ayrı gösterir. `visits.csv` dosyasında yapay müşteri anahtarları ve davranış grupları bulunur. Günlük tahmin yalnızca `daily.csv` ve isteğe bağlı olarak önceden bilinen bayram takvimini kullanır. Kişisel ziyaret desenleri bu modele girdi değildir. `--holiday-calendar` kaldırılırsa aynı dönem ve aynı veriyle takvimsiz sonuç ölçülebilir. Yeni bir üretim için farklı bir çıktı dizini seç.
 
+#### Kısa işletme geçmişine uyarlama
+
+`--fit-shop` ile 14, 28 veya 42 takvim günlük işletme kaydından 120 günlük ayrı yapay geçmiş üret. Kaynak dizinde `daily.csv` gerekli, `visits.csv` isteğe bağlıdır. Ziyaretlerde saat dilimi içeren `started_at` ve kuruş cinsinden `prices_cents` varsa saat ve hizmet sepeti dağılımları da uyarlanır. Üreteç, kısa geçmişte haftanın günlerine göre talebi, gözlenebilen ziyaret aralıklarını ve tekrar eden kapanışları çıkarır. Az gözlemli örüntüler varsayılan dağılımlarla dengelenir.
+
+```bash
+python3 analytics/generate_shop_data.py --output analytics/output/shop-adaptation-example --seed 42
+python3 analytics/generate_shop_data.py \
+  --fit-shop analytics/output/shop-adaptation-example/mahalle \
+  --fit-before 2025-11-30 --fit-days 28 \
+  --output analytics/output/adapted-mahalle-timed --seed 42
+```
+
+Yapay `daily.csv` ve saatli `visits.csv` aynı ziyaretlerden oluşur. Günlük toplamlar ziyaret ve gelir tahmini, yapay müşteri kimlikleri dönüş zamanı ve `started_at` gün içi yoğunluk için kullanılabilir. `profile.json` uyarlama ve üretim tarihlerini, kullanılan gözlem sayılarını içerir. Çıktı yalnızca eğitim içindir ve kaynak müşteri kimliklerini içermez. Test sonuçlarını `--fit-before` tarihinden sonraki dönemden ölç. Yapay kayıtları üretim veritabanına ekleme.
+
+### Müşterinin bir sonraki ziyaret zamanı
+
+Yapay müşteri geçmişi, bir veya birkaç kez gelip ayrılanları, geçici ara verenleri ve ziyaret sıklığı zamanla değişenleri de içerir. Bu davranışların oranları simülasyon varsayımıdır. Referans tahmin müşterinin son dört gözlenmiş ziyaret aralığının medyanını kullanır. En az iki aralık gerekir. Aynı günün ziyaretleri, bir sonraki **ziyaret günü** tahmini için tek güne indirilir.
+
+```bash
+python3 analytics/generate_shop_data.py --output analytics/output/synthetic-customer-return --seed 42
+python3 analytics/customer_return_baseline.py \
+  --shop analytics/output/synthetic-customer-return/mahalle --test-from 2025-07-01
+```
+
+Sonuçlar gün cinsinden ortalama mutlak hatayı ve geçmiş aralıkların çeyrekliklerinden üretilen tahmin aralığının kapsamasını gösterir. Eksik kayıt gününden önce veya veri sonuna kadar dönüşü gözlenmeyenler ayrı sayılır. Hata ve kapsama yalnızca dönüşü gözlenen tahminler için hesaplanır. Tahminde yapay davranış etiketleri kullanılmaz.
+
+Öğrenen model, 120 güne kadar günlük dönüş olasılığını tahmin eder. Bir müşterinin dönüşü gözlenmediyse yalnızca takip edilebildiği günler eğitimde kullanılır. Eksik kayıt günü ve test sınırı takibi keser. Tarih ve aralık, müşterinin 120 gün içinde dönmesi koşuluyla hesaplanır. Dönme olasılığı ayrıca ölçülür.
+
+```bash
+OMP_NUM_THREADS=2 analytics/output/.venv/bin/python analytics/customer_return_model.py \
+  --shop analytics/output/synthetic-customer-return/mahalle --test-from 2025-07-01
+```
+
+Rapor tarih hatasını, model ve medyan referansı için aynı gözlenmiş dönüşlerde karşılaştırır. 30, 60 ve 120 günlük olasılık hatası (Brier skoru) sadece ilgili gün için sonucu bilinen kayıtlarda ve iki sonuç da gözlenmişse hesaplanır. Daha düşük değer daha iyidir.
+
+120 günlük takip için mevcut yapay geçmişi aynı tohumla yeni dizine üret:
+
+```bash
+python3 analytics/generate_shop_data.py \
+  --output analytics/output/synthetic-customer-return-follow-up --seed 42 --extend-follow-up
+OMP_NUM_THREADS=2 analytics/output/.venv/bin/python analytics/customer_return_model.py \
+  --shop analytics/output/synthetic-customer-return-follow-up/mahalle \
+  --test-from 2025-07-01 --test-to 2026-01-01
+```
+
+Takip 30 Nisan 2026 dahil sürer ve [Diyanet'in 2026 bayram takvimini](https://vakithesaplama.diyanet.gov.tr/dinigunler.php?yil=2026) kullanır. `--test-to` yalnızca tahminin yapıldığı ziyaretleri sınırlar. Sonraki günler sonucu gözlemek için kullanılır. 120 günlük karşılaştırmada modelin eşiği %50, medyanınki 120 gündür. Aynı ziyaretlerde doğru sınıflanan sonuçlar ve doğru saptanan dönüş yokluğu ayrı gösterilir.
+
+Eksiksiz takip senaryosu için veri üretirken `--complete-records-from 2025-07-01` ekle ve ayrı bir çıktı dizini kullan. Bu seçenek yalnızca yapay kayıpları kaldırır. Kapalı günler yine kapalı kalır.
+
+Rapor sık gelen müşterileri ayrıca gösterir. Eldeki son üç veya dört gözlenmiş aralığın medyanı en çok 21 günse müşteri sık gelen gruba girer. Bu aralıkların en uzunu ile en kısası arasındaki fark en çok 7 günse düzenli, daha fazlaysa değişken sayılır. Düzenli grup için ayrı tarih modeli, test başlamadan dönüşü tamamlanmış örneklerle ortalama mutlak hatayı azaltacak şekilde eğitilir. Bu model, günlük olasılık modeli ve medyan aynı gözlenen dönüşler üzerinde gün hatası ve ±4 gün içinde kalan tahmin oranıyla karşılaştırılır.
+
+Yerel komuta `--customer-id` ve `--as-of` ekleyerek tek müşteri için tahmin alabilirsin. Medyan için müşterinin en az iki gözlenmiş ziyaret aralığı gerekir. Düzenli müşterilerde, işletmenin en az 40 eğitim dönüşü ve tarih aralığını hesaplamak için 40 ayrı değerlendirme dönüşü varsa AI tahmini tercih edilir. AI ile medyanın tarih tahminleri 7 günden fazla ayrışırsa medyan kullanılır. Veri azsa medyan devrede kalır. Bunlar ilk sürümün çalışma eşikleridir. Bu akış henüz uygulama API'sine veya hatırlatmalara bağlı değildir.
+
+Yapay geçmişin etkisini ölçmek için aynı test komutunu `--synthetic-training` ile ve bu seçenek olmadan çalıştır. Yapay geçmişi test başlangıcından önceki kayıtlara uyarlamak için üreteçte `--fit-before` ile `--test-from` için aynı tarihi kullan. Yapay müşteriler ayrı okunur ve test kümesine girmez. Raporda tarih hatası ve ±4 gün isabeti aynı dönüşlerde karşılaştırılır.
+
+### Gün içi ziyaret yoğunluğu
+
+Saatli `visits.csv` ile ilk model İstanbul saatine göre sabah (12.00'den önce), öğleden sonra (12.00–17.00) ve akşam (17.00 ve sonrası) için beklenen ziyaret başlangıçlarını verir. Son sekiz haftaya bakar ve en az dört aynı hafta günü gözlemi kullanır. Eksik günleri eğitimden çıkarır, saatli kayıt toplamı günlük toplamla uyuşmazsa hata verir. Kusursuz geçmiş varsayımıyla yaklaşık dört haftadan sonra tahmin alınabilir.
+
+```bash
+python3 analytics/intraday_forecast.py \
+  --shop analytics/output/shop-adaptation-example/mahalle --test-from 2025-07-01
+python3 analytics/intraday_forecast.py \
+  --shop analytics/output/shop-adaptation-example/mahalle --start 2025-12-24
+```
+
+`--start` verilmezse komut veri setinin son gününden sonraki günü tahmin eder. Geçmiş testi her dilimin ziyaret hatasını dört önceki aynı hafta gününün medyanıyla karşılaştırır.
+
 ### İşletme talebi ve gelir deneyi
 
 Yeni yapay veride her ziyaret ayrı bir satırdır. Aynı kişi aynı gün iki ayrı ziyaret yaptığında talep hesabında iki geliş olarak sayılır. Bir ziyaretteki hizmet sepeti ve o gün geçerli hizmet fiyatları kuruş olarak saklanır. Günlük gelir, bu sepetlerin toplamıdır.
@@ -160,9 +228,51 @@ Gelir için `recent_ticket_comparison`, beklenen ziyaret sayısı ile önceki 28
 
 ### Haftalık tahmin ve uyarı kayıtları
 
-`008_weekly_forecasts.sql`, İstanbul saatine göre pazartesi başlayan haftaların tahminini, kapanış sonucunu ve uyarısını PostgreSQL'de saklar. Aşağıdaki yerel komutlar işletme kimliği ve hafta başlangıcıyla çalışır. Tarihi, işletmeyi ve tahmin aralıklarını gerçek değerlerle değiştir. Gelir sınırlarını kuruş cinsinden gir.
+Yerel PostgreSQL çalışırken, yukarıdaki Python ortamıyla işletmenin kendi ziyaretlerinden 1, 7 ve 30 günlük tahmin alabilirsin. Komut bugünden başlayan dönemlerin ziyaret sayısı ve toplam geliri için nokta tahmini ve aralık döndürür. Gelir kuruş cinsindendir. İsteğe bağlı `--start` ile ileri bir tarih seçebilirsin.
 
 ```bash
+analytics/output/.venv/bin/python analytics/live_shop_forecast.py \
+  --business-id 1 --history-from 2026-06-01
+```
+
+`--history-from` için düzenli kayıtların başladığı günü seç. İstanbul saatine göre tamamlanmış günler kullanılır. İptaller hariç her ziyaret ayrı sayılır. Gelir ziyaret sırasında kaydedilen hizmet fiyatlarından hesaplanır. Model her işletmenin geçmişiyle yeniden eğitilir. Eksiksiz geçmişte 1 ve 7 günlük tahminler için en az 96, 30 günlük tahmin için en az 166 takvim günü gerekir. Eksik günler bu süreyi uzatabilir. Yeterli geçmişi olan dönemleri seçmek için `--horizon 1 7` kullanabilirsin.
+
+Kısa geçmiş deneyi, üç yapay işletme ve iki tohumda aynı hedef günleri kullandı. Günlük eşik 108'den 96'ya inerken ziyaret hatası %2,5, gelir hatası %7,8 arttı. Haftalık eşik 120'den 96'ya inerken ziyaret hatası %7,0, gelir hatası %10,8 azaldı. Kapsama ve aralık genişliği de aynı pencerelerde ölçüldü. Sonuçlar eksiksiz yapay geçmiş içindir.
+
+Bilinen kapalı ve eksik günleri PostgreSQL tahminine, haftalık `generate` komutuna ve geçmiş testine `--day-status analytics/output/day-status.csv` ile verebilirsin. Dosyanın biçimi:
+
+```csv
+day,status
+2026-06-07,closed
+2026-06-08,missing
+```
+
+`closed` doğrulanmış sıfırdır. PostgreSQL geçmişinde bu tarihte kayıt varsa tahmin komutu durur. `missing` eksik veya güvenilmez kayıttır ve kısmi toplam olsa bile eğitim hedefinden çıkarılır. Dosyada işaretlenmeyen günlerde kaydedilmiş toplam kullanılır. Gelecekteki kapanışlar bu dosyadan tahmin edilmez. Aynı dosyayı `finalize --day-status ...` ile verdiğinde hedef haftada eksik gün varsa kapanış yapılmaz.
+
+Gerçek işletme geçmişi olmadan aynı üretim yolunu yapay veride deneyebilirsin. CSV'deki `open`, `closed` ve `missing` durumları doğrudan kullanılır. Komut `--start` öncesindeki kayıtlarla yeniden eğitir. Tarih verilmezse tahmin CSV'nin son gününden sonraki gün başlar.
+
+```bash
+analytics/output/.venv/bin/python analytics/live_shop_forecast.py \
+  --csv analytics/output/synthetic-demand/mahalle/daily.csv --start 2025-12-22
+```
+
+#### Canlı yöntemi geçmişte ölçme
+
+```bash
+analytics/output/.venv/bin/python analytics/backtest_shop_forecast.py \
+  --csv analytics/output/synthetic-demand/sahil/daily.csv \
+  --from 2025-09-01 --to 2025-12-29 --horizon 7
+```
+
+PostgreSQL için `--csv` yerine `--business-id 1 --history-from 2026-01-01` kullan ve test tarihlerini işletmenin geçmişine göre seç. `--to` hariçtir. `--horizon` verilmezse üç süre de ölçülür. İlk hedef tarihten önce modelin eğitimi için yeterli geçmiş bırak. Haftalık test pazartesi başlar ve pazar günü üretimini taklit eder. Diğer sürelerde hedefin ilk gününden önceki tamamlanmış kayıtlar kullanılır. Aynı süreye ait ölçüm pencereleri çakışmaz.
+
+Çıktı model ve aynı hafta günü medyanı için ortalama mutlak hatayı, model aralığının kapsamasını ve ortalama genişliğini gösterir. Gelir için ayrıca modelin ziyaret tahmini ile önceki 28 günün ziyaret başına ortalama gelirinin çarpımı ölçülür. Gelir değerleri kuruş cinsindendir. Gerçekleşen sonucu eksik olan pencereler puanlanmaz. Geçmişte eksik gözlemler çıkarılır ve aynı hafta günü medyanı için daha eski kayıtlar kullanılır. PostgreSQL testi bugün kayıtlı toplamları kullanır. Geçmiş kayıtların sonradan düzeltilmeden önceki hâlini yeniden kurmaz.
+
+`008_weekly_forecasts.sql`, İstanbul saatine göre pazartesi başlayan haftaların tahminini, kapanış sonucunu ve uyarısını PostgreSQL'de saklar. `generate` 7 günlük aralığı üretip kaydeder. `save` bilinen sınırları elle girmek için kullanılabilir.
+
+```bash
+analytics/output/.venv/bin/python analytics/weekly_forecasts.py --business-id 1 \
+  --week-start 2026-12-14 generate --history-from 2026-06-01
 python3 analytics/weekly_forecasts.py --business-id 1 --week-start 2026-12-14 \
   save --visits 23 38 --revenue-cents 950000 1450000
 python3 analytics/weekly_forecasts.py --business-id 1 --week-start 2026-12-14 finalize
@@ -170,7 +280,23 @@ python3 analytics/weekly_forecasts.py --business-id 1 --week-start 2026-12-14 fi
 
 Tahmini hafta başlamadan kaydet. İlk aralık korunur. `finalize` komutunu hafta kapandıktan ve kayıtların tam olduğu doğrulandıktan sonra çalıştır. Komut iptal edilmemiş gelişleri ve ziyaret anındaki hizmet fiyatlarını toplar. Kapanış özeti her ölçümün tahmin aralığının altında, içinde veya üstünde olduğunu gösterir. Aralığın dışında kalan ölçümler aynı işlemde tek uyarıya yazılır. Gelir, önceki dört takvim haftasının ziyaret kayıtlarından hesaplanan en düşük ve en yüksek haftalık gelirle de karşılaştırılır. Kayıt bulunmayan haftaların kayıtlı geliri sıfır kabul edilir. Aynı haftayı tekrar kapatmak ikinci uyarı oluşturmaz.
 
-Tahmin üretimi ve kapanış komutunu çalıştırma şimdilik elle yapılır. İşletme üyesi bazında `notified_at` ve `seen_at` ayrı saklanabilir. Arayüz bu sayede bildirimi gönderilmiş olsa bile henüz görülmemiş uyarılara öncelik verebilir.
+`--week-start auto`, İstanbul saatine göre `generate` için bir sonraki pazartesiyi, `finalize` için son tamamlanmış haftanın pazartesisini seçer. Kaçırılmış eski haftaları kapatmak için tarihlerini açıkça gir.
+
+Linux'ta aşağıdaki örnek, proje kökünden çalıştırıldığında kullanıcı oturumunda pazar 22.00'de tahmin üretir. İşletme kimliğini ve geçmiş başlangıcını kendi değerlerinle değiştir. Pazartesi 10.00 kapanış örneğini yalnızca o saatte ziyaret girişlerinin tamamlandığı işletmelerde etkinleştir. Kayıtlar sonradan tamamlanıyorsa haftayı kontrol edip elle kapat.
+
+```bash
+systemd-run --user --unit=barbershop-generate-1 \
+  --on-calendar='Sun *-*-* 22:00:00 Europe/Istanbul' \
+  "$PWD/analytics/output/.venv/bin/python" "$PWD/analytics/weekly_forecasts.py" \
+  --business-id 1 --week-start auto generate --history-from 2026-06-01
+
+systemd-run --user --unit=barbershop-finalize-1 \
+  --on-calendar='Mon *-*-* 10:00:00 Europe/Istanbul' \
+  "$PWD/analytics/output/.venv/bin/python" "$PWD/analytics/weekly_forecasts.py" \
+  --business-id 1 --week-start auto finalize
+```
+
+Bu örnek zamanlayıcılar geçicidir. Kullanıcı oturumu veya makine yeniden başladığında kalıcı kurulum gerekir. PostgreSQL görev saatinde çalışıyor olmalı. İşletme üyesi bazında `notified_at` ve `seen_at` ayrı saklanabilir. Arayüz bu sayede henüz görülmemiş uyarılara öncelik verebilir.
 
 ### Kayıtları yönetme
 

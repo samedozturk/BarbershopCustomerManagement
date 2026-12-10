@@ -68,31 +68,31 @@ def examples_for(days: list[ShopDay], horizon: int, metric: int) -> list[Example
         if len(window) != horizon:
             break
         if all(row.values is not None for row in window):
-            expected = 0.0
-            for row in window:
-                if row.planned_closed:
-                    continue
-                prior = history[row.day.weekday()]
-                if len(prior) < WEEKDAY_HISTORY:
-                    break
-                expected += median(prior)
-            else:
-                if not all(row.planned_closed for row in window):
-                    month = 2 * pi * (day.day.timetuple().tm_yday - 1) / 365.25
-                    recent = [row.values[metric] for row in days[max(0, index - RECENT_DAYS):index] if row.values is not None]
-                    features = (
-                        day.day.weekday(), sin(month), cos(month),
-                        expected, mean(recent) if recent else float("nan"),
-                        sum(not row.planned_closed for row in window),
-                        *(sum(getattr(row, key) == phase for row in window)
-                          for key in ("religious_phase", "national_phase")
-                          for phase in ("pre_holiday", "holiday", "post_holiday")),
-                    )
-                    actual = sum(row.values[metric] for row in window if row.values is not None)
-                    examples.append(Example(day.day, features, actual, expected))
+            features = window_features(window, history, days[max(0, index - RECENT_DAYS):index], metric)
+            if features is not None:
+                actual = sum(row.values[metric] for row in window if row.values is not None)
+                examples.append(Example(day.day, features, actual, features[3]))
         if day.values is not None and not day.planned_closed:
             history[day.day.weekday()].append(day.values[metric])
     return examples
+
+
+def window_features(
+    window: list[ShopDay], history: list[deque[int]], recent: list[ShopDay], metric: int,
+) -> tuple[float, ...] | None:
+    weekdays = [row.day.weekday() for row in window if not row.planned_closed]
+    if not weekdays or any(len(history[day]) < WEEKDAY_HISTORY for day in weekdays):
+        return None
+    first = window[0].day
+    month = 2 * pi * (first.timetuple().tm_yday - 1) / 365.25
+    observed = [row.values[metric] for row in recent if row.values is not None]
+    return (
+        first.weekday(), sin(month), cos(month), sum(median(history[day]) for day in weekdays),
+        mean(observed) if observed else float("nan"), len(weekdays),
+        *(sum(getattr(row, key) == phase for row in window)
+          for key in ("religious_phase", "national_phase")
+          for phase in ("pre_holiday", "holiday", "post_holiday")),
+    )
 
 
 def split_windows(examples: list[Example], horizon: int, test_from: date):

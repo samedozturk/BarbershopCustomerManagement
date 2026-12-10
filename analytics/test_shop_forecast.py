@@ -3,11 +3,74 @@ from datetime import date, timedelta
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
+from unittest.mock import patch
 
+from backtest_shop_forecast import backtest
+from live_shop_forecast import Forecast, forecast, forecast_history
 from shop_forecast import ShopDay, examples_for, load_shop_days, recent_ticket_cents, split_windows, weekly_comparison
 
 
 class ShopForecastTest(unittest.TestCase):
+    def test_reduced_live_history_thresholds_accept_exactly_enough_days(self):
+        target = date(2025, 6, 1)
+        for horizon in (1, 7):
+            with self.subTest(horizon=horizon):
+                days = [ShopDay(target - timedelta(days=i), (2, 30_000), False, "", "")
+                        for i in range(96, 0, -1)]
+                self.assertEqual(forecast(days, target, horizon)["visit_count"].point, 2 * horizon)
+                with self.assertRaisesRegex(ValueError, "yeterli"):
+                    forecast(days[1:], target, horizon)
+
+    def test_postgres_history_distinguishes_closed_missing_and_observed_zero(self):
+        output = (
+            "day,visit_count,revenue_cents\n2025-01-01,0,0\n2025-01-02,2,30000\n"
+            "2025-01-03,0,0\n2025-01-04,1,15000\n"
+        )
+        start, end = date(2025, 1, 1), date(2025, 1, 5)
+        with TemporaryDirectory() as folder, patch("live_shop_forecast.run_local_sql", return_value=output):
+            status = Path(folder) / "status.csv"
+            status.write_text("day,status\n2025-01-01,closed\n2025-01-02,missing\n", encoding="utf-8")
+            days = forecast_history(1, start, end, end, status)
+            self.assertEqual([day.values for day in days], [(0, 0), None, (0, 0), (1, 15_000)])
+
+            status.write_text("day,status\n2025-01-02,closed\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "kayıtlı ziyaret veya gelir var"):
+                forecast_history(1, start, end, end, status)
+
+    def test_backtest_uses_only_days_available_when_weekly_forecast_was_issued(self):
+        start = date(2025, 1, 1)
+        monday = date(2025, 6, 30)
+        days = [ShopDay(start + timedelta(days=i), (2, 30_000), False, "", "") for i in range(187)]
+        sunday = (monday - start).days - 1
+        days[sunday] = replace(days[sunday], values=(99, 990_000))
+        bounds = {"visit_count": Forecast(14, 12, 16, 13), "revenue_cents": Forecast(200_000, 180_000, 220_000, 180_000)}
+        with patch("backtest_shop_forecast.forecast", return_value=bounds) as predict:
+            result = backtest(days, monday, monday + timedelta(days=7), 7)
+        predict.assert_called_once_with(days[:sunday], monday, 7)
+        self.assertEqual(result["windows"], 1)
+        self.assertEqual(result["metrics"]["visit_count"], {
+            "model_mae": 0, "weekday_baseline_mae": 1, "coverage_percent": 100, "mean_interval_width": 4,
+        })
+        self.assertEqual(result["metrics"]["revenue_cents"]["recent_ticket_comparison"]["mae"], 0)
+
+    def test_live_forecast_predicts_each_horizon_without_outcomes(self):
+        start = date(2025, 1, 1)
+        days = [ShopDay(start + timedelta(days=i), (2, 30_000), False, "", "") for i in range(166)]
+        target = days[-1].day + timedelta(days=4)
+        for horizon in (1, 7, 30):
+            with self.subTest(horizon=horizon):
+                self.assertEqual(forecast(days, target, horizon), {
+                    "visit_count": (2 * horizon,) * 4,
+                    "revenue_cents": (30_000 * horizon,) * 4,
+                })
+        with self.assertRaisesRegex(ValueError, "yeterli"):
+            forecast(days[1:], target, 30)
+        with self.assertRaisesRegex(ValueError, "çakışamaz"):
+            forecast(days, days[-1].day, 7)
+
+        days[-1] = replace(days[-1], values=None)
+        self.assertEqual(forecast(days, target, 7)["visit_count"], (14,) * 4)
+
     def test_recent_ticket_uses_visit_weighted_prior_revenue(self):
         start = date(2025, 1, 1)
         values = [(1, 10_000), None, (0, 0), (3, 60_000), (1, 80_000)]

@@ -165,20 +165,26 @@ def fit_models(training: list[Example]):
     return models
 
 
-def evaluate(models, testing: list[Example]) -> tuple[list[Prediction], int]:
+def predict_quantiles(models, features: list[tuple[float, ...]]) -> tuple[list[tuple[float, int, int]], int]:
     from numpy import asarray
 
-    test_features = asarray([row.features for row in testing], dtype=float)
+    test_features = asarray(features, dtype=float)
     quantiles = [model.predict(test_features) for model in models]
     crossed = 0
     predictions = []
-    for row, (p10, p50, p90) in zip(testing, zip(*quantiles, strict=True), strict=True):
+    for p10, p50, p90 in zip(*quantiles, strict=True):
         crossed += int(p10 > p50 or p90 < p50)
         point = float(max(0, p50))
         lower = floor(max(0, min(p10, point)))
         upper = ceil(max(p90, point))
-        predictions.append((row.day, row.actual, row.baseline, point, lower, upper))
+        predictions.append((point, lower, upper))
     return predictions, crossed
+
+
+def evaluate(models, testing: list[Example]) -> tuple[list[Prediction], int]:
+    quantiles, crossed = predict_quantiles(models, [row.features for row in testing])
+    return [(row.day, row.actual, row.baseline, *bounds)
+            for row, bounds in zip(testing, quantiles, strict=True)], crossed
 
 
 def interval_padding(calibration: list[Prediction]) -> int:

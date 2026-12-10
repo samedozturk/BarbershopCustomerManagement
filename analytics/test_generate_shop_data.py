@@ -8,10 +8,40 @@ from random import Random
 from tempfile import TemporaryDirectory
 import unittest
 
-from generate_shop_data import END, SHOPS, START, generate, make_customers, national_phase, service_basket, visit_chance
+from generate_shop_data import END, FOLLOW_UP_END, SHOPS, START, generate, make_customers, national_phase, service_basket, visit_chance
 
 
 class GenerateShopDataTest(unittest.TestCase):
+    def test_follow_up_extends_histories_of_existing_customers(self):
+        original = make_customers(SHOPS[0], Random(42))
+        extended = make_customers(SHOPS[0], Random(42), FOLLOW_UP_END)
+        self.assertEqual([row.key for row in original], [row.key for row in extended])
+        self.assertEqual([row.active_from for row in original], [row.active_from for row in extended])
+        self.assertTrue(any(before.active_until == END and after.active_until == FOLLOW_UP_END
+                            for before, after in zip(original, extended, strict=True)))
+        self.assertEqual((FOLLOW_UP_END - END).days, 120)
+        with TemporaryDirectory() as folder:
+            output = Path(folder) / "follow-up"
+            complete_from = date(2025, 7, 1)
+            generate(output, 42, FOLLOW_UP_END, complete_from)
+            with (output / SHOPS[0].name / "daily.csv").open(newline="") as stream:
+                rows = list(csv.DictReader(stream))
+            self.assertEqual(rows[-1]["day"], "2026-04-30")
+            self.assertTrue(any(row["status"] == "missing" for row in rows))
+            self.assertFalse(any(row["status"] == "missing" and row["day"] >= complete_from.isoformat()
+                                 for row in rows))
+
+    def test_trial_customers_can_stop_and_regular_visits_can_slow_down(self):
+        day = date(2024, 3, 1)
+        customer = replace(
+            make_customers(SHOPS[0], Random(42))[0],
+            interval=20, active_from=START, active_until=END, last_visit=date(2024, 2, 3),
+            vacation_style="year_round", away=(), visit_limit=None, interval_change=None,
+        )
+        slower = replace(customer, interval_change=(day, 45))
+        self.assertGreater(visit_chance(customer, day, ""), visit_chance(slower, day, ""))
+        self.assertEqual(visit_chance(replace(customer, visit_limit=1, visits_completed=1), day, ""), 0)
+
     def test_opposite_holiday_habits_and_seasonal_absence(self):
         day = date(2024, 7, 10)
         profile = replace(

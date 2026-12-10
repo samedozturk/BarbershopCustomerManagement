@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"strconv"
 	"strings"
@@ -147,6 +148,16 @@ func TestWeeklyForecastStorage(t *testing.T) {
 	err = tx.QueryRow(ctx, `SELECT seen_at IS NULL FROM weekly_forecast_alert_receipts WHERE business_id = $1`, shop).Scan(&unseen)
 	if err != nil || !unseen {
 		t.Fatalf("a notified alert should remain unseen: %v", err)
+	}
+
+	exec(`INSERT INTO visits (business_id, customer_id, visited_at)
+		SELECT business_id, id, '2025-01-13T08:00:00Z' FROM customers WHERE business_id = $1`, shop)
+	dailySQL := report("daily_shop_totals.sql", shop, "", 0)
+	dailySQL = strings.NewReplacer(":'from_day'", "'2025-01-12'", ":'to_day'", "'2025-01-14'").Replace(dailySQL)
+	var daily bytes.Buffer
+	_, err = tx.Conn().PgConn().CopyTo(ctx, &daily, dailySQL)
+	if want := "day,visit_count,revenue_cents\n2025-01-12,0,0\n2025-01-13,2,2550\n"; err != nil || daily.String() != want {
+		t.Fatalf("unexpected daily forecast inputs: %q, %v", daily.String(), err)
 	}
 
 	exec("DELETE FROM visits WHERE business_id = $1", shop)
