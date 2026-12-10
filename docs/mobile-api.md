@@ -65,6 +65,8 @@ Müşteri oluşturma ziyaret girerken veya oturum onaylanırken yapılır. Müş
 - Gün içi dilimler İstanbul saatine göre 12.00 öncesi, 12.00 dahil 17.00 hariç ve 17.00 dahil sonrasıdır. Kesirli değerler beklenen ziyaret sayısıdır. Haftalık ve işletme tahminlerinde dönem bitişi hariçtir. İstatistik tarih aralığı en fazla 366 gündür.
 - Tahmin gelirleri kuruş cinsindendir. Geçmişteki `total_amount` ve kaydedilmiş hizmet `price` alanları TL cinsinden ondalık metindir. Güncel katalog fiyatı, eski ziyaretin ücretini değiştirmez.
 
+Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanlarını döndürür. Mobil ekran işlemleri bu alanlara göre gösterir. Düzenleme ve iptal uçları işletme sahibi veya kaydı giren üye için, dönüş değerlendirmesi ise kaydı giren üye için yetkiyi yeniden kontrol eder.
+
 ## Ortak entegrasyon kuralları
 
 - Mobil uygulamada API adresini ortama göre yapılandır. Üretimde HTTPS kullan. Yerel `localhost:8080` yalnız API ile aynı cihazdan erişilir. Tarayıcıdan ayrı kaynağa erişimde yayın ortamının aynı kaynak yönlendirmesini veya CORS ayarını doğrula.

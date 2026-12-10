@@ -1150,6 +1150,8 @@ components:
         customer_name: { type: string }
         visited_at: { type: string, format: date-time }
         total_amount: { type: string, example: '350.00' }
+        can_edit: { type: boolean, description: Geçerli üye bu ziyareti düzeltebilir veya iptal edebilir }
+        can_rate_return: { type: boolean, description: Geçerli üye bu ziyaret için dönüş değerlendirmesi kaydedebilir }
         services:
           type: array
           items:

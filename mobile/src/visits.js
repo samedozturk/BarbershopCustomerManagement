@@ -1,6 +1,30 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { money, query, time } from './api';
+import { money, parseApiTime, query, time } from './api';
 import { Api, Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Title, confirm, useAction, useLoad } from './ui';
+
+function phoneDigits(input) {
+  let digits = input.replace(/\D/g, '');
+  if (input.startsWith('+90') || (digits.length === 12 && digits.startsWith('90'))) digits = digits.slice(2);
+  if (digits.startsWith('0')) digits = digits.slice(1);
+  return digits;
+}
+
+function PhoneField({ value, onChangeText, original = '' }) {
+  const normalized = phoneDigits(value);
+  const legacy = value === original && !!value && (normalized.length > 10 || !/^(?:\+90|0)?[\d ()-]+$/.test(value));
+  const groups = [normalized.slice(0, 3), normalized.slice(3, 6), normalized.slice(6, 8), normalized.slice(8)];
+  const display = legacy ? value : groups.filter(Boolean).join(' ');
+  const invalid = value !== original && value.length > 0 && !validPhone(value);
+  return <>
+    <Field label="Telefon (isteğe bağlı)" prefix={legacy ? undefined : '+90'} placeholder="5XX XXX XX XX" keyboardType="phone-pad"
+      autoComplete="tel-national" value={display} onChangeText={text => onChangeText(phoneDigits(text).slice(0, 10))} />
+    {invalid && <Label size={13} muted>Başında 0 olmadan 10 hane gir.</Label>}
+  </>;
+}
+
+function validPhone(value) {
+  return !value || /^[2-9]\d{9}$/.test(phoneDigits(value));
+}
 
 function CustomerSearch({ prefix, select }) {
   const [input, setInput] = useState('');
@@ -58,9 +82,9 @@ function CustomerDetail({ prefix, owner, go, customer }) {
     </Row>
     {editing && <Box>
       <Field label="Ad" value={name} onChangeText={setName} />
-      <Field label="Telefon" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
-      <Button title="Değişiklikleri kaydet" disabled={!name.trim() || action.busy} onPress={() => action.run(async () => {
-        const values = { name: name.trim(), phone: phone.trim() || null };
+      <PhoneField value={phone} onChangeText={setPhone} original={profile.phone ?? ''} />
+      <Button title="Değişiklikleri kaydet" disabled={!name.trim() || (phone !== (profile.phone ?? '') && !validPhone(phone)) || action.busy} onPress={() => action.run(async () => {
+        const values = { name: name.trim(), phone: phone === (profile.phone ?? '') ? profile.phone ?? null : phone || null };
         await api(path, { method: 'PUT', body: values });
         setProfile({ ...profile, ...values });
         setEditing(false);
@@ -115,35 +139,39 @@ function VisitCard({ visit, prefix, profile, go, removed }) {
   const [expanded, setExpanded] = useState(false);
   const [rating, setRating] = useState(null);
   const path = prefix + '/visits/' + visit.visit_id;
+  const canEdit = visit.can_edit ?? true;
+  const canRate = visit.can_rate_return ?? true;
   return <Box>
     <Label bold>{visit.customer_name}</Label>
     <Label muted>{time(visit.visited_at)}</Label>
     <Label>{visit.services?.map(service => service.name).join(', ')} · {money(visit.total_amount)}</Label>
-    <Row><Button title={expanded ? 'İşlemleri gizle' : 'İşlemler'} onPress={() => setExpanded(!expanded)} /></Row>
+    {(canEdit || canRate) && <Row><Button title={expanded ? 'İşlemleri gizle' : 'İşlemler'} onPress={() => setExpanded(!expanded)} /></Row>}
     {expanded && <>
-      <Row>
+      {canEdit && <Row>
         <Button title="Düzenle" onPress={() => go('form', { visit, customer: profile })} />
         <Button title="Ziyareti iptal et" danger disabled={action.busy} onPress={() => confirm('Ziyareti iptal et', 'Bu ziyaret geçmişten ve gelir toplamından çıkarılacak.', () => action.run(async () => {
           await api(path, { method: 'DELETE' });
           removed();
         }))} />
-      </Row>
-      <Label size={14} muted>Düzenleme ve iptal için işletme sahibi veya kaydı giren çalışan olmalısınız.</Label>
+      </Row>}
+      {canRate && <>
       <Label bold>30 gün içinde dönme ihtimali</Label>
       <Row>{ratings.map(([key, label]) => <Button key={key} title={label} selected={rating === key} disabled={action.busy}
         onPress={() => action.run(async () => {
           await api(path + '/return-rating', { method: 'PUT', body: { likelihood: key } });
           setRating(key);
         })} />)}</Row>
-      <Label size={14} muted>{rating ? 'Değerlendirme kaydedildi.' : 'Değerlendirmeyi kaydı giren üye yapabilir.'}</Label>
+      {rating && <Label size={14} muted>Değerlendirme kaydedildi.</Label>}
+      </>}
       <Feedback error={action.error} />
     </>}
   </Box>;
 }
 
 function visitTime(value) {
-  if (!value) return '';
-  return new Date(new Date(value).getTime() + 3 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ');
+  const date = parseApiTime(value);
+  if (!date) return '';
+  return new Date(date.getTime() + 3 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ');
 }
 
 export function VisitForm({ prefix, go, customer, visit, session, startNew, done }) {
@@ -162,7 +190,7 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   const options = [...catalog.filter(service => service.active || existing.some(item => item.service_id === service.service_id)),
     ...existing.filter(item => !catalog.some(service => service.service_id === item.service_id)).map(item => ({ ...item, active: false }))];
   const total = ids.reduce((sum, id) => sum + Math.round(Number(existing.find(s => s.service_id === id)?.price ?? options.find(s => s.service_id === id)?.current_price ?? 0) * 100), 0);
-  const canSave = (isNew ? name.trim() : selected || visit) && ids.length && !services.loading && !services.error;
+  const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) && ids.length && !services.loading && !services.error;
   const uncertain = action.error?.uncertain;
   const back = () => go(session ? 'sessions' : 'visits');
 
@@ -184,7 +212,7 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
         await api(prefix + '/visits/' + visit.visit_id, { method: 'PATCH', body });
         done('Ziyaret güncellendi.');
       } else {
-        const body = isNew ? { new_customer: { name: name.trim(), phone: phone.trim() || null } } : { customer_id: selected.customer_id };
+        const body = isNew ? { new_customer: { name: name.trim(), phone: phone || null } } : { customer_id: selected.customer_id };
         const path = session ? '/service-sessions/' + session.session_id + '/confirm' : '/visits';
         try {
           await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids } });
@@ -207,7 +235,7 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
       </Row>}
       {isNew ? <>
         <Field label="Müşteri adı" value={name} onChangeText={setName} />
-        <Field label="Telefon (isteğe bağlı)" keyboardType="phone-pad" value={phone} onChangeText={setPhone} />
+        <PhoneField value={phone} onChangeText={setPhone} />
       </> : selected ? <Box>
         <Label bold>{selected.name}</Label>
         <Row><Button title="Müşteriyi değiştir" onPress={() => setSelected(null)} /></Row>

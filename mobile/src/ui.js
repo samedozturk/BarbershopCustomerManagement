@@ -2,8 +2,8 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 export const palettes = {
-  light: { background: '#ffffff', surface: '#f5f5f5', text: '#171717', muted: '#575757', border: '#d4d4d4', inverse: '#ffffff', danger: '#a32323' },
-  dark: { background: '#151515', surface: '#202020', text: '#f4f4f4', muted: '#b8b8b8', border: '#444444', inverse: '#151515', danger: '#ffa6a6' },
+  light: { background: '#f5f7f9', surface: '#ffffff', text: '#162330', muted: '#526273', border: '#d8e0e7', accent: '#155b4d', accentSurface: '#dcefe9', inverse: '#ffffff', danger: '#a32323' },
+  dark: { background: '#101820', surface: '#19242e', text: '#f3f7f8', muted: '#b0c1ce', border: '#354653', accent: '#8cddc5', accentSurface: '#24453e', inverse: '#102820', danger: '#ffa6a6' },
 };
 
 export const Theme = createContext(palettes.light);
@@ -15,7 +15,7 @@ export function Label({ children, size = 16, muted, bold, danger, style, ...prop
 }
 
 export function Title({ children }) {
-  return <Label size={30} bold accessibilityRole="header">{children}</Label>;
+  return <Label size={32} bold style={{ letterSpacing: -0.7 }} accessibilityRole="header">{children}</Label>;
 }
 
 export function Section({ title, children }) {
@@ -30,27 +30,43 @@ export function Row({ children }) {
   return <View style={styles.row}>{children}</View>;
 }
 
-export function Box({ children }) {
+export function Box({ children, highlighted }) {
   const p = useContext(Theme);
-  return <View style={[styles.box, { borderColor: p.border, backgroundColor: p.surface }]}>{children}</View>;
+  return <View style={[styles.box, { borderColor: highlighted ? p.accent : p.border, backgroundColor: highlighted ? p.accentSurface : p.surface }]}>{children}</View>;
 }
 
 export function Button({ title, onPress, primary, selected, danger, disabled }) {
   const p = useContext(Theme);
-  const filled = primary || selected;
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled, ...(selected !== undefined && { selected }) }}
     disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.button, { backgroundColor: filled ? p.text : p.surface, borderColor: filled ? p.text : p.border, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }]}>
-    <Text style={{ color: filled ? p.inverse : danger ? p.danger : p.text, fontWeight: '600', fontSize: 15 }}>{title}</Text>
+    style={({ pressed }) => [styles.button, { backgroundColor: primary ? p.accent : selected ? p.accentSurface : p.surface, borderColor: primary ? p.accent : selected ? p.accent : p.border, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }]}>
+    <Text style={{ color: primary ? p.inverse : danger ? p.danger : selected ? p.accent : p.text, fontWeight: '600', fontSize: 15 }}>{title}</Text>
   </Pressable>;
 }
 
-export function Field({ label, ...props }) {
+export function Field({ label, prefix, ...props }) {
   const p = useContext(Theme);
+  const [focused, setFocused] = useState(false);
   return <View style={styles.field}>
     <Label size={14} bold>{label}</Label>
-    <TextInput accessibilityLabel={label} placeholderTextColor={p.muted} selectionColor={p.muted}
-      style={[styles.input, { color: p.text, borderColor: p.border, backgroundColor: p.surface }]} {...props} />
+    <View style={[styles.inputRow, { borderColor: focused ? p.accent : p.border, backgroundColor: p.surface }]}>
+      {prefix && <Label bold style={{ paddingLeft: 13 }}>{prefix}</Label>}
+      <TextInput accessibilityLabel={label} placeholderTextColor={p.muted} selectionColor={p.accent}
+        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        style={[styles.input, { color: p.text }]} {...props} />
+    </View>
+  </View>;
+}
+
+export function TabBar({ tabs, selected, onSelect }) {
+  const p = useContext(Theme);
+  return <View accessibilityRole="tablist" accessibilityLabel="Ana menü"
+    style={[styles.tabBar, { backgroundColor: p.surface, borderColor: p.border }]}>
+    {tabs.map(([name, title]) => <Pressable key={name} accessibilityRole="tab"
+      accessibilityState={{ selected: selected === name }} onPress={() => onSelect(name)}
+      style={[styles.tab, { backgroundColor: selected === name ? p.accentSurface : p.surface }]}>
+      <Label size={13} bold={selected === name} style={{ color: selected === name ? p.accent : p.muted, textAlign: 'center' }}>{title}</Label>
+    </Pressable>)}
   </View>;
 }
 
@@ -131,11 +147,14 @@ export function Pagination({ data, setPage }) {
 }
 
 const styles = StyleSheet.create({
-  screen: { padding: 20, paddingBottom: 32, gap: 18, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  screen: { padding: 20, paddingBottom: 32, gap: 20, width: '100%', maxWidth: 640, alignSelf: 'center' },
   stack: { gap: 10 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  box: { borderWidth: 1, borderRadius: 10, padding: 14, gap: 9 },
-  button: { borderWidth: 1, borderRadius: 8, minHeight: 46, paddingHorizontal: 13, paddingVertical: 10, justifyContent: 'center', alignItems: 'center' },
+  box: { borderWidth: 1, borderRadius: 16, padding: 16, gap: 9 },
+  button: { borderWidth: 1, borderRadius: 12, minHeight: 48, paddingHorizontal: 13, paddingVertical: 10, justifyContent: 'center', alignItems: 'center' },
   field: { gap: 6 },
-  input: { minHeight: 48, borderWidth: 1, borderRadius: 8, paddingHorizontal: 12, paddingVertical: 10, fontSize: 16 },
+  inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12 },
+  input: { flex: 1, minWidth: 0, minHeight: 50, paddingHorizontal: 13, paddingVertical: 10, fontSize: 16 },
+  tabBar: { flexDirection: 'row', gap: 4, padding: 7, borderTopWidth: 1 },
+  tab: { flex: 1, minHeight: 46, borderRadius: 10, paddingHorizontal: 3, paddingVertical: 8, justifyContent: 'center' },
 });

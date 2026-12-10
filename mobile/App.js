@@ -3,7 +3,7 @@ import { StatusBar, View, useColorScheme } from 'react-native';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import { defaultServer, normalizeServer, request } from './src/api';
-import { Api, Button, Feedback, Field, Loading, Row, Screen, Theme, Title, palettes, useAction } from './src/ui';
+import { Api, Button, Feedback, Field, Loading, Row, Screen, TabBar, Theme, Title, palettes, useAction } from './src/ui';
 import { Account, BusinessPicker, SignIn } from './src/account';
 import { Customers, Visits, VisitForm, Sessions } from './src/visits';
 import { Dashboard, Reports } from './src/reports';
@@ -167,8 +167,7 @@ function Workspace({ business, changeBusiness, account }) {
   }
   return <View style={{ flex: 1 }}>
     <View style={{ flex: 1 }} key={route.name}>{screen}</View>
-    <View accessibilityLabel="Ana menü" style={{ flexDirection: 'row', justifyContent: 'center', flexWrap: 'wrap', gap: 4, paddingHorizontal: 5, paddingVertical: 6 }}>
-      {tabs.map(([name, title]) => <Button key={name} title={title} selected={route.name === name} onPress={() => go(name)} />)}
-    </View>
+    <TabBar tabs={tabs} selected={route.name === 'form' ? 'visits'
+      : ['reports', 'sessions'].includes(route.name) ? 'home' : route.name} onSelect={go} />
   </View>;
 }

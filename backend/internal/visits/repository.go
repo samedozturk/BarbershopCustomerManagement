@@ -42,12 +42,14 @@ type sessionItem struct {
 }
 
 type visitHistoryItem struct {
-	VisitID     int64           `json:"visit_id"`
-	CustomerID  int64           `json:"customer_id"`
-	Customer    string          `json:"customer_name"`
-	VisitedAt   string          `json:"visited_at"`
-	TotalAmount string          `json:"total_amount"`
-	Services    json.RawMessage `json:"services"`
+	VisitID       int64           `json:"visit_id"`
+	CustomerID    int64           `json:"customer_id"`
+	Customer      string          `json:"customer_name"`
+	VisitedAt     string          `json:"visited_at"`
+	TotalAmount   string          `json:"total_amount"`
+	Services      json.RawMessage `json:"services"`
+	CanEdit       bool            `json:"can_edit"`
+	CanRateReturn bool            `json:"can_rate_return"`
 }
 
 type visitHistoryPage struct {
@@ -61,12 +63,14 @@ type repository struct{ db store }
 
 func (r repository) listVisits(ctx context.Context, businessID, userID int64, customerID *int64, page, pageSize int64) (visitHistoryPage, error) {
 	result := visitHistoryPage{Items: []visitHistoryItem{}, Page: page, PageSize: pageSize}
-	var member bool
-	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL)`, businessID, userID).Scan(&member); err != nil {
+	var memberID int64
+	var role string
+	if err := r.db.QueryRow(ctx, `SELECT id, role FROM business_memberships
+		WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL`, businessID, userID).Scan(&memberID, &role); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return result, errNotMember
+		}
 		return result, err
-	}
-	if !member {
-		return result, errNotMember
 	}
 	if customerID != nil {
 		var exists bool
@@ -84,7 +88,9 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 	rows, err := r.db.Query(ctx, `
 		SELECT v.id, c.id, c.name, v.visited_at::text,
 		       COALESCE(SUM(vs.price), 0)::text,
-		       COALESCE(json_agg(json_build_object('service_id', s.id, 'name', s.name, 'price', vs.price::text) ORDER BY s.id) FILTER (WHERE s.id IS NOT NULL), '[]'::json)::text
+		       COALESCE(json_agg(json_build_object('service_id', s.id, 'name', s.name, 'price', vs.price::text) ORDER BY s.id) FILTER (WHERE s.id IS NOT NULL), '[]'::json)::text,
+		       ($5 = 'owner' OR v.employee_membership_id IS NOT DISTINCT FROM $6::bigint),
+		       (v.employee_membership_id IS NOT DISTINCT FROM $6::bigint AND c.deleted_at IS NULL)
 		FROM visits v
 		JOIN customers c ON c.business_id = v.business_id AND c.id = v.customer_id
 		LEFT JOIN visit_services vs ON vs.business_id = v.business_id AND vs.visit_id = v.id
@@ -92,7 +98,7 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 		WHERE v.business_id = $1 AND v.cancelled_at IS NULL AND ($2::bigint IS NULL OR v.customer_id = $2)
 		GROUP BY v.id, c.id, c.name, v.visited_at
 		ORDER BY v.visited_at DESC, v.id DESC
-		LIMIT $3 OFFSET $4`, businessID, customerID, pageSize, offset)
+		LIMIT $3 OFFSET $4`, businessID, customerID, pageSize, offset, role, memberID)
 	if err != nil {
 		return result, err
 	}
@@ -100,7 +106,7 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 	for rows.Next() {
 		var item visitHistoryItem
 		var services string
-		if err := rows.Scan(&item.VisitID, &item.CustomerID, &item.Customer, &item.VisitedAt, &item.TotalAmount, &services); err != nil {
+		if err := rows.Scan(&item.VisitID, &item.CustomerID, &item.Customer, &item.VisitedAt, &item.TotalAmount, &services, &item.CanEdit, &item.CanRateReturn); err != nil {
 			return result, err
 		}
 		item.Services = json.RawMessage(services)

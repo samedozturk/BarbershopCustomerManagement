@@ -91,6 +91,21 @@ export const money = value => value == null ? '—' : new Intl.NumberFormat('tr-
   style: 'currency', currency: 'TRY',
 }).format(Number(value));
 
-export const time = value => value ? new Intl.DateTimeFormat('tr-TR', {
-  timeZone: 'Europe/Istanbul', dateStyle: 'medium', timeStyle: 'short',
-}).format(new Date(value)) : '—';
+export function parseApiTime(value) {
+  if (typeof value !== 'string') return null;
+  // PostgreSQL text can contain a space, microseconds, and a short UTC offset.
+  const timestamp = value.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/);
+  if (!timestamp) return null;
+  const [, day, clock, fraction = '', zone] = timestamp;
+  const offset = zone.length === 3 ? zone + ':00' : zone;
+  const date = new Date(day + 'T' + clock + '.' + fraction.padEnd(3, '0').slice(0, 3) + offset);
+  return Number.isFinite(date.getTime()) ? date : null;
+}
+
+export function time(value) {
+  const date = parseApiTime(value);
+  return date ? new Intl.DateTimeFormat('tr-TR', {
+    timeZone: 'Europe/Istanbul', year: 'numeric', month: 'short', day: 'numeric',
+    hour: '2-digit', minute: '2-digit',
+  }).format(date) : '—';
+}

@@ -15,8 +15,9 @@ export function Dashboard({ prefix, business, go }) {
     <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan'}</Label>
     <Button title="Yeni ziyaret" primary onPress={() => go('form')} />
     <Section title="Bugün">
-      <Result load={revenue}>{data => <Box>
-        <Label size={28} bold>{money(data.total_amount)}</Label>
+      <Result load={revenue}>{data => <Box highlighted>
+        <Label muted>Günlük gelir</Label>
+        <Label size={32} bold>{money(data.total_amount)}</Label>
         <Label muted>{data.visit_count} ziyaret</Label>
       </Box>}</Result>
     </Section>
