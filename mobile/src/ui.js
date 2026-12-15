@@ -1,21 +1,18 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
-
-export const palettes = {
-  light: { background: '#faf8f3', surface: '#ffffff', text: '#1d1f1e', muted: '#626864', border: '#ded9ce', accent: '#d08a4a', accentText: '#894818', accentSurface: '#f7e8d9', inverse: '#141210', danger: '#b74444' },
-  dark: { background: '#111312', surface: '#1b1f1d', text: '#f2efe9', muted: '#a7ada8', border: '#343b37', accent: '#d08a4a', accentText: '#d08a4a', accentSurface: '#39291d', inverse: '#141210', danger: '#e07a7a' },
-};
+import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import { palettes, radius, space, type } from './theme';
 
 export const Theme = createContext(palettes.light);
 export const Api = createContext(null);
 
-export function Label({ children, size = 16, muted, bold, danger, style, ...props }) {
+export function Label({ children, size = type.body, muted, bold, danger, numeric, style, ...props }) {
   const p = useContext(Theme);
-  return <Text style={[{ color: danger ? p.danger : muted ? p.muted : p.text, fontSize: size, fontWeight: bold ? '600' : '400' }, style]} {...props}>{children}</Text>;
+  return <Text style={[{ color: danger ? p.danger : muted ? p.muted : p.text, fontSize: size, fontWeight: bold ? '600' : '400' },
+    numeric && styles.numeric, style]} {...props}>{children}</Text>;
 }
 
 export function Title({ children }) {
-  return <Label size={32} bold style={{ letterSpacing: -0.7 }} accessibilityRole="header">{children}</Label>;
+  return <Label size={type.title} bold style={{ letterSpacing: -0.7 }} accessibilityRole="header">{children}</Label>;
 }
 
 export function Stack({ children }) {
@@ -28,11 +25,17 @@ export function Divider() {
 }
 
 export function Section({ title, children }) {
-  return <Stack><Label size={20} bold accessibilityRole="header">{title}</Label>{children}</Stack>;
+  return <Stack><Label size={type.section} bold accessibilityRole="header">{title}</Label>{children}</Stack>;
 }
 
-export function Screen({ children, shortcut }) {
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.screen, shortcut && styles.withShortcut]}>{children}</ScrollView>;
+export function Screen({ children, shortcut, refresh = [] }) {
+  const p = useContext(Theme);
+  const control = refresh.length ? <RefreshControl tintColor={p.accentText} colors={[p.accentText]}
+    refreshing={refresh.some(load => load.refreshing)} onRefresh={() => refresh.forEach(load => load.reload())} /> : undefined;
+  return <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+    <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled" refreshControl={control}
+      contentContainerStyle={[styles.screen, shortcut && styles.withShortcut]}>{children}</ScrollView>
+  </KeyboardAvoidingView>;
 }
 
 export function Row({ children }) {
@@ -42,6 +45,24 @@ export function Row({ children }) {
 export function Box({ children, highlighted }) {
   const p = useContext(Theme);
   return <View style={[styles.box, { borderColor: highlighted ? p.accent : p.border, backgroundColor: highlighted ? p.accentSurface : p.surface }]}>{children}</View>;
+}
+
+export function StatCard({ label, value, detail }) {
+  return <Box highlighted>
+    {label && <Label muted>{label}</Label>}
+    <Label size={type.title} bold numeric>{value}</Label>
+    {detail && <Label muted numeric>{detail}</Label>}
+  </Box>;
+}
+
+export function ListItem({ title, onPress, children }) {
+  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>
+    <Box><Label bold>{title}</Label>{children}</Box>
+  </Pressable>;
+}
+
+export function Chip({ title, selected, onPress }) {
+  return <Button title={title} selected={selected} onPress={onPress} variant="ghost" compact />;
 }
 
 export function DangerList({ children }) {
@@ -57,12 +78,18 @@ export function DangerAction({ title, onPress, disabled }) {
   </Pressable>;
 }
 
-export function Button({ title, onPress, primary, selected, danger, disabled, accessibilityLabel }) {
+export function Button({ title, onPress, primary, selected, danger, disabled, accessibilityLabel, variant, compact }) {
   const p = useContext(Theme);
+  const tone = variant ?? (primary ? 'primary' : danger ? 'danger' : 'secondary');
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, ...(selected !== undefined && { selected }) }}
     disabled={disabled} onPress={onPress}
-    style={({ pressed }) => [styles.button, { backgroundColor: primary ? p.accent : selected ? p.accentSurface : p.surface, borderColor: primary ? p.accent : selected ? p.accent : p.border, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }]}>
-    <Text style={{ color: primary ? p.inverse : danger ? p.danger : selected ? p.accentText : p.text, fontWeight: '600', fontSize: 15 }}>{title}</Text>
+    style={({ pressed }) => [styles.button, compact && styles.compact, {
+      backgroundColor: tone === 'primary' ? p.accent : selected ? p.accentSurface : tone === 'ghost' ? 'transparent' : p.surface,
+      borderColor: selected || tone === 'primary' ? p.accent : tone === 'ghost' && !compact ? 'transparent' : p.border,
+      opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
+    }]}>
+    <Text style={{ color: tone === 'primary' ? p.inverse : tone === 'danger' ? p.danger : selected ? p.accentText : p.text,
+      fontWeight: '600', fontSize: compact ? type.label : 15 }}>{title}</Text>
   </Pressable>;
 }
 
@@ -83,29 +110,62 @@ export function IconButton({ icon, label, onPress }) {
   </Pressable>;
 }
 
-export function ScreenHeader({ title, onBack }) {
+export function ScreenHeader({ title, onBack, action }) {
   return <View style={styles.header}>
     {onBack && <IconButton icon="back" label="Geri" onPress={onBack} />}
     <Label size={21} bold accessibilityRole="header" style={{ flex: 1 }}>{title}</Label>
+    {action}
   </View>;
 }
 
-export function Field({ label, prefix, ...props }) {
+export function Field({ label, prefix, error, help, onFocus, onBlur, ...props }) {
   const p = useContext(Theme);
   const [focused, setFocused] = useState(false);
   return <View style={styles.field}>
-    <Label size={14} bold>{label}</Label>
-    <View style={[styles.inputRow, { borderColor: focused ? p.accent : p.border, backgroundColor: p.surface }]}>
+    <Label size={type.label} bold>{label}</Label>
+    <View style={[styles.inputRow, { borderColor: error ? p.danger : focused ? p.accent : p.border, backgroundColor: p.surface }]}>
       {prefix && <Label bold style={{ paddingLeft: 13 }}>{prefix}</Label>}
       <TextInput accessibilityLabel={label} placeholderTextColor={p.muted} selectionColor={p.accent}
-        onFocus={() => setFocused(true)} onBlur={() => setFocused(false)}
+        onFocus={event => { setFocused(true); onFocus?.(event); }}
+        onBlur={event => { setFocused(false); onBlur?.(event); }}
         style={[styles.input, { color: p.text }]} {...props} />
     </View>
+    {error ? <Feedback error={error} /> : help ? <Label muted size={type.caption}>{help}</Label> : null}
   </View>;
 }
 
 export function Feedback({ error }) {
   return error ? <Label danger accessibilityRole="alert">{error.message || error}</Label> : null;
+}
+
+export function Banner({ message, tone = 'success' }) {
+  const p = useContext(Theme);
+  if (!message) return null;
+  return <View style={[styles.banner, { backgroundColor: p.elevated }]}>
+    <Label accessibilityRole="alert" style={{ color: p[tone] }}>{message}</Label>
+  </View>;
+}
+
+export function ActionFeedback({ action, checkTitle, onCheck }) {
+  if (!action.uncertain || !onCheck) return <Feedback error={action.error} />;
+  return <Stack>
+    <Banner message={action.error.network ? 'Bağlantı kesildi. İşlemin sonucu doğrulanamadı.' : 'Sunucu yanıtı okunamadı. İşlemin sonucu doğrulanamadı.'}
+      tone="warning" />
+    <Row><Button title={checkTitle} onPress={onCheck} disabled={action.busy} /></Row>
+  </Stack>;
+}
+
+export function EmptyState({ children }) {
+  return <Label muted style={styles.empty}>{children}</Label>;
+}
+
+function Skeleton() {
+  const p = useContext(Theme);
+  return <View accessible accessibilityLabel="Yükleniyor" accessibilityState={{ busy: true }}
+    style={[styles.skeleton, { backgroundColor: p.surface, borderColor: p.border }]}>
+    <View style={[styles.placeholder, { width: '48%', backgroundColor: p.elevated }]} />
+    <View style={[styles.placeholder, { width: '72%', backgroundColor: p.elevated }]} />
+  </View>;
 }
 
 export function Loading() {
@@ -121,18 +181,32 @@ export function useLoad(path, refreshKey = 0) {
     if (!path) return;
     const controller = new AbortController();
     api(path, { signal: controller.signal }).then(
-      data => { if (!controller.signal.aborted) setState({ path, version, refreshKey, data }); },
-      error => { if (!controller.signal.aborted) setState({ path, version, refreshKey, error }); },
+      data => { if (!controller.signal.aborted) setState({ api, path, version, refreshKey, data }); },
+      error => { if (!controller.signal.aborted) setState({ api, path, version, refreshKey, error }); },
     );
     return () => controller.abort();
   }, [api, path, version, refreshKey]);
-  const current = state.path === path && state.version === version && state.refreshKey === refreshKey;
-  return { ...(current ? state : {}), loading: Boolean(path) && !current, reload: () => setVersion(value => value + 1) };
+  const sameResource = Boolean(path) && state.path === path && state.api === api;
+  const current = sameResource && state.version === version && state.refreshKey === refreshKey;
+  const refreshing = sameResource && !current && state.version !== version;
+  return {
+    data: sameResource ? state.data : undefined,
+    error: current ? state.error : undefined,
+    loading: Boolean(path) && !current,
+    refreshing,
+    reload: () => setVersion(value => value + 1),
+  };
 }
 
-export function Result({ load, children }) {
-  if (load.loading) return <Loading />;
-  if (load.error) return <><Feedback error={load.error} /><Button title="Tekrar yükle" onPress={load.reload} /></>;
+export function Result({ load, children, empty }) {
+  if (load.error) return <Stack>
+    <Feedback error={load.error} />
+    <Row><Button title="Tekrar yükle" onPress={load.reload} /></Row>
+  </Stack>;
+  if (load.loading && load.data === undefined) return <Skeleton />;
+  if (empty && (Array.isArray(load.data) ? !load.data.length : load.data?.total === 0)) {
+    return <EmptyState>{empty}</EmptyState>;
+  }
   return load.data === undefined ? null : children(load.data);
 }
 
@@ -161,7 +235,7 @@ export function useAction() {
       setBusy(false);
     }
   }
-  return { run, busy: busy || blocked, error };
+  return { run, busy: busy || blocked, error, uncertain: Boolean(error?.uncertain), clearError: () => setError(null) };
 }
 
 export function confirm(title, message, action) {
@@ -181,6 +255,9 @@ export function Pagination({ data, setPage }) {
 }
 
 const styles = StyleSheet.create({
+  fill: { flex: 1 },
+  numeric: { fontVariant: ['tabular-nums'] },
+  pressed: { opacity: 0.75 },
   iconButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
   iconCanvas: { width: 20, height: 20 },
   arrowLine: { position: 'absolute', left: 3, right: 1, top: 9, height: 2, borderRadius: 1 },
@@ -190,13 +267,18 @@ const styles = StyleSheet.create({
   sunPair: { position: 'absolute', width: 20, height: 20, alignItems: 'center', justifyContent: 'space-between' },
   ray: { width: 1.5, height: 3, borderRadius: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  screen: { padding: 20, paddingBottom: 32, gap: 20, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  screen: { paddingHorizontal: space.lg, paddingTop: space.xl, paddingBottom: space.xxl, gap: space.xl, width: '100%', maxWidth: 640, alignSelf: 'center' },
   withShortcut: { paddingBottom: 84 },
-  stack: { gap: 10 },
-  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
-  box: { borderWidth: 1, borderRadius: 16, padding: 16, gap: 9 },
-  button: { borderWidth: 1, borderRadius: 12, minHeight: 48, paddingHorizontal: 13, paddingVertical: 10, justifyContent: 'center', alignItems: 'center' },
-  field: { gap: 6 },
-  inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12 },
-  input: { flex: 1, minWidth: 0, minHeight: 50, paddingHorizontal: 13, paddingVertical: 10, fontSize: 16 },
+  stack: { gap: space.md },
+  row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
+  box: { borderWidth: 1, borderRadius: radius.card, padding: space.lg, gap: space.sm },
+  button: { borderWidth: 1, borderRadius: radius.control, minHeight: 48, minWidth: 44, paddingHorizontal: space.md, paddingVertical: space.sm, justifyContent: 'center', alignItems: 'center' },
+  compact: { borderRadius: 22, minHeight: 44 },
+  field: { gap: space.sm },
+  inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: radius.control },
+  input: { flex: 1, minWidth: 0, minHeight: 50, paddingHorizontal: space.md, paddingVertical: space.sm, fontSize: type.body },
+  banner: { borderRadius: radius.control, padding: space.md },
+  empty: { paddingVertical: space.sm },
+  skeleton: { borderWidth: 1, borderRadius: radius.card, padding: space.lg, gap: space.md },
+  placeholder: { height: 12, borderRadius: 6 },
 });

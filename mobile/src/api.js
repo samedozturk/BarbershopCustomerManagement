@@ -49,7 +49,7 @@ export async function request(path, { method = 'GET', body, signal, token, expir
     diagnose?.('network_failed');
     throw Object.assign(new Error(method === 'GET'
       ? 'API bağlantısı kurulamadı.'
-      : 'Bağlantı kesildi. Tekrar göndermeden önce güncel listeyi kontrol edin.'), { network: true, uncertain: method !== 'GET' });
+      : 'Bağlantı kesildi. İşlemin sonucu doğrulanamadı.'), { network: true, uncertain: method !== 'GET' });
   }
   if (event) diagnose?.(event, { status: response.status });
   if (!response.ok) {
@@ -69,7 +69,7 @@ export async function request(path, { method = 'GET', body, signal, token, expir
     return await response.json();
   } catch (error) {
     if (!signal?.aborted) diagnose?.('invalid_response', { status: response.status, error });
-    throw new Error('Sunucudan gelen yanıt okunamadı.');
+    throw Object.assign(new Error('Sunucudan gelen yanıt okunamadı.'), { uncertain: method !== 'GET' });
   }
 }
 

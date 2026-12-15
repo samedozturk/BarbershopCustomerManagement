@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { recordDiagnostic } from './diagnostics';
 import { addDays, money, query, time, today, weekStart } from './api';
-import { Box, Button, Divider, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Title, useLoad } from './ui';
+import { Banner, Box, Button, Divider, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, StatCard, Title, useLoad } from './ui';
 import { ReturnCandidates } from './visits';
 
 function midnight(date) {
@@ -17,26 +17,24 @@ export function Dashboard({ prefix, business, go, message, shortcut, dataVersion
   useEffect(() => {
     if (revenue.data && visits.data) recordDiagnostic('summary_ready');
   }, [revenue.data, visits.data]);
-  return <Screen shortcut={shortcut}>
+  return <Screen shortcut={shortcut} refresh={[revenue, visits, sessions]}>
     <Title>{business.name}</Title>
-    {message && <Label accessibilityRole="alert">{message}</Label>}
+    <Banner message={message} />
     <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan'}</Label>
     <Section title="Bugün">
-      <Result load={revenue}>{data => <Box highlighted>
-        <Label muted>{business.role === 'owner' ? 'Günlük işletme geliri' : 'Kendi ziyaretlerimden günlük gelir'}</Label>
-        <Label size={32} bold>{money(data.total_amount)}</Label>
-        <Label muted>{data.visit_count} ziyaret</Label>
-      </Box>}</Result>
+      <Result load={revenue}>{data => <StatCard
+        label={business.role === 'owner' ? 'Günlük işletme geliri' : 'Kendi ziyaretlerimden günlük gelir'}
+        value={money(data.total_amount)} detail={data.visit_count + ' ziyaret'} />}</Result>
     </Section>
     <Row>
       <Button title={business.role === 'owner' ? 'İşletme istatistikleri' : 'İstatistiklerim'} onPress={() => go('reports')} />
       <Button title={pending ? 'Bekleyen oturumlar · ' + pending : 'Bekleyen oturumlar'} onPress={() => go('sessions')} />
     </Row>
     <Section title="Son ziyaretler">
-      <Result load={visits}>{data => data.items?.length ? data.items.map(visit => <Box key={visit.visit_id}>
+      <Result load={visits} empty="Henüz ziyaret kaydı yok.">{data => data.items?.map(visit => <Box key={visit.visit_id}>
         <Label bold>{visit.customer_name}</Label>
         <Label muted>{time(visit.visited_at)} · {money(visit.total_amount)}</Label>
-      </Box>) : <Label muted>Henüz ziyaret kaydı yok.</Label>}</Result>
+      </Box>)}</Result>
     </Section>
   </Screen>;
 }
@@ -53,19 +51,19 @@ function DateField({ label, value, onChangeText }) {
 
 export function Reports({ prefix, owner, message, go, dataVersion }) {
   const [tab, setTab] = useState('statistics');
-  return <Screen>
+  const header = <>
     <Title>{owner ? 'İşletme istatistikleri' : 'İstatistiklerim'}</Title>
-    {message && <Label accessibilityRole="alert">{message}</Label>}
+    <Banner message={message} />
     <Row>
       <Button title="İstatistikler" selected={tab === 'statistics'} onPress={() => setTab('statistics')} />
       {owner && <Button title="Tahminler" selected={tab === 'forecast'} onPress={() => setTab('forecast')} />}
     </Row>
-    {tab === 'statistics' ? <Statistics prefix={prefix} owner={owner} dataVersion={dataVersion} />
-      : <Forecasts prefix={prefix} owner={owner} go={go} dataVersion={dataVersion} />}
-  </Screen>;
+  </>;
+  return tab === 'statistics' ? <Statistics prefix={prefix} owner={owner} dataVersion={dataVersion} header={header} />
+    : <Forecasts prefix={prefix} owner={owner} go={go} dataVersion={dataVersion} header={header} />;
 }
 
-function Statistics({ prefix, owner, dataVersion }) {
+function Statistics({ prefix, owner, dataVersion, header }) {
   const day = today();
   const [from, setFrom] = useState(addDays(day, -6));
   const [to, setTo] = useState(addDays(day, 1));
@@ -94,7 +92,8 @@ function Statistics({ prefix, owner, dataVersion }) {
     revenue.reload();
   }
 
-  return <>
+  return <Screen refresh={[statistics, revenue]}>
+    {header}
     <DateField label="Başlangıç" value={from} onChangeText={setFrom} />
     <DateField label="Bitiş (hariç)" value={to} onChangeText={setTo} />
     <Row><Button title="Özel karşılaştırma dönemi" selected={custom} onPress={() => setCustom(!custom)} /></Row>
@@ -157,7 +156,7 @@ function Statistics({ prefix, owner, dataVersion }) {
         </Section>
       </>;
     }}</Result>
-  </>;
+  </Screen>;
 }
 
 const comparisons = { below: 'Aralığın altında', within: 'Aralık içinde', above: 'Aralığın üstünde' };
@@ -168,7 +167,7 @@ function Bounds({ label, data, format }) {
   return data ? <Label>{label} · {format(data.point)} ({format(data.low)} – {format(data.high)})</Label> : null;
 }
 
-function Forecasts({ prefix, owner, go, dataVersion }) {
+function Forecasts({ prefix, owner, go, dataVersion, header }) {
   const [date, setDate] = useState(today);
   const [day, setDay] = useState(date);
   const [days, setDays] = useState(1);
@@ -178,7 +177,8 @@ function Forecasts({ prefix, owner, go, dataVersion }) {
   const business = useLoad(owner ? prefix + '/forecasts/business?' + query({ start_date: day, days }) : null);
   const empty = <Label muted>Bu tarih için tahmin bulunmuyor.</Label>;
 
-  return <>
+  return <Screen refresh={owner ? [daily, weekly, business] : [daily]}>
+    {header}
     <DateField label="Tahmin tarihi" value={date} onChangeText={setDate} />
     <Feedback error={error} />
     <Button title="Tahminleri göster" primary onPress={() => {
@@ -230,5 +230,5 @@ function Forecasts({ prefix, owner, go, dataVersion }) {
       </Section>
       <ReturnCandidates prefix={prefix} go={go} dataVersion={dataVersion} />
     </>}
-  </>;
+  </Screen>;
 }

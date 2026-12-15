@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useDraftGuard } from './navigation';
 import { money, parseApiTime, query, time } from './api';
-import { Api, Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 
 function phoneDigits(input) {
   let digits = input.replace(/\D/g, '');
@@ -19,8 +19,8 @@ function PhoneField({ value, onChangeText, original = '' }) {
   const invalid = value !== original && value.length > 0 && !validPhone(value);
   return <>
     <Field label="Telefon (isteğe bağlı)" prefix={legacy ? undefined : '+90'} placeholder="5XX XXX XX XX" keyboardType="phone-pad"
-      autoComplete="tel-national" value={display} onChangeText={text => onChangeText(phoneDigits(text).slice(0, 10))} />
-    {invalid && <Label size={13} muted>Başında 0 olmadan 10 hane gir.</Label>}
+      autoComplete="tel-national" value={display} onChangeText={text => onChangeText(phoneDigits(text).slice(0, 10))}
+      error={invalid ? 'Başında 0 olmadan 10 hane gir.' : undefined} />
   </>;
 }
 
@@ -76,7 +76,7 @@ function CustomerSegment({ customer }) {
   return <Label muted size={13}>{label} · {lastVisit}</Label>;
 }
 
-function CustomerSearch({ prefix, select, showSegments = false, dataVersion }) {
+function CustomerSearch({ prefix, select, header, dataVersion }) {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -86,48 +86,42 @@ function CustomerSearch({ prefix, select, showSegments = false, dataVersion }) {
     return () => clearTimeout(timer);
   }, [input]);
   const list = useLoad(prefix + '/customers?' + query({ q: search, segment, page }), dataVersion);
-  return <>
+  const contents = <>
     <Field label="Müşteri ara" placeholder="Ad veya telefon" value={input} onChangeText={setInput} />
-    {showSegments && <Row>
+    {header && <Row>
       {[['', 'Tümü'], ...Object.entries(segmentLabels)].map(([key, label]) => (
-        <Button key={key} title={label} selected={segment === key} onPress={() => {
+        <Chip key={key} title={label} selected={segment === key} onPress={() => {
           setSegment(key);
           setPage(1);
         }} />
       ))}
     </Row>}
-    <Result load={list}>{data => <>
-      {!data.items?.length && <Label muted>Müşteri bulunamadı.</Label>}
-      {data.items?.map(customer => showSegments
-        ? <Pressable key={customer.customer_id} accessibilityRole="button" onPress={() => select(customer)}
-            style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}>
-            <Box>
-              <Label bold>{customer.name}</Label>
-              {customer.phone && <Label muted>{customer.phone}</Label>}
-              <CustomerSegment customer={customer} />
-            </Box>
-          </Pressable>
+    <Result load={list} empty="Müşteri bulunamadı.">{data => <>
+      {data.items?.map(customer => header
+        ? <ListItem key={customer.customer_id} title={customer.name} onPress={() => select(customer)}>
+            {customer.phone && <Label muted>{customer.phone}</Label>}
+            <CustomerSegment customer={customer} />
+          </ListItem>
         : <Button key={customer.customer_id}
             title={customer.phone ? customer.name + ' · ' + customer.phone : customer.name}
             onPress={() => select(customer)} />)}
       <Pagination data={data} setPage={setPage} />
     </>}</Result>
   </>;
+  return header ? <Screen refresh={[list]}>{header}{contents}</Screen> : contents;
 }
 
 export function Customers({ prefix, owner, go, customerID, message, done, dataVersion, refreshWorkspace }) {
   const detail = useLoad(customerID ? prefix + '/customers/' + customerID : null);
   if (customerID) return <Screen>
     <Result load={detail}>{customer => <CustomerDetail key={customer.customer_id}
-      {...{ prefix, owner, go, customer, message, done, refreshWorkspace }} reload={detail.reload} />}</Result>
+      {...{ prefix, owner, go, customer, message, done, refreshWorkspace }} reload={detail.reload} refreshing={detail.loading} />}</Result>
   </Screen>;
-  return <Screen>
+  return <CustomerSearch prefix={prefix} dataVersion={dataVersion} header={<>
     <Title>Müşteriler</Title>
-    {message && <Label accessibilityRole="alert">{message}</Label>}
+    <Banner message={message} />
     <Row><Button primary title="Müşteri ekle" onPress={() => go('customer-form')} /></Row>
-    <CustomerSearch prefix={prefix} showSegments dataVersion={dataVersion}
-      select={customer => go('customers', { customerID: customer.customer_id })} />
-  </Screen>;
+  </>} select={customer => go('customers', { customerID: customer.customer_id })} />;
 }
 
 export function CustomerForm({ prefix, go, done }) {
@@ -135,14 +129,13 @@ export function CustomerForm({ prefix, go, done }) {
   const action = useAction();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const uncertain = action.error?.uncertain;
+  const uncertain = action.uncertain;
   const draft = useDraftGuard(Boolean(name || phone) && !uncertain, action.busy);
   return <Screen>
     <Title>Müşteri ekle</Title>
     <Field label="Müşteri adı" value={name} onChangeText={setName} />
     <PhoneField value={phone} onChangeText={setPhone} />
-    <Feedback error={action.error} />
-    {uncertain && <Button title="Müşteri listesini kontrol et" onPress={() => go('customers')} />}
+    <ActionFeedback action={action} checkTitle="Müşteri listesini kontrol et" onCheck={() => go('customers')} />
     <Button primary title={action.busy ? 'Kaydediliyor…' : 'Kaydet'}
       disabled={!name.trim() || !validPhone(phone) || action.busy || uncertain}
       onPress={() => action.run(async () => {
@@ -159,7 +152,7 @@ const returnStates = {
   unavailable: 'Dönüş tahmini henüz hazır değil.',
 };
 
-function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, done, refreshWorkspace }) {
+function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, refreshing, done, refreshWorkspace }) {
   const api = useContext(Api);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(profile.name);
@@ -167,33 +160,41 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
   const action = useAction();
   const path = prefix + '/customers/' + profile.customer_id;
   const dirty = editing && (name !== profile.name || phone !== (profile.phone ?? ''));
-  const draft = useDraftGuard(dirty && !action.error?.uncertain, action.busy);
+  const draft = useDraftGuard(dirty && !action.uncertain, action.busy);
   const forecast = useLoad(owner ? path + '/forecasts/return' : null);
   return <>
     <Title>{profile.name}</Title>
-    {message && <Label accessibilityRole="alert">{message}</Label>}
+    <Banner message={message} />
     {profile.phone && <Label muted>{profile.phone}</Label>}
     <CustomerSegment customer={profile} />
     <Row>
       <Button primary title="Yeni ziyaret" onPress={() => go('form', { customer: profile })} />
       <Button title={editing ? 'Düzenlemeyi kapat' : 'Bilgileri düzenle'} selected={editing}
-        onPress={() => editing ? draft.discard(() => {
-          setName(profile.name);
-          setPhone(profile.phone ?? '');
-          setEditing(false);
-        }) : setEditing(true)} />
+        disabled={action.busy || action.uncertain || refreshing} onPress={() => {
+          if (editing) draft.discard(() => setEditing(false));
+          else {
+            setName(profile.name);
+            setPhone(profile.phone ?? '');
+            setEditing(true);
+          }
+        }} />
     </Row>
     {editing && <Stack>
       <Field label="Ad" value={name} onChangeText={setName} />
       <PhoneField value={phone} onChangeText={setPhone} original={profile.phone ?? ''} />
-      <Button title="Değişiklikleri kaydet" disabled={!name.trim() || (phone !== (profile.phone ?? '') && !validPhone(phone)) || action.busy} onPress={() => action.run(async () => {
+      <Button title="Değişiklikleri kaydet" disabled={!name.trim() || (phone !== (profile.phone ?? '') && !validPhone(phone)) || action.busy || action.uncertain} onPress={() => action.run(async () => {
         const values = { name: name.trim(), phone: phone === (profile.phone ?? '') ? profile.phone ?? null : phone || null };
         await api(path, { method: 'PUT', body: values });
+        setEditing(false);
         reload();
         refreshWorkspace();
       })} />
     </Stack>}
-    <Feedback error={action.error} />
+    <ActionFeedback action={action} checkTitle="Profili yeniden yükle" onCheck={() => {
+      setEditing(false);
+      action.clearError();
+      reload();
+    }} />
     {owner && <Section title="Dönüş tahmini">
       <Result load={forecast}>{data => data.forecast ? <Box>
         {data.forecast.estimated_date && <Label>Tahmini tarih · {data.forecast.estimated_date}</Label>}
@@ -203,7 +204,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
       </Box> : <Label muted>{returnStates[data.status] ?? returnStates.unavailable}</Label>}</Result>
     </Section>}
     <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile} refreshWorkspace={refreshWorkspace} /></Section>
-    {owner && <Button title="Müşteri profilini sil" danger disabled={action.busy} onPress={() => confirm(
+    {owner && <Button title="Müşteri profilini sil" danger disabled={action.busy || action.uncertain || refreshing} onPress={() => confirm(
       'Müşteri profilini sil', 'Ad ve telefon bilgileri silinecek. Ziyaret ve gelir kayıtları korunacak.',
       () => action.run(async () => { await api(path, { method: 'DELETE' }); draft.finish(() => done('Müşteri silindi.')); }),
     )} />}
@@ -211,20 +212,19 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
 }
 
 export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWorkspace }) {
-  return <Screen shortcut={shortcut}>
+  return <VisitList prefix={prefix} path={prefix + '/visits'} go={go} dataVersion={dataVersion}
+    refreshWorkspace={refreshWorkspace} shortcut={shortcut} header={<>
     <Title>Ziyaretler</Title>
-    {message && <Label accessibilityRole="alert">{message}</Label>}
-    <VisitList prefix={prefix} path={prefix + '/visits'} go={go} dataVersion={dataVersion} refreshWorkspace={refreshWorkspace} />
-  </Screen>;
+    <Banner message={message} />
+  </>} />;
 }
 
-function VisitList({ prefix, path, go, profile, dataVersion, refreshWorkspace }) {
+function VisitList({ prefix, path, go, profile, dataVersion, refreshWorkspace, header, shortcut }) {
   const [page, setPage] = useState(1);
   const list = useLoad(path + '?' + query({ page }), dataVersion);
-  return <>
-    <Row><Button title="Listeyi yenile" onPress={list.reload} /></Row>
-    <Result load={list}>{data => <>
-      {!data.items?.length && <Label muted>Henüz ziyaret kaydı yok.</Label>}
+  const contents = <>
+    {!header && <Row><Button title="Listeyi yenile" onPress={list.reload} /></Row>}
+    <Result load={list} empty="Henüz ziyaret kaydı yok.">{data => <>
       {data.items?.map(visit => <VisitCard key={visit.visit_id} {...{ visit, prefix, profile, go }}
         removed={() => {
           if (data.items.length === 1 && page > 1) setPage(page - 1);
@@ -234,6 +234,7 @@ function VisitList({ prefix, path, go, profile, dataVersion, refreshWorkspace })
       <Pagination data={data} setPage={setPage} />
     </>}</Result>
   </>;
+  return header ? <Screen shortcut={shortcut} refresh={[list]}>{header}{contents}</Screen> : contents;
 }
 
 function VisitCard({ visit, prefix, profile, go, removed }) {
@@ -265,12 +266,12 @@ function VisitCard({ visit, prefix, profile, go, removed }) {
     {expanded && canEdit && <>
       <Row>
         <Button title="Düzenle" onPress={() => go('form', { visit, customer: profile })} />
-        <Button title="Ziyareti iptal et" danger disabled={action.busy} onPress={() => confirm('Ziyareti iptal et', 'Bu ziyaret geçmişten ve gelir toplamından çıkarılacak.', () => action.run(async () => {
+        <Button title="Ziyareti iptal et" danger disabled={action.busy || action.uncertain} onPress={() => confirm('Ziyareti iptal et', 'Bu ziyaret geçmişten ve gelir toplamından çıkarılacak.', () => action.run(async () => {
           await api(path, { method: 'DELETE' });
           removed();
         }))} />
       </Row>
-      <Feedback error={action.error} />
+      <ActionFeedback action={action} checkTitle="Ziyaret listesini kontrol et" onCheck={() => go('visits')} />
     </>}
   </Box>;
 }
@@ -305,7 +306,7 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
     ...existing.filter(item => !catalog.some(service => service.service_id === item.service_id)).map(item => ({ ...item, active: false }))];
   const total = ids.reduce((sum, id) => sum + Math.round(Number(existing.find(s => s.service_id === id)?.price ?? options.find(s => s.service_id === id)?.current_price ?? 0) * 100), 0);
   const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) && ids.length && !services.loading && !services.error;
-  const uncertain = action.error?.uncertain;
+  const uncertain = action.uncertain;
   const changedServices = ids.length !== existing.length || ids.some(id => !existing.some(s => s.service_id === id));
   const dirty = name || phone || selected?.customer_id !== initialCustomer?.customer_id ||
     date !== visitTime(visit?.visited_at) || changedServices;
@@ -369,9 +370,9 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
           onPress={() => setIds(ids => selected ? ids.filter(value => value !== id) : [...ids, id])} />;
       }) : <Label muted>Aktif hizmet yok. İşletme sahibi Yönetim bölümünden hizmet ekleyebilir.</Label>}</Result>
     </Section>
-    <Label bold>Toplam · {money(total / 100)}</Label>
-    <Feedback error={action.error} />
-    {uncertain && <Button title="Ziyaret listesini kontrol et" onPress={() => go('visits')} />}
+    <Label bold numeric>Toplam · {money(total / 100)}</Label>
+    <ActionFeedback action={action} checkTitle={session ? 'Bekleyen oturumları kontrol et' : 'Ziyaret listesini kontrol et'}
+      onCheck={() => go(session ? 'sessions' : 'visits')} />
     <Button primary title={action.busy ? 'Kaydediliyor…' : 'Kaydet'} disabled={!canSave || action.busy || uncertain} onPress={submit} />
   </Screen>;
 }
@@ -380,19 +381,19 @@ export function Sessions({ prefix, go, conflict, message }) {
   const api = useContext(Api);
   const list = useLoad(prefix + '/service-sessions');
   const action = useAction();
-  return <Screen>
+  return <Screen refresh={[list]}>
     <Title>Bekleyen oturumlar</Title>
     <Label muted>Sana atanan oturumlar</Label>
-    {message && <Label accessibilityRole="alert">{message}</Label>}
-    {conflict && <Label muted>Oturum başka bir işlemde sonuçlandı. Liste güncellendi.</Label>}
-    <Feedback error={action.error} />
+    <Banner message={message} />
+    {conflict && <Banner tone="warning" message="Oturum başka bir işlemde sonuçlandı. Liste güncellendi." />}
+    <ActionFeedback action={action} checkTitle="Bekleyen oturumları kontrol et" onCheck={() => go('sessions')} />
     <Row><Button title="Listeyi yenile" onPress={list.reload} /></Row>
     <Result load={list}>{data => data?.length ? data.map(session => <Box key={session.session_id}>
       <Label bold>{session.suggested_customer_name ?? 'Müşteri seçilmedi'}</Label>
       <Label muted>{time(session.started_at)} – {time(session.ended_at)}</Label>
       <Row>
         <Button title="İncele" onPress={() => go('form', { session })} />
-        <Button title="Reddet" danger disabled={action.busy} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
+        <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
           try { await api(prefix + '/service-sessions/' + session.session_id + '/dismiss', { method: 'POST' }); }
           finally { list.reload(); }
         }))} />

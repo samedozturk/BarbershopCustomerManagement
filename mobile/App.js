@@ -3,7 +3,8 @@ import { Modal, Pressable, ScrollView, StatusBar, StyleSheet, View, useColorSche
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import { defaultServer, normalizeServer, request } from './src/api';
-import { Api, Button, Feedback, Field, IconButton, Label, Loading, Row, Screen, ScreenHeader, Theme, palettes, useAction } from './src/ui';
+import { Api, Button, Feedback, Field, IconButton, Label, Loading, Row, Screen, ScreenHeader, Theme, useAction } from './src/ui';
+import { palettes } from './src/theme';
 import { Account, BusinessPicker, SignIn } from './src/account';
 import { Workspace } from './src/workspace';
 import { DiagnosticsScreen, ScreenBoundary } from './src/diagnostic-screen';

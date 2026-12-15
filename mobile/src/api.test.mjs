@@ -24,3 +24,11 @@ test('a connection failure can be retried without expiring the stored session', 
   }), { network: true, uncertain: false });
   assert.equal(expired.mock.callCount(), 0);
 });
+
+test('an unreadable success response leaves a write result uncertain', async t => {
+  t.mock.method(globalThis, 'fetch', async () => new Response('invalid JSON', { status: 201 }));
+  const server = 'https://example.test';
+
+  await assert.rejects(request('/businesses', { server, method: 'POST', body: { name: 'Test' } }), { uncertain: true });
+  await assert.rejects(request('/businesses', { server }), { uncertain: false });
+});

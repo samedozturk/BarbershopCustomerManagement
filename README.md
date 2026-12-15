@@ -95,6 +95,8 @@ Expo SDK 58 ile uyumlu Expo Go kullan. Android emülatöründe API aynı bilgisa
 
 Mobilde **Özet**, **Ziyaretler**, **Müşteriler**, **Raporlar** ve **Yönetim** alt sekmeleri bulunur. Özet ve Ziyaretler ekranlarındaki **+** düğmesi yeni ziyaret formunu açar. Detay ve form ekranları ilgili sekmede açılır. Düzenleme sırasında geri çıkışta kaydedilmemiş değişiklikler için onay istenir.
 
+Özet, ziyaretler, müşteri listesi, raporlar, işletme seçimi ve yönetim listeleri aşağı çekilerek yenilenebilir. Kayıt sırasında bağlantı kesilirse uygulama işlem sonucunu kontrol etmek için ilgili listeye veya profile yönlendirir.
+
 **Tanılama** ekranı **Yönetim → Ayarlar** bölümünden açılır. Ekran hatası yakalanırsa doğrudan açma seçeneği de gösterilir. Son olaylar cihazda tutulur. **Paylaş** ile tanılama metni gönderilebilir. Android işlemi doğrudan kapanırsa son kaydedilen olaylar bir sonraki açılışta görülebilir ve yerel Android hata günlüğü `adb logcat` üzerinden alınabilir.
 
 ### Gelir özeti
