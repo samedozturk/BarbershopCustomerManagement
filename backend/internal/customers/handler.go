@@ -11,6 +11,8 @@ import (
 	"strings"
 
 	"barbershop/internal/auth"
+
+	"github.com/jackc/pgx/v5"
 )
 
 type Handler struct{ db store }
@@ -22,6 +24,80 @@ type customer struct {
 	Name      string  `json:"name"`
 	Phone     *string `json:"phone"`
 	CreatedAt string  `json:"created_at"`
+}
+
+type customerInput struct {
+	Name  string  `json:"name"`
+	Phone *string `json:"phone"`
+}
+
+func (h *Handler) Create() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, userID, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		input, ok := readCustomerInput(w, r)
+		if !ok {
+			return
+		}
+		item, err := h.create(r.Context(), businessID, userID, input)
+		writeCustomer(w, r, businessID, http.StatusCreated, item, err)
+	})
+}
+
+func (h *Handler) Get() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		businessID, userID, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		customerID, ok := readCustomerID(w, r)
+		if !ok {
+			return
+		}
+		item, err := h.get(r.Context(), businessID, userID, customerID)
+		writeCustomer(w, r, businessID, http.StatusOK, item, err)
+	})
+}
+
+func writeCustomer(w http.ResponseWriter, r *http.Request, businessID int64, status int, item customer, err error) {
+	switch {
+	case errors.Is(err, pgx.ErrNoRows):
+		writeError(w, http.StatusNotFound, "customer not found or access required")
+	case err != nil:
+		slog.ErrorContext(r.Context(), "customer request failed", "method", r.Method, "business_id", businessID)
+		writeError(w, http.StatusInternalServerError, "could not complete customer request")
+	default:
+		writeJSON(w, status, item)
+	}
+}
+
+func readCustomerID(w http.ResponseWriter, r *http.Request) (int64, bool) {
+	id, err := strconv.ParseInt(r.PathValue("customerID"), 10, 64)
+	if err != nil || id < 1 {
+		writeError(w, http.StatusBadRequest, "invalid customer id")
+		return 0, false
+	}
+	return id, true
+}
+
+func readCustomerInput(w http.ResponseWriter, r *http.Request) (customerInput, bool) {
+	var input customerInput
+	if !decodeJSON(w, r, &input) {
+		writeError(w, http.StatusBadRequest, "customer name is required")
+		return input, false
+	}
+	input.Name = strings.TrimSpace(input.Name)
+	if input.Name == "" {
+		writeError(w, http.StatusBadRequest, "customer name is required")
+		return input, false
+	}
+	if input.Phone != nil {
+		phone := strings.TrimSpace(*input.Phone)
+		input.Phone = &phone
+	}
+	return input, true
 }
 
 type customerPage struct {

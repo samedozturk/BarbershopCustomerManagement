@@ -28,7 +28,7 @@ export function Dashboard({ prefix, business, go, message }) {
     </Section>
     <Row>
       <Button title="Raporlar ve tahminler" onPress={() => go('reports')} />
-      {business.role === 'owner' && <Button title="Bekleyen oturumlar" onPress={() => go('sessions')} />}
+      <Button title="Bekleyen oturumlar" onPress={() => go('sessions')} />
     </Row>
     <Section title="Son ziyaretler">
       <Result load={visits}>{data => data.items?.length ? data.items.map(visit => <Box key={visit.visit_id}>
@@ -58,11 +58,11 @@ export function Reports({ prefix, owner, message }) {
       <Button title="İstatistikler" selected={tab === 'statistics'} onPress={() => setTab('statistics')} />
       {owner && <Button title="Tahminler" selected={tab === 'forecast'} onPress={() => setTab('forecast')} />}
     </Row>
-    {tab === 'statistics' ? <Statistics prefix={prefix} /> : <Forecasts prefix={prefix} owner={owner} />}
+    {tab === 'statistics' ? <Statistics prefix={prefix} owner={owner} /> : <Forecasts prefix={prefix} owner={owner} />}
   </Screen>;
 }
 
-function Statistics({ prefix }) {
+function Statistics({ prefix, owner }) {
   const day = today();
   const [from, setFrom] = useState(addDays(day, -6));
   const [to, setTo] = useState(addDays(day, 1));
@@ -110,6 +110,7 @@ function Statistics({ prefix }) {
     <Result load={statistics}>{data => {
       const comparison = data.comparison_period;
       const customers = data.customers;
+      const total = Number(data.current_period.total_amount);
       return <>
         <Section title="Dönem karşılaştırması">
             <Label muted>{comparison.from} – {comparison.to} (bitiş hariç)</Label>
@@ -118,6 +119,18 @@ function Statistics({ prefix }) {
             <Label>Ortalama ziyaret tutarı · {money(data.current_period.average_amount)}</Label>
             <Label>Ortalama tutar değişimi · {money(data.change.average_amount)}</Label>
         </Section>
+        {owner && data.employees && <Section title="Çalışanlara göre gelir">
+          {data.employees.length ? data.employees.map(employee => {
+            const name = employee.email ?? (employee.membership_id == null ? 'Atanmamış' : 'Silinmiş hesap');
+            const share = total > 0 ? ' · %' + number(100 * Number(employee.total_amount) / total) : '';
+            return <Stack key={employee.membership_id ?? 'unassigned'}>
+              <Label bold>{name}</Label>
+              <Label>{employee.visit_count} ziyaret · {money(employee.total_amount)}{share}</Label>
+              <Label muted>Ziyaret ortalaması · {money(employee.average_amount)}</Label>
+              <Divider />
+            </Stack>;
+          }) : <Label muted>Bu dönemde ziyaret kaydı yok.</Label>}
+        </Section>}
         <Section title="Günlük kayıtlar">
           {data.daily?.map(day => <Stack key={day.date}>
             <Label bold>{day.date}</Label><Label>{day.visit_count} ziyaret · {money(day.total_amount)}</Label>

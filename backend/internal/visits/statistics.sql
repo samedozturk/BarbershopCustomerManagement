@@ -12,7 +12,7 @@ WITH member AS (
            compare_end_on::timestamp AT TIME ZONE 'Europe/Istanbul' AS compare_ends_at
     FROM dates
 ), period_visits AS (
-    SELECT v.id, v.business_id, (v.visited_at AT TIME ZONE 'Europe/Istanbul')::date AS day,
+    SELECT v.id, v.business_id, v.employee_membership_id, (v.visited_at AT TIME ZONE 'Europe/Istanbul')::date AS day,
            v.visited_at >= b.starts_at AS is_current
     FROM member m
     JOIN visits v USING (business_id)
@@ -22,12 +22,12 @@ WITH member AS (
         OR (v.visited_at >= b.compare_starts_at AND v.visited_at < b.compare_ends_at)
     )
 ), charges AS (
-    SELECT v.id, v.day, v.is_current, v.business_id, vs.service_id, vs.price
+    SELECT v.id, v.day, v.is_current, v.business_id, v.employee_membership_id, vs.service_id, vs.price
     FROM period_visits v
     LEFT JOIN visit_services vs ON vs.visit_id = v.id AND vs.business_id = v.business_id
 ), visit_totals AS (
-    SELECT id, day, is_current, COALESCE(sum(price), 0.00) AS amount
-    FROM charges GROUP BY id, day, is_current
+    SELECT id, day, is_current, employee_membership_id, COALESCE(sum(price), 0.00) AS amount
+    FROM charges GROUP BY id, day, is_current, employee_membership_id
 ), totals AS (
     SELECT count(*) FILTER (WHERE is_current) AS visits,
            count(*) FILTER (WHERE NOT is_current) AS compare_visits,
@@ -39,6 +39,12 @@ WITH member AS (
 ), daily AS (
     SELECT day, count(*) AS visits, sum(amount) AS amount
     FROM visit_totals WHERE is_current GROUP BY day
+), employee_totals AS (
+    SELECT employee_membership_id, count(*) AS visits, sum(amount) AS amount,
+           round(avg(amount), 2) AS average
+    FROM visit_totals
+    WHERE is_current AND EXISTS (SELECT 1 FROM member WHERE role = 'owner')
+    GROUP BY employee_membership_id
 ), service_totals AS (
     SELECT s.id, s.name, count(*) AS uses, sum(c.price) AS amount
     FROM charges c
@@ -92,6 +98,15 @@ SELECT jsonb_build_object(
         FROM generate_series(0, b.end_on - b.start_on - 1) AS days(n)
         LEFT JOIN daily d ON d.day = b.start_on + days.n
     ),
+    'employees', COALESCE((
+        SELECT jsonb_agg(jsonb_build_object(
+            'membership_id', e.employee_membership_id, 'email', u.email,
+            'visit_count', e.visits, 'total_amount', e.amount::text, 'average_amount', e.average::text
+        ) ORDER BY e.amount DESC, e.employee_membership_id NULLS LAST)
+        FROM employee_totals e
+        LEFT JOIN business_memberships em ON em.business_id = m.business_id AND em.id = e.employee_membership_id
+        LEFT JOIN users u ON u.id = em.user_id AND u.deleted_at IS NULL
+    ), '[]'::jsonb),
     'services', COALESCE((
         SELECT jsonb_agg(jsonb_build_object(
             'service_id', id, 'name', name, 'use_count', uses, 'total_amount', amount::text

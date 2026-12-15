@@ -79,6 +79,8 @@ func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail f
 	mux.Handle("PUT /api/businesses/{businessID}/services/{serviceID}", authHandler.RequireAuth(serviceHandler.Update()))
 	// İnsan kullanımı: mevcut müşteriyi arama ve ziyaret kaydı.
 	mux.Handle("GET /api/businesses/{businessID}/customers", authHandler.RequireAuth(customerHandler.Search()))
+	mux.Handle("POST /api/businesses/{businessID}/customers", authHandler.RequireAuth(customerHandler.Create()))
+	mux.Handle("GET /api/businesses/{businessID}/customers/{customerID}", authHandler.RequireAuth(customerHandler.Get()))
 	mux.Handle("PUT /api/businesses/{businessID}/customers/{customerID}", authHandler.RequireAuth(customerHandler.ChangeCustomer()))
 	mux.Handle("DELETE /api/businesses/{businessID}/customers/{customerID}", authHandler.RequireAuth(customerHandler.ChangeCustomer()))
 	mux.Handle("GET /api/businesses/{businessID}/customers/{customerID}/visits", authHandler.RequireAuth(visitHandler.ListCustomerVisits()))

@@ -23,6 +23,35 @@ type faceCandidate struct {
 	Distance   float64 `json:"distance"`
 }
 
+const visibleCustomer = `(m.role = 'owner' OR c.created_by_membership_id = m.id OR EXISTS (
+	SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
+	AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL))`
+
+func (h *Handler) create(ctx context.Context, businessID, userID int64, input customerInput) (customer, error) {
+	var item customer
+	err := h.db.QueryRow(ctx, `
+		WITH member AS (
+			SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2
+			AND removed_at IS NULL FOR SHARE
+		)
+		INSERT INTO customers (business_id, name, phone, created_by_membership_id)
+		SELECT $1, $3, NULLIF($4::text, ''), id FROM member
+		RETURNING id, name, phone, created_at::text`, businessID, userID, input.Name, input.Phone).
+		Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt)
+	return item, err
+}
+
+func (h *Handler) get(ctx context.Context, businessID, userID, customerID int64) (customer, error) {
+	var item customer
+	err := h.db.QueryRow(ctx, `
+		SELECT c.id, c.name, c.phone, c.created_at::text
+		FROM customers c JOIN business_memberships m ON m.business_id = c.business_id
+		WHERE c.business_id = $1 AND m.user_id = $2 AND c.id = $3
+		AND m.removed_at IS NULL AND c.deleted_at IS NULL AND `+visibleCustomer, businessID, userID, customerID).
+		Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt)
+	return item, err
+}
+
 func (h *Handler) search(ctx context.Context, businessID, userID int64, query string, page, pageSize int64) (customerPage, error) {
 	result := customerPage{Items: []customer{}, Page: page, PageSize: pageSize}
 	var member bool
@@ -37,9 +66,7 @@ func (h *Handler) search(ctx context.Context, businessID, userID int64, query st
 		JOIN business_memberships m ON m.business_id = c.business_id AND m.user_id = $3 AND m.removed_at IS NULL
 		WHERE c.business_id = $1 AND c.deleted_at IS NULL
 		AND ($2 = '' OR c.name ILIKE '%' || $2 || '%' OR COALESCE(c.phone, '') ILIKE '%' || $2 || '%')
-		AND (m.role = 'owner' OR EXISTS (
-			SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
-			AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL))`
+		AND ` + visibleCustomer
 	if err := h.db.QueryRow(ctx, `SELECT count(*)`+visible, businessID, query, userID).Scan(&result.Total); err != nil {
 		return result, err
 	}

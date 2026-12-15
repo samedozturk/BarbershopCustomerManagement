@@ -49,14 +49,39 @@ function CustomerSearch({ prefix, select }) {
   </>;
 }
 
-export function Customers({ prefix, owner, go, customer, message }) {
-  if (customer) return <CustomerDetail key={customer.customer_id} {...{ prefix, owner, go, customer, message }} />;
+export function Customers({ prefix, owner, go, customerID, message }) {
+  const detail = useLoad(customerID ? prefix + '/customers/' + customerID : null);
+  if (customerID) return <Screen>
+    <Result load={detail}>{customer => <CustomerDetail key={customer.customer_id}
+      {...{ prefix, owner, go, customer, message }} reload={detail.reload} />}</Result>
+  </Screen>;
   return <Screen>
     <Title>Müşteriler</Title>
     {message && <Label accessibilityRole="alert">{message}</Label>}
-    {!owner && <Row><Button primary title="Müşteri ekle" onPress={() => go('form', { startNew: true })} /></Row>}
-    <CustomerSearch prefix={prefix} select={customer => go('customers', { customer })} />
-    {owner && <Button title="Yeni müşteriyle ziyaret kaydet" onPress={() => go('form', { startNew: true })} />}
+    <Row><Button primary title="Müşteri ekle" onPress={() => go('customer-form')} /></Row>
+    <CustomerSearch prefix={prefix} select={customer => go('customers', { customerID: customer.customer_id })} />
+  </Screen>;
+}
+
+export function CustomerForm({ prefix, go, done }) {
+  const api = useContext(Api);
+  const action = useAction();
+  const [name, setName] = useState('');
+  const [phone, setPhone] = useState('');
+  const uncertain = action.error?.uncertain;
+  useBackAction(() => {}, action.busy, 20);
+  return <Screen>
+    <Title>Müşteri ekle</Title>
+    <Field label="Müşteri adı" value={name} onChangeText={setName} />
+    <PhoneField value={phone} onChangeText={setPhone} />
+    <Feedback error={action.error} />
+    {uncertain && <Button title="Müşteri listesini kontrol et" onPress={() => go('customers')} />}
+    <Button primary title={action.busy ? 'Kaydediliyor…' : 'Kaydet'}
+      disabled={!name.trim() || !validPhone(phone) || action.busy || uncertain}
+      onPress={() => action.run(async () => {
+        await api(prefix + '/customers', { method: 'POST', body: { name: name.trim(), phone: phone || null } });
+        done('Müşteri eklendi.');
+      })} />
   </Screen>;
 }
 
@@ -67,17 +92,16 @@ const returnStates = {
   unavailable: 'Dönüş tahmini henüz hazır değil.',
 };
 
-function CustomerDetail({ prefix, owner, go, customer, message }) {
+function CustomerDetail({ prefix, owner, go, customer: profile, message, reload }) {
   const api = useContext(Api);
-  const [profile, setProfile] = useState(customer);
   const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(customer.name);
-  const [phone, setPhone] = useState(customer.phone ?? '');
+  const [name, setName] = useState(profile.name);
+  const [phone, setPhone] = useState(profile.phone ?? '');
   const action = useAction();
-  const path = prefix + '/customers/' + customer.customer_id;
+  const path = prefix + '/customers/' + profile.customer_id;
   useBackAction(() => setEditing(false), editing, 20);
   const forecast = useLoad(owner ? path + '/forecasts/return' : null);
-  return <Screen>
+  return <>
     <Title>{profile.name}</Title>
     {message && <Label accessibilityRole="alert">{message}</Label>}
     {profile.phone && <Label muted>{profile.phone}</Label>}
@@ -91,8 +115,7 @@ function CustomerDetail({ prefix, owner, go, customer, message }) {
       <Button title="Değişiklikleri kaydet" disabled={!name.trim() || (phone !== (profile.phone ?? '') && !validPhone(phone)) || action.busy} onPress={() => action.run(async () => {
         const values = { name: name.trim(), phone: phone === (profile.phone ?? '') ? profile.phone ?? null : phone || null };
         await api(path, { method: 'PUT', body: values });
-        setProfile({ ...profile, ...values });
-        setEditing(false);
+        reload();
       })} />
     </Stack>}
     <Feedback error={action.error} />
@@ -108,7 +131,7 @@ function CustomerDetail({ prefix, owner, go, customer, message }) {
       'Müşteri profilini sil', 'Ad ve telefon bilgileri silinecek. Ziyaret ve gelir kayıtları korunacak.',
       () => action.run(async () => { await api(path, { method: 'DELETE' }); go('customers'); }),
     )} />}
-  </Screen>;
+  </>;
 }
 
 export function Visits({ prefix, go, message }) {
@@ -276,6 +299,7 @@ export function Sessions({ prefix, go, conflict, message }) {
   const action = useAction();
   return <Screen>
     <Title>Bekleyen oturumlar</Title>
+    <Label muted>Sana atanan oturumlar</Label>
     {message && <Label accessibilityRole="alert">{message}</Label>}
     {conflict && <Label muted>Oturum başka bir işlemde sonuçlandı. Liste güncellendi.</Label>}
     <Feedback error={action.error} />

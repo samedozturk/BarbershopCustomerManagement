@@ -35,6 +35,8 @@ Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği gö
 | Bağlandı | Uç | Ekran ve davranış |
 |---|---|---|
 | [x] | `GET /api/businesses/{businessID}/customers` | Müşteri arama ve seçim. `q` ad veya telefon arar. Sayfalıdır. |
+| [x] | `POST /api/businesses/{businessID}/customers` | Ziyaret oluşturmadan profil ekler. `name` zorunludur, boş veya `null` telefon isteğe bağlıdır. Başarıda `201` ve müşteri profili döner. |
+| [x] | `GET /api/businesses/{businessID}/customers/{customerID}` | Müşteri detayını güncel veriden yükler. Silinmiş veya erişilemeyen profiller için `404` döner. |
 | [x] | `PUT /api/businesses/{businessID}/customers/{customerID}` | Üye müşterinin `name` ve `phone` bilgilerini günceller. Boş veya `null` telefon numarayı temizler. |
 | [x] | `DELETE /api/businesses/{businessID}/customers/{customerID}` | Sahip müşteri profilini anonimleştirir. Ziyaret ve gelir geçmişi korunur. |
 | [x] | `GET /api/businesses/{businessID}/customers/{customerID}/visits` | Müşteri detayında ziyaret geçmişi. Sayfalıdır. |
@@ -43,9 +45,9 @@ Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği gö
 | [x] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |
 | [x] | `DELETE /api/businesses/{businessID}/visits/{visitID}` | Sahip veya kaydı giren çalışan ziyareti iptal eder. Başarılı iptalden sonra geçmişi ve özeti yenile. |
 | [ ] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Mobil ziyaret kartında kullanılmaz. Ziyareti kaydeden üye isteğe bağlı `likelihood` gönderebilir. Değerler `low`, `medium`, `high`, `unsure`. |
-| [x] | `GET /api/businesses/{businessID}/service-sessions` | Onay bekleyen hizmet oturumları. Kamera akışı hazır olduğunda onay listesini doldurur. |
-| [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Berber müşteriyi ve hizmetleri seçer. Gövde manuel ziyaretle aynı alanları kullanır. |
-| [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Berber yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
+| [x] | `GET /api/businesses/{businessID}/service-sessions` | Giriş yapan üyeye atanmış ve onay bekleyen hizmet oturumları. |
+| [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Atanmış üye müşteriyi ve hizmetleri seçer. Ziyaret ve gelir aynı üyeye yazılır. |
+| [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Atanmış üye yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
 
 Müşteri oluşturma ziyaret girerken veya oturum onaylanırken yapılır. Müşteriyi bağımsız oluşturan bir uç ve tekil müşteri profilini okuyan bir uç henüz yok. Profil ekranına arama sonucundan gelen veriyi taşı ve ziyaret geçmişini ayrıca al. Oturum onayında `409` gelirse listeyi yenile. Görüntü işleme oturumunda ziyaret zamanı mevcut backend'de oturumun bitiş saatinden gelir. Gün içi yoğunluk tahmini kayıtlı `visited_at` saatini kullanır.
 
@@ -54,7 +56,7 @@ Müşteri oluşturma ziyaret girerken veya oturum onaylanırken yapılır. Müş
 | Bağlandı | Uç | Ekran ve davranış |
 |---|---|---|
 | [x] | `GET /api/businesses/{businessID}/revenue-summary` | Üyeler için `from` ve `to` RFC3339 zamanlarıyla ziyaret sayısı ve kayıtlı gelir. |
-| [x] | `GET /api/businesses/{businessID}/visit-statistics` | Üyeler için günlük toplam, dönem karşılaştırması, hizmetler ve müşteri istatistikleri. `from` ve `to` tarihleri zorunlu. Özel karşılaştırmada `compare_from` ile `compare_to` birlikte gönderilir. |
+| [x] | `GET /api/businesses/{businessID}/visit-statistics` | Günlük toplam, dönem karşılaştırması, hizmetler ve müşteri istatistikleri. İşletme sahibi ayrıca `employees` alanını görür. `from` ve `to` zorunludur. Özel karşılaştırmada `compare_from` ile `compare_to` birlikte gönderilir. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/weekly` | Sahip için haftalık kart. `week_start` İstanbul takvimine göre pazartesi. `pending_close` durumunda gerçekleşen sonuç beklenir, `finalized` durumunda tahmin ve gerçekleşen sonuç birlikte gösterilir. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/business` | Sahip için 1 veya 30 günlük ziyaret ve gelir kartı. `start_date` ve `days=1` ya da `days=30` gönder. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/intraday` | Sahip için gün içi yoğunluk. `date` gönder. Yanıtta `morning`, `afternoon` ve `evening` bulunur. |
@@ -64,14 +66,15 @@ Müşteri oluşturma ziyaret girerken veya oturum onaylanırken yapılır. Müş
 - Dönüş ekranı `insufficient_history`, `missing_records`, `estimate_elapsed` ve `unavailable` durumlarını ele almalı. `available` durumunda bile `estimated_date` boş olabilir. `from` ve `through` dahil dönüş aralığını göster. Ziyaret eklenince veya tarih/müşteri/iptal durumu değişince önceki tahmin yeniden yayınlanana kadar görünmeyebilir.
 - Gün içi dilimler İstanbul saatine göre 12.00 öncesi, 12.00 dahil 17.00 hariç ve 17.00 dahil sonrasıdır. Kesirli değerler beklenen ziyaret sayısıdır. Haftalık ve işletme tahminlerinde dönem bitişi hariçtir. İstatistik tarih aralığı en fazla 366 gündür.
 - Tahmin gelirleri kuruş cinsindendir. Geçmişteki `total_amount` ve kaydedilmiş hizmet `price` alanları TL cinsinden ondalık metindir. Güncel katalog fiyatı, eski ziyaretin ücretini değiştirmez.
+- `employees` seçilen dönemde `membership_id`, `email`, `visit_count`, `total_amount` ve `average_amount` alanlarını döndürür. Sıralama gelire göre azalan, eşitlikte üyelik kimliğine göre artandır. Üyelik kimliği olmayan kayıtlar tek gruptur. Silinmiş müşteri profillerinin korunan ziyaretleri gelir toplamında kalır. Çalışan hesabında dizi boştur.
 
 Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanlarını döndürür. Mobil ekran düzenleme ve iptal işlemlerini `can_edit` alanına göre gösterir. Düzenleme ve iptal uçları işletme sahibi veya kaydı giren üye için, dönüş değerlendirmesi ise kaydı giren üye için yetkiyi yeniden kontrol eder.
 
 ## İşletme sahibi ve çalışan kapsamı
 
-İşletme sahibi tüm müşteri, ziyaret ve gelir kayıtlarını görür. Çalışanın müşteri listesine kendi iptal edilmemiş ziyaretini kaydettiği profiller girer. Çalışan bu profillerde yalnız kendi ziyaret geçmişini görür. Ziyaret istatistikleri ve gelir özeti de çalışanın kendi kayıtlı hizmet tutarlarından hesaplanır. Bu tutar bir ücret veya prim hesabı değildir.
+İşletme sahibi tüm müşteri, ziyaret ve gelir kayıtlarını görür. Çalışan, ayrı kaydettiği müşteri profillerini ve kendi iptal edilmemiş ziyaretlerinde yer alan müşterileri görür. Ayrı eklediği müşteriye ilk ziyaretini de kaydedebilir. Çalışan bu profillerde yalnız kendi ziyaret geçmişini görür. Ziyaret istatistikleri ve gelir özeti de çalışanın kendi kayıtlı hizmet tutarlarından hesaplanır. Bu tutar bir ücret veya prim hesabı değildir.
 
-İşletme geneli ve müşteri geçmişiyle eğitilen tahminler ile çalışana atanmamış kamera oturumları işletme sahibine açıktır. Mevcut müşteriyi ziyaret kaydına eklerken veya bilgilerini değiştirirken çalışanın müşteri erişimi sunucuda doğrulanır.
+İşletme geneli ve müşteri geçmişiyle eğitilen tahminler işletme sahibine açıktır. Kamera oturumlarında işletme sahibi de yalnızca kendi koltuğuna atanmış oturumları onaylayabilir. Mevcut müşteriyi ziyaret kaydına eklerken veya bilgilerini değiştirirken çalışanın müşteri erişimi sunucuda doğrulanır. Atanmış kamera oturumunun önerdiği müşteri, o oturumda ilk ziyaret için seçilebilir.
 
 ## Ortak entegrasyon kuralları
 
@@ -90,7 +93,7 @@ Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanların
 | `GET /api/health` | Dağıtım ve servis izleme. |
 | `GET /swagger/` | Geliştirici ve test ekibi. |
 | `POST /api/businesses/{businessID}/ai/customer-match` | Gelecekteki kamera entegrasyonu. Yüz verisi içeren istekleri mobil ekranın normal akışına bağlama. |
-| `POST /api/businesses/{businessID}/ai/service-sessions` | Kamera veya görüntü işleme bileşeni. Mobil taraf bekleyen oturumu listeler ve onaylar. |
+| `POST /api/businesses/{businessID}/ai/service-sessions` | Kamera veya görüntü işleme bileşeni. İşletme sahibi yetkisiyle `camera_key`, `started_at` ve `ended_at` gönderir. Aktif koltuk ataması yoksa `409` alır. |
 
 Python tahmin komutları PostgreSQL'e sonuç yazar. Mobil uygulama yalnız Go API'sine bağlanır. Otomatik üretim için günlük yayın ve haftalık üretim/kapanış komutları sunucuda zamanlanır. İşletme kayıtlarının tamamlandığı saate göre kapanış ayarlanır. Yerel komutlar için [README'ye](../README.md) bak.
 
