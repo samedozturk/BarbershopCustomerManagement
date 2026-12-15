@@ -1,6 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
-import { useBackAction } from './navigation';
+import { useDraftGuard } from './navigation';
 import { money, parseApiTime, query, time } from './api';
 import { Api, Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 
@@ -53,9 +53,9 @@ function ReturnProbabilities({ probabilities }) {
   </Stack>;
 }
 
-export function ReturnCandidates({ prefix, go }) {
+export function ReturnCandidates({ prefix, go, dataVersion }) {
   const [horizon, setHorizon] = useState(30);
-  const candidates = useLoad(prefix + '/customers/return-candidates?' + query({ horizon }));
+  const candidates = useLoad(prefix + '/customers/return-candidates?' + query({ horizon }), dataVersion);
   return <Section title="Geri gelmesi beklenenler">
     <Label muted>Son ziyaretten itibaren</Label>
     <Row>{returnHorizons.map(days => <Button key={days} title={days + ' gün'}
@@ -76,7 +76,7 @@ function CustomerSegment({ customer }) {
   return <Label muted size={13}>{label} · {lastVisit}</Label>;
 }
 
-function CustomerSearch({ prefix, select, showSegments = false }) {
+function CustomerSearch({ prefix, select, showSegments = false, dataVersion }) {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -85,7 +85,7 @@ function CustomerSearch({ prefix, select, showSegments = false }) {
     const timer = setTimeout(() => { setSearch(input.trim()); setPage(1); }, 300);
     return () => clearTimeout(timer);
   }, [input]);
-  const list = useLoad(prefix + '/customers?' + query({ q: search, segment, page }));
+  const list = useLoad(prefix + '/customers?' + query({ q: search, segment, page }), dataVersion);
   return <>
     <Field label="Müşteri ara" placeholder="Ad veya telefon" value={input} onChangeText={setInput} />
     {showSegments && <Row>
@@ -115,17 +115,18 @@ function CustomerSearch({ prefix, select, showSegments = false }) {
   </>;
 }
 
-export function Customers({ prefix, owner, go, customerID, message }) {
+export function Customers({ prefix, owner, go, customerID, message, done, dataVersion, refreshWorkspace }) {
   const detail = useLoad(customerID ? prefix + '/customers/' + customerID : null);
   if (customerID) return <Screen>
     <Result load={detail}>{customer => <CustomerDetail key={customer.customer_id}
-      {...{ prefix, owner, go, customer, message }} reload={detail.reload} />}</Result>
+      {...{ prefix, owner, go, customer, message, done, refreshWorkspace }} reload={detail.reload} />}</Result>
   </Screen>;
   return <Screen>
     <Title>Müşteriler</Title>
     {message && <Label accessibilityRole="alert">{message}</Label>}
     <Row><Button primary title="Müşteri ekle" onPress={() => go('customer-form')} /></Row>
-    <CustomerSearch prefix={prefix} showSegments select={customer => go('customers', { customerID: customer.customer_id })} />
+    <CustomerSearch prefix={prefix} showSegments dataVersion={dataVersion}
+      select={customer => go('customers', { customerID: customer.customer_id })} />
   </Screen>;
 }
 
@@ -135,7 +136,7 @@ export function CustomerForm({ prefix, go, done }) {
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const uncertain = action.error?.uncertain;
-  useBackAction(() => {}, action.busy, 20);
+  const draft = useDraftGuard(Boolean(name || phone) && !uncertain, action.busy);
   return <Screen>
     <Title>Müşteri ekle</Title>
     <Field label="Müşteri adı" value={name} onChangeText={setName} />
@@ -146,7 +147,7 @@ export function CustomerForm({ prefix, go, done }) {
       disabled={!name.trim() || !validPhone(phone) || action.busy || uncertain}
       onPress={() => action.run(async () => {
         await api(prefix + '/customers', { method: 'POST', body: { name: name.trim(), phone: phone || null } });
-        done('Müşteri eklendi.');
+        draft.finish(() => done('Müşteri eklendi.'));
       })} />
   </Screen>;
 }
@@ -158,14 +159,15 @@ const returnStates = {
   unavailable: 'Dönüş tahmini henüz hazır değil.',
 };
 
-function CustomerDetail({ prefix, owner, go, customer: profile, message, reload }) {
+function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, done, refreshWorkspace }) {
   const api = useContext(Api);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(profile.name);
   const [phone, setPhone] = useState(profile.phone ?? '');
   const action = useAction();
   const path = prefix + '/customers/' + profile.customer_id;
-  useBackAction(() => setEditing(false), editing, 20);
+  const dirty = editing && (name !== profile.name || phone !== (profile.phone ?? ''));
+  const draft = useDraftGuard(dirty && !action.error?.uncertain, action.busy);
   const forecast = useLoad(owner ? path + '/forecasts/return' : null);
   return <>
     <Title>{profile.name}</Title>
@@ -174,7 +176,12 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload 
     <CustomerSegment customer={profile} />
     <Row>
       <Button primary title="Yeni ziyaret" onPress={() => go('form', { customer: profile })} />
-      <Button title="Bilgileri düzenle" selected={editing} onPress={() => setEditing(!editing)} />
+      <Button title={editing ? 'Düzenlemeyi kapat' : 'Bilgileri düzenle'} selected={editing}
+        onPress={() => editing ? draft.discard(() => {
+          setName(profile.name);
+          setPhone(profile.phone ?? '');
+          setEditing(false);
+        }) : setEditing(true)} />
     </Row>
     {editing && <Stack>
       <Field label="Ad" value={name} onChangeText={setName} />
@@ -183,6 +190,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload 
         const values = { name: name.trim(), phone: phone === (profile.phone ?? '') ? profile.phone ?? null : phone || null };
         await api(path, { method: 'PUT', body: values });
         reload();
+        refreshWorkspace();
       })} />
     </Stack>}
     <Feedback error={action.error} />
@@ -194,32 +202,35 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload 
         <ReturnProbabilities probabilities={data.forecast.probabilities} />
       </Box> : <Label muted>{returnStates[data.status] ?? returnStates.unavailable}</Label>}</Result>
     </Section>}
-    <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile} /></Section>
+    <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile} refreshWorkspace={refreshWorkspace} /></Section>
     {owner && <Button title="Müşteri profilini sil" danger disabled={action.busy} onPress={() => confirm(
       'Müşteri profilini sil', 'Ad ve telefon bilgileri silinecek. Ziyaret ve gelir kayıtları korunacak.',
-      () => action.run(async () => { await api(path, { method: 'DELETE' }); go('customers'); }),
+      () => action.run(async () => { await api(path, { method: 'DELETE' }); draft.finish(() => done('Müşteri silindi.')); }),
     )} />}
   </>;
 }
 
-export function Visits({ prefix, go, message }) {
-  return <Screen>
+export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWorkspace }) {
+  return <Screen shortcut={shortcut}>
     <Title>Ziyaretler</Title>
     {message && <Label accessibilityRole="alert">{message}</Label>}
-    <Row><Button title="Yeni ziyaret" primary onPress={() => go('form')} /></Row>
-    <VisitList prefix={prefix} path={prefix + '/visits'} go={go} />
+    <VisitList prefix={prefix} path={prefix + '/visits'} go={go} dataVersion={dataVersion} refreshWorkspace={refreshWorkspace} />
   </Screen>;
 }
 
-function VisitList({ prefix, path, go, profile }) {
+function VisitList({ prefix, path, go, profile, dataVersion, refreshWorkspace }) {
   const [page, setPage] = useState(1);
-  const list = useLoad(path + '?' + query({ page }));
+  const list = useLoad(path + '?' + query({ page }), dataVersion);
   return <>
     <Row><Button title="Listeyi yenile" onPress={list.reload} /></Row>
     <Result load={list}>{data => <>
       {!data.items?.length && <Label muted>Henüz ziyaret kaydı yok.</Label>}
       {data.items?.map(visit => <VisitCard key={visit.visit_id} {...{ visit, prefix, profile, go }}
-        removed={() => data.items.length === 1 && page > 1 ? setPage(page - 1) : list.reload()} />)}
+        removed={() => {
+          if (data.items.length === 1 && page > 1) setPage(page - 1);
+          else list.reload();
+          refreshWorkspace();
+        }} />)}
       <Pagination data={data} setPage={setPage} />
     </>}</Result>
   </>;
@@ -280,8 +291,9 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   const api = useContext(Api);
   const services = useLoad(prefix + '/services');
   const action = useAction();
-  const [selected, setSelected] = useState(customer ?? (visit ? { customer_id: visit.customer_id, name: visit.customer_name } : session?.suggested_customer_id && session?.suggested_customer_name
-    ? { customer_id: session.suggested_customer_id, name: session.suggested_customer_name } : null));
+  const initialCustomer = customer ?? (visit ? { customer_id: visit.customer_id, name: visit.customer_name } : session?.suggested_customer_id && session?.suggested_customer_name
+    ? { customer_id: session.suggested_customer_id, name: session.suggested_customer_name } : null);
+  const [selected, setSelected] = useState(initialCustomer);
   const [isNew, setIsNew] = useState(Boolean(startNew));
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
@@ -294,7 +306,10 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   const total = ids.reduce((sum, id) => sum + Math.round(Number(existing.find(s => s.service_id === id)?.price ?? options.find(s => s.service_id === id)?.current_price ?? 0) * 100), 0);
   const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) && ids.length && !services.loading && !services.error;
   const uncertain = action.error?.uncertain;
-  useBackAction(() => {}, action.busy, 20);
+  const changedServices = ids.length !== existing.length || ids.some(id => !existing.some(s => s.service_id === id));
+  const dirty = name || phone || selected?.customer_id !== initialCustomer?.customer_id ||
+    date !== visitTime(visit?.visited_at) || changedServices;
+  const draft = useDraftGuard(Boolean(dirty) && !uncertain, action.busy);
 
   function submit() {
     return action.run(async () => {
@@ -309,18 +324,18 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
           }
           body.visited_at = timestamp;
         }
-        if (ids.length !== existing.length || ids.some(id => !existing.some(s => s.service_id === id))) body.service_ids = ids;
+        if (changedServices) body.service_ids = ids;
         if (!Object.keys(body).length) throw new Error('Kaydedilecek bir değişiklik yok.');
         await api(prefix + '/visits/' + visit.visit_id, { method: 'PATCH', body });
-        done('Ziyaret güncellendi.');
+        draft.finish(() => done('Ziyaret güncellendi.'));
       } else {
         const body = isNew ? { new_customer: { name: name.trim(), phone: phone || null } } : { customer_id: selected.customer_id };
         const path = session ? '/service-sessions/' + session.session_id + '/confirm' : '/visits';
         try {
           await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids } });
-          done(session ? 'Hizmet oturumu onaylandı.' : 'Ziyaret kaydedildi.');
+          draft.finish(() => done(session ? 'Hizmet oturumu onaylandı.' : 'Ziyaret kaydedildi.'));
         } catch (error) {
-          if (session && error.status === 409) { done(null); return; }
+          if (session && error.status === 409) { draft.finish(() => done(null)); return; }
           throw error;
         }
       }

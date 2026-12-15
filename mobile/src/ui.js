@@ -2,8 +2,8 @@ import React, { createContext, useContext, useEffect, useRef, useState } from 'r
 import { ActivityIndicator, Alert, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 
 export const palettes = {
-  light: { background: '#f5f7f9', surface: '#ffffff', text: '#162330', muted: '#526273', border: '#d8e0e7', accent: '#155b4d', accentSurface: '#dcefe9', inverse: '#ffffff', danger: '#a32323' },
-  dark: { background: '#000000', surface: '#151515', text: '#f5f5f5', muted: '#bcbcbc', border: '#363636', accent: '#8cddc5', accentSurface: '#182d27', inverse: '#102820', danger: '#ffa6a6' },
+  light: { background: '#faf8f3', surface: '#ffffff', text: '#1d1f1e', muted: '#626864', border: '#ded9ce', accent: '#d08a4a', accentText: '#894818', accentSurface: '#f7e8d9', inverse: '#141210', danger: '#b74444' },
+  dark: { background: '#111312', surface: '#1b1f1d', text: '#f2efe9', muted: '#a7ada8', border: '#343b37', accent: '#d08a4a', accentText: '#d08a4a', accentSurface: '#39291d', inverse: '#141210', danger: '#e07a7a' },
 };
 
 export const Theme = createContext(palettes.light);
@@ -31,8 +31,8 @@ export function Section({ title, children }) {
   return <Stack><Label size={20} bold accessibilityRole="header">{title}</Label>{children}</Stack>;
 }
 
-export function Screen({ children }) {
-  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={styles.screen}>{children}</ScrollView>;
+export function Screen({ children, shortcut }) {
+  return <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={[styles.screen, shortcut && styles.withShortcut]}>{children}</ScrollView>;
 }
 
 export function Row({ children }) {
@@ -62,7 +62,7 @@ export function Button({ title, onPress, primary, selected, danger, disabled, ac
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, ...(selected !== undefined && { selected }) }}
     disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.button, { backgroundColor: primary ? p.accent : selected ? p.accentSurface : p.surface, borderColor: primary ? p.accent : selected ? p.accent : p.border, opacity: disabled ? 0.45 : pressed ? 0.75 : 1 }]}>
-    <Text style={{ color: primary ? p.inverse : danger ? p.danger : selected ? p.accent : p.text, fontWeight: '600', fontSize: 15 }}>{title}</Text>
+    <Text style={{ color: primary ? p.inverse : danger ? p.danger : selected ? p.accentText : p.text, fontWeight: '600', fontSize: 15 }}>{title}</Text>
   </Pressable>;
 }
 
@@ -104,18 +104,6 @@ export function Field({ label, prefix, ...props }) {
   </View>;
 }
 
-export function TabBar({ tabs, selected, onSelect }) {
-  const p = useContext(Theme);
-  return <View accessibilityRole="tablist" accessibilityLabel="Ana menü"
-    style={[styles.tabBar, { backgroundColor: p.surface, borderColor: p.border }]}>
-    {tabs.map(([name, title]) => <Pressable key={name} accessibilityRole="tab"
-      accessibilityState={{ selected: selected === name }} onPress={() => onSelect(name)}
-      style={[styles.tab, { backgroundColor: selected === name ? p.accentSurface : p.surface }]}>
-      <Label size={13} bold={selected === name} style={{ color: selected === name ? p.accent : p.muted, textAlign: 'center' }}>{title}</Label>
-    </Pressable>)}
-  </View>;
-}
-
 export function Feedback({ error }) {
   return error ? <Label danger accessibilityRole="alert">{error.message || error}</Label> : null;
 }
@@ -125,7 +113,7 @@ export function Loading() {
   return <ActivityIndicator color={p.text} accessibilityLabel="Yükleniyor" />;
 }
 
-export function useLoad(path) {
+export function useLoad(path, refreshKey = 0) {
   const api = useContext(Api);
   const [version, setVersion] = useState(0);
   const [state, setState] = useState({});
@@ -133,12 +121,12 @@ export function useLoad(path) {
     if (!path) return;
     const controller = new AbortController();
     api(path, { signal: controller.signal }).then(
-      data => { if (!controller.signal.aborted) setState({ path, version, data }); },
-      error => { if (!controller.signal.aborted) setState({ path, version, error }); },
+      data => { if (!controller.signal.aborted) setState({ path, version, refreshKey, data }); },
+      error => { if (!controller.signal.aborted) setState({ path, version, refreshKey, error }); },
     );
     return () => controller.abort();
-  }, [api, path, version]);
-  const current = state.path === path && state.version === version;
+  }, [api, path, version, refreshKey]);
+  const current = state.path === path && state.version === version && state.refreshKey === refreshKey;
   return { ...(current ? state : {}), loading: Boolean(path) && !current, reload: () => setVersion(value => value + 1) };
 }
 
@@ -203,6 +191,7 @@ const styles = StyleSheet.create({
   ray: { width: 1.5, height: 3, borderRadius: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
   screen: { padding: 20, paddingBottom: 32, gap: 20, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  withShortcut: { paddingBottom: 84 },
   stack: { gap: 10 },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: 8 },
   box: { borderWidth: 1, borderRadius: 16, padding: 16, gap: 9 },
@@ -210,6 +199,4 @@ const styles = StyleSheet.create({
   field: { gap: 6 },
   inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: 12 },
   input: { flex: 1, minWidth: 0, minHeight: 50, paddingHorizontal: 13, paddingVertical: 10, fontSize: 16 },
-  tabBar: { flexDirection: 'row', gap: 4, padding: 7, borderTopWidth: 1 },
-  tab: { flex: 1, minHeight: 46, borderRadius: 10, paddingHorizontal: 3, paddingVertical: 8, justifyContent: 'center' },
 });

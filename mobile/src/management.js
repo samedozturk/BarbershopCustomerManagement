@@ -1,7 +1,7 @@
 import React, { useContext, useState } from 'react';
 import { Share } from 'react-native';
 import { Account } from './account';
-import { useBackAction } from './navigation';
+import { useDraftGuard } from './navigation';
 import { money, time } from './api';
 import { Api, Box, Button, DangerAction, Feedback, Field, Label, Result, Row, Screen, Section, Stack, Title, confirm, useAction, useLoad } from './ui';
 
@@ -27,7 +27,6 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, s
 
 function Services({ prefix, owner }) {
   const [editing, setEditing] = useState(null);
-  useBackAction(() => setEditing(null), Boolean(editing), 20);
   const path = prefix + '/services';
   const list = useLoad(path);
   return <Section title="Hizmet kataloğu">
@@ -48,6 +47,8 @@ function ServiceForm({ service, path, close, saved }) {
   const [name, setName] = useState(service.name ?? '');
   const [price, setPrice] = useState(String(service.current_price ?? '').replace('.', ','));
   const [active, setActive] = useState(service.active ?? true);
+  const dirty = name !== (service.name ?? '') || price !== String(service.current_price ?? '').replace('.', ',') || active !== (service.active ?? true);
+  const draft = useDraftGuard(dirty && !action.error?.uncertain, action.busy);
 
   return <Stack>
     <Field label="Hizmet adı" value={name} onChangeText={setName} />
@@ -58,7 +59,8 @@ function ServiceForm({ service, path, close, saved }) {
     </Row>}
     <Feedback error={action.error} />
     <Row>
-      <Button title={action.error?.uncertain ? 'Kataloğu kontrol et' : 'Vazgeç'} disabled={action.busy} onPress={action.error?.uncertain ? saved : close} />
+      <Button title={action.error?.uncertain ? 'Kataloğu kontrol et' : 'Vazgeç'} disabled={action.busy}
+        onPress={action.error?.uncertain ? saved : () => draft.discard(close)} />
       <Button title="Kaydet" primary disabled={action.busy || !name.trim() || !price.trim() || action.error?.uncertain} onPress={() => action.run(async () => {
         const current_price = Number(price.trim().replace(',', '.'));
         if (!/^\d{1,8}([.,]\d{1,2})?$/.test(price.trim())) throw new Error('En fazla iki ondalık basamaklı geçerli bir fiyat girin.');

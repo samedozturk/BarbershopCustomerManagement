@@ -1,0 +1,158 @@
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { SafeAreaView } from 'react-native-safe-area-context';
+import { CommonActions, DarkTheme, DefaultTheme, NavigationContainer, getFocusedRouteNameFromRoute } from '@react-navigation/native';
+import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
+import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import { Button, Screen, Theme, Title } from './ui';
+import { CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
+import { Dashboard, Reports } from './reports';
+import { Management } from './management';
+import { recordDiagnostic } from './diagnostics';
+
+const Tabs = createBottomTabNavigator();
+const Stack = createNativeStackNavigator();
+const BusinessWorkspace = createContext(null);
+
+const tabs = [
+  ['home', 'Özet', 'home-outline'],
+  ['visits', 'Ziyaretler', 'calendar-outline'],
+  ['customers', 'Müşteriler', 'people-outline'],
+  ['reports', 'Raporlar', 'bar-chart-outline'],
+  ['management', 'Yönetim', 'settings-outline'],
+];
+
+const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-form', 'form', 'sessions', 'services', 'team', 'account'];
+
+export function Workspace({ business, changeBusiness, signOut, openSettings, dark }) {
+  const palette = useContext(Theme);
+  const theme = dark ? DarkTheme : DefaultTheme;
+  const [dataVersion, setDataVersion] = useState(0);
+  const refreshWorkspace = useCallback(() => setDataVersion(version => version + 1), []);
+  const workspace = useMemo(() => ({
+    business, changeBusiness, signOut, openSettings, dataVersion, refreshWorkspace,
+    prefix: '/businesses/' + business.business_id, owner: business.role === 'owner',
+  }), [business, changeBusiness, signOut, openSettings, dataVersion, refreshWorkspace]);
+
+  useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
+  return <BusinessWorkspace.Provider value={workspace}>
+    <NavigationContainer theme={{
+      ...theme, colors: { ...theme.colors, background: palette.background, card: palette.surface,
+        primary: palette.accentText, text: palette.text, border: palette.border },
+    }}>
+      <Tabs.Navigator id="WorkspaceTabs" initialRouteName="home" backBehavior="initialRoute"
+        screenOptions={({ route }) => ({
+          headerShown: false,
+          tabBarLabelPosition: 'below-icon',
+          tabBarLabelStyle: styles.tabLabel,
+          tabBarActiveTintColor: palette.accentText,
+          tabBarInactiveTintColor: palette.muted,
+          tabBarHideOnKeyboard: true,
+          tabBarStyle: (getFocusedRouteNameFromRoute(route) ?? 'Root') === 'Root' ? undefined : styles.hidden,
+        })}>
+        {tabs.map(([name, title, icon]) => <Tabs.Screen key={name} name={name} component={WorkspaceStack}
+          options={{ title, tabBarIcon: ({ color, size }) => <Ionicons name={icon} color={color} size={size} /> }} />)}
+      </Tabs.Navigator>
+    </NavigationContainer>
+  </BusinessWorkspace.Provider>;
+}
+
+function WorkspaceStack({ route }) {
+  const { business } = useContext(BusinessWorkspace);
+  return <Stack.Navigator screenOptions={{ title: business.name, headerBackButtonDisplayMode: 'minimal' }}>
+    <Stack.Screen name="Root" component={WorkspaceRoot} initialParams={{ tab: route.name }} options={{ headerShown: false }} />
+    {detailRoutes.map(name => <Stack.Screen key={name} name={name} component={WorkspaceScreen} />)}
+  </Stack.Navigator>;
+}
+
+function WorkspaceRoot(props) {
+  return <SafeAreaView edges={['top']} style={styles.scene}>
+    <WorkspaceScreen {...props} />
+  </SafeAreaView>;
+}
+
+function WorkspaceScreen({ route, navigation }) {
+  const workspace = useContext(BusinessWorkspace);
+  const params = route.params ?? {};
+  const page = route.name === 'Root' ? params.tab : route.name;
+  const { notice } = params;
+
+  function go(target, details = {}) {
+    if (target === 'reports') {
+      navigation.getParent('WorkspaceTabs').navigate('reports');
+      return;
+    }
+    const destination = target === 'customers' ? (details.customerID ? 'customer-detail' : 'customers-list')
+      : target === 'visits' ? 'visits-list' : target;
+    navigation.push(destination, details);
+  }
+
+  function complete(message) {
+    const state = navigation.getState();
+    const parent = state.routes[state.index - 1];
+    if (!parent || !navigation.isFocused()) return;
+    navigation.dispatch({
+      ...CommonActions.setParams({ notice: { message, conflict: message == null, revision: route.key } }),
+      source: parent.key, target: state.key,
+    });
+    if (message) workspace.refreshWorkspace();
+    navigation.goBack();
+  }
+
+  const props = { ...workspace, go, message: notice?.message };
+  const revision = notice?.revision;
+  switch (page) {
+    case 'home':
+      return <WithVisitShortcut go={go}><Dashboard {...props} shortcut /></WithVisitShortcut>;
+    case 'visits':
+      return <WithVisitShortcut go={go}><Visits {...props} shortcut /></WithVisitShortcut>;
+    case 'visits-list':
+      return <Visits key={revision} {...props} />;
+    case 'customers':
+      return <Customers {...props} done={complete} />;
+    case 'customers-list':
+    case 'customer-detail':
+      return <Customers key={revision} {...props} customerID={params.customerID} done={complete} />;
+    case 'customer-form':
+      return <CustomerForm {...props} done={complete} />;
+    case 'form':
+      return <VisitForm {...props} {...params} done={complete} />;
+    case 'sessions':
+      return <Sessions key={revision} {...props} conflict={notice?.conflict} />;
+    case 'reports':
+      return <Reports {...props} />;
+    case 'management':
+      return <Screen>
+        <Title>Yönetim</Title>
+        <Button title="Hizmetler" onPress={() => go('services')} />
+        {workspace.owner && <Button title="Ekip ve davetler" onPress={() => go('team')} />}
+        <Button title="Hesap" onPress={() => go('account')} />
+        <Button title="Ayarlar" onPress={workspace.openSettings} />
+        <Button title="İşletme değiştir" onPress={workspace.changeBusiness} />
+      </Screen>;
+    default:
+      return <Management {...props} section={page} />;
+  }
+}
+
+function WithVisitShortcut({ go, children }) {
+  const palette = useContext(Theme);
+  return <View style={styles.scene}>
+    {children}
+    <Pressable accessibilityRole="button" accessibilityLabel="Yeni ziyaret" onPress={() => go('form')}
+      style={({ pressed }) => [styles.shortcut, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
+      <Ionicons name="add" size={30} color={palette.inverse} />
+    </Pressable>
+  </View>;
+}
+
+const styles = StyleSheet.create({
+  scene: { flex: 1 },
+  hidden: { display: 'none' },
+  tabLabel: { fontSize: 11 },
+  shortcut: {
+    position: 'absolute', right: 16, bottom: 12, width: 56, height: 56, borderRadius: 28,
+    alignItems: 'center', justifyContent: 'center', elevation: 3,
+  },
+});

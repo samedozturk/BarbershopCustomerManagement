@@ -3,13 +3,11 @@ import { Modal, Pressable, ScrollView, StatusBar, StyleSheet, View, useColorSche
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import { defaultServer, normalizeServer, request } from './src/api';
-import { Api, Button, Feedback, Field, IconButton, Label, Loading, Row, Screen, ScreenHeader, TabBar, Theme, palettes, useAction } from './src/ui';
+import { Api, Button, Feedback, Field, IconButton, Label, Loading, Row, Screen, ScreenHeader, Theme, palettes, useAction } from './src/ui';
 import { Account, BusinessPicker, SignIn } from './src/account';
-import { CustomerForm, Customers, Visits, VisitForm, Sessions } from './src/visits';
-import { Dashboard, Reports } from './src/reports';
-import { Management } from './src/management';
+import { Workspace } from './src/workspace';
 import { DiagnosticsScreen, ScreenBoundary } from './src/diagnostic-screen';
-import { ActiveScreen, BackProvider, useBack, useBackAction } from './src/navigation';
+import { BackProvider } from './src/navigation';
 import { getDiagnostics, recordDiagnostic } from './src/diagnostics';
 
 const sessionKey = 'barber-session-v1';
@@ -186,7 +184,8 @@ function Application() {
   return <SafeAreaProvider>
     <Theme.Provider value={colors}>
       <Api.Provider value={api}>
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+        <SafeAreaView edges={business && token && !booting && !error ? ['left', 'right'] : undefined}
+          style={{ flex: 1, backgroundColor: colors.background }}>
           <StatusBar barStyle={activeTheme === 'dark' ? 'light-content' : 'dark-content'} />
           {booting ? <Screen><Loading /></Screen>
             : error ? <Screen>
@@ -205,7 +204,7 @@ function Application() {
               ]} />
             </>
             : <ScreenBoundary key={business.business_id} onDiagnostics={recoverToDiagnostics} onRecover={changeBusiness}>
-              <Workspace business={business} changeBusiness={changeBusiness} signOut={signOut} openSettings={() => setSettings(true)} />
+              <Workspace business={business} changeBusiness={changeBusiness} signOut={signOut} openSettings={() => setSettings(true)} dark={activeTheme === 'dark'} />
             </ScreenBoundary>}
           <Modal visible={settings || showDiagnostics || editingServer || pickerAccount} animationType="slide"
             onRequestClose={closeOverlay}>
@@ -290,79 +289,3 @@ const layout = StyleSheet.create({
   drawerClose: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
   drawerItem: { minHeight: 49, paddingHorizontal: 18, paddingVertical: 12, borderTopWidth: StyleSheet.hairlineWidth, justifyContent: 'center' },
 });
-
-function Workspace({ business, changeBusiness, signOut, openSettings }) {
-  const [history, setHistory] = useState([{ name: 'home', id: 0 }]);
-  const nextId = useRef(1);
-  const [menu, setMenu] = useState(false);
-  const back = useBack();
-  useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
-  const prefix = '/businesses/' + business.business_id;
-  const owner = business.role === 'owner';
-  const route = history[history.length - 1];
-  const tabs = [
-    ['home', owner ? 'İstatistik' : 'Özet'], ['visits', 'Ziyaretler'], ['customers', 'Müşteriler'],
-  ];
-
-  useBackAction(() => setHistory(current => current.length > 1 ? current.slice(0, -1) : current), history.length > 1);
-
-  function go(name, details = {}) {
-    const entry = { name, ...details, id: nextId.current++ };
-    setHistory(current => [...current, entry]);
-  }
-
-  function selectTab(name) {
-    if (route.name === name && !route.customerID) return;
-    const entry = { name, id: nextId.current++ };
-    setHistory(([home]) => name === 'home' ? [home] : [home, entry]);
-  }
-
-  function complete(entry, message) {
-    const id = nextId.current++;
-    setHistory(current => {
-      if (current[current.length - 1]?.id !== entry.id) return current;
-      const parent = current[current.length - 2];
-      if (!parent) return current;
-      return [...current.slice(0, -2), { ...parent, id, message, conflict: message == null }];
-    });
-  }
-
-  function render(entry) {
-    const props = { prefix, owner, go };
-    switch (entry.name) {
-      case 'visits': return <Visits {...props} message={entry.message} />;
-      case 'customers': return <Customers {...props} customerID={entry.customerID} message={entry.message} />;
-      case 'customer-form': return <CustomerForm {...props} done={message => complete(entry, message)} />;
-      case 'form': return <VisitForm {...props} {...entry} done={message => complete(entry, message)} />;
-      case 'sessions': return <Sessions {...props} conflict={entry.conflict} message={entry.message} />;
-      case 'reports': return <Reports {...props} />;
-      case 'services':
-      case 'team':
-      case 'account':
-        return <Management {...props} section={entry.name} business={business} changeBusiness={changeBusiness} signOut={signOut} />;
-      default: return owner ? <Reports {...props} root /> : <Dashboard {...props} business={business} message={entry.message} />;
-    }
-  }
-
-  const selectedTab = [...history].reverse().find(entry =>
-    ['home', 'visits', 'customers'].includes(entry.name))?.name;
-  return <View style={{ flex: 1 }}>
-    <View style={layout.header}>
-      {history.length > 1 && <IconButton icon="back" label="Geri" onPress={back} />}
-      <Button title="☰" accessibilityLabel="Menüyü aç" onPress={() => setMenu(true)} />
-      <Label muted numberOfLines={1} style={{ flex: 1 }}>{business.name}</Label>
-    </View>
-    {history.map(entry => <ActiveScreen.Provider key={entry.id} value={entry === route}>
-      <View style={{ flex: 1, display: entry === route ? 'flex' : 'none' }}>
-        {render(entry)}
-      </View>
-    </ActiveScreen.Provider>)}
-    <TabBar tabs={tabs} selected={selectedTab} onSelect={selectTab} />
-    <Drawer visible={menu} close={() => setMenu(false)} items={[
-      ['Ayarlar', openSettings], ['Hesap', () => go('account')], ['İşletme değiştir', changeBusiness],
-      ['Hizmetler', () => go('services')], ['Bekleyen oturumlar', () => go('sessions')],
-      ...(owner ? [['Çalışanlar', () => go('team')]]
-        : [['İstatistiklerim', () => go('reports')]]),
-    ]} />
-  </View>;
-}

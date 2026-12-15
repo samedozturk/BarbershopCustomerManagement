@@ -4,7 +4,7 @@
     "slug": "berber-yonetimi",
     "version": "1.0.0",
     "userInterfaceStyle": "automatic",
-    "plugins": ["expo-secure-store"],
+    "plugins": ["expo-secure-store", "@react-native-community/datetimepicker"],
     "ios": { "bundleIdentifier": "com.barbershop.management" },
     "android": { "package": "com.barbershop.management" }
   }

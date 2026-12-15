@@ -1,8 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef } from 'react';
-import { BackHandler } from 'react-native';
+import { Alert, BackHandler } from 'react-native';
+import { useNavigation, usePreventRemove } from '@react-navigation/native';
 
 const BackActions = createContext(null);
-export const ActiveScreen = createContext(true);
 
 export function BackProvider({ children }) {
   const handlers = useRef(new Map());
@@ -17,7 +17,6 @@ export function BackProvider({ children }) {
     return () => subscription.remove();
   }, [back]);
   const value = useRef({
-    back,
     register(priority, callback) {
       const key = Symbol();
       handlers.current.set(key, { priority, callback });
@@ -29,14 +28,44 @@ export function BackProvider({ children }) {
 
 export function useBackAction(callback, enabled, priority = 10) {
   const navigation = useContext(BackActions);
-  const active = useContext(ActiveScreen);
   const latest = useRef(callback);
   latest.current = callback;
   useEffect(() => {
-    if (enabled && active) return navigation?.register(priority, () => latest.current());
-  }, [navigation, active, enabled, priority]);
+    if (enabled) return navigation?.register(priority, () => latest.current());
+  }, [navigation, enabled, priority]);
 }
 
-export function useBack() {
-  return useContext(BackActions)?.back;
+export function useDraftGuard(dirty, busy) {
+  const navigation = useNavigation();
+  const saved = useRef(false);
+  const prompting = useRef(false);
+
+  function discard(leave) {
+    if (busy || prompting.current) return;
+    if (!dirty) {
+      leave();
+      return;
+    }
+    prompting.current = true;
+    const dismiss = () => { prompting.current = false; };
+    Alert.alert('Değişiklikler kaydedilmedi', 'Bu ekrandaki değişiklikleri silmek istiyor musunuz?', [
+      { text: 'Düzenlemeye devam et', style: 'cancel', onPress: dismiss },
+      { text: 'Değişiklikleri sil', style: 'destructive', onPress: () => { dismiss(); leave(); } },
+    ], { cancelable: true, onDismiss: dismiss });
+  }
+
+  usePreventRemove(dirty || busy, ({ data }) => {
+    const leave = () => navigation.dispatch(data.action);
+    if (saved.current) leave();
+    else discard(leave);
+  });
+
+  return {
+    discard,
+    finish(action) {
+      saved.current = true;
+      try { action(); }
+      finally { saved.current = false; }
+    },
+  };
 }
