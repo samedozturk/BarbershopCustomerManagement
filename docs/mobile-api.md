@@ -88,6 +88,7 @@ Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanların
 - İşletme değişince önceki işletmenin ekran verisini temizle ve yeni işletme kimliğiyle yükle. `owner` işlemlerini rol bilgisine göre göster. Nihai yetki kontrolü her zaman backend'e aittir.
 - Sayfalı uçlarda `page` varsayılanı 1, `page_size` varsayılanı 20, üst sınırı 50. Yanıt `items`, `page`, `page_size` ve `total` alanlarını içerir. Arama veya işletme değişince ilk sayfaya dön.
 - `204` yanıtında JSON ayrıştırma. `400` form hatası, `401` yeniden giriş, `403` yetki eksikliği, `404` bulunamayan kaynak veya erişim eksikliği için ayrı durumlar göster. `409` çatışmada güncel veriyi al. Davette `410` için yeni davet iste. `429` durumunda `Retry-After` başlığındaki saniyeye uy.
+- Mobil rapor tarihleri ve ziyaret saatleri İstanbul saat dilimine göre yorumlanır. Raporlarda bitiş günü hariçtir. Zaman damgası isteyen uçlara İstanbul saat dilimi ofsetiyle RFC3339 değer gönderilir. Geçersiz takvim tarihleri formda reddedilir.
 - Hesap silmede aktif çalışanlar nedeniyle `409` gelebilir. Parola sıfırlama isteğindeki `202` hesabın var olup olmadığını açıklamaz. Kod 15 dakika geçerlidir. Sıfırlama eski tokenları geçersiz kılar.
 - Ziyaret veya hizmet kaydı gönderilirken kaydet düğmesini beklemeye al. Bağlantı kesilip sonuç belirsiz kalırsa otomatik tekrar göndermeden önce listeyi yenile. Mevcut kayıt uçlarında istemci tekrar anahtarı yok.
 

@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useDraftGuard } from './navigation';
-import { money, parseApiTime, query, time } from './api';
+import { istanbulDateTime, money, query, time, visitTime } from './api';
 import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 
 function phoneDigits(input) {
@@ -282,12 +282,6 @@ const visitCardStyles = StyleSheet.create({
   name: { flex: 1, minWidth: 0 },
 });
 
-function visitTime(value) {
-  const date = parseApiTime(value);
-  if (!date) return '';
-  return new Date(date.getTime() + 3 * 60 * 60 * 1000).toISOString().slice(0, 16).replace('T', ' ');
-}
-
 export function VisitForm({ prefix, go, customer, visit, session, startNew, done }) {
   const api = useContext(Api);
   const services = useLoad(prefix + '/services');
@@ -318,9 +312,9 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
         const body = {};
         if (selected && selected.customer_id !== visit.customer_id) body.customer_id = selected.customer_id;
         if (date !== visitTime(visit.visited_at)) {
-          const timestamp = date.trim().replace(' ', 'T') + ':00+03:00';
-          if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:00\+03:00$/.test(timestamp)
-            || !Number.isFinite(Date.parse(timestamp)) || visitTime(timestamp) !== date.trim()) {
+          const [day, clock, extra] = date.trim().split(' ');
+          const timestamp = clock && extra === undefined ? istanbulDateTime(day, clock) : null;
+          if (!timestamp) {
             throw new Error('Tarih ve saati YYYY-AA-GG SS:DD biçiminde girin.');
           }
           body.visited_at = timestamp;

@@ -216,23 +216,40 @@ export function useAction() {
   const [error, setError] = useState(null);
   const [blocked, setBlocked] = useState(false);
   const timer = useRef();
-  useEffect(() => () => clearTimeout(timer.current), []);
+  const retryUntil = useRef(0);
+  const active = useRef(true);
+  useEffect(() => {
+    active.current = true;
+    return () => {
+      active.current = false;
+      clearTimeout(timer.current);
+    };
+  }, []);
+  function releaseWhenAllowed() {
+    if (!active.current) return;
+    const remaining = retryUntil.current - Date.now();
+    if (remaining > 0) timer.current = setTimeout(releaseWhenAllowed, Math.min(remaining, 2147483647));
+    else setBlocked(false);
+  }
   async function run(action) {
-    if (running.current || blocked) return;
+    if (running.current || Date.now() < retryUntil.current) return;
     running.current = true;
     setBusy(true);
     setError(null);
     try {
       await action();
     } catch (failure) {
+      if (!active.current) return;
       setError(failure);
       if (failure.status === 429 && failure.retryAfter > 0) {
+        clearTimeout(timer.current);
+        retryUntil.current = Date.now() + failure.retryAfter * 1000;
         setBlocked(true);
-        timer.current = setTimeout(() => setBlocked(false), failure.retryAfter * 1000);
+        releaseWhenAllowed();
       }
     } finally {
       running.current = false;
-      setBusy(false);
+      if (active.current) setBusy(false);
     }
   }
   return { run, busy: busy || blocked, error, uncertain: Boolean(error?.uncertain), clearError: () => setError(null) };

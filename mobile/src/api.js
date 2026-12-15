@@ -27,6 +27,17 @@ const errors = {
   429: 'Çok fazla istek gönderildi.',
 };
 
+function retryAfterSeconds(value) {
+  if (!value) return 0;
+  const delay = value.trim();
+  if (/^\d+$/.test(delay)) {
+    const seconds = Number(delay);
+    return Number.isSafeInteger(seconds) ? seconds : 0;
+  }
+  const retryAt = /^\w{3}, /.test(delay) ? Date.parse(delay) : NaN;
+  return Number.isFinite(retryAt) ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : 0;
+}
+
 export async function request(path, { method = 'GET', body, signal, token, expired, diagnose, server = defaultServer } = {}) {
   if (!server) throw new Error('Önce sunucu adresini girin.');
   const resource = path.split('?')[0];
@@ -56,7 +67,7 @@ export async function request(path, { method = 'GET', body, signal, token, expir
     const accountPasswordRejected = response.status === 401 && path === '/auth/me' && method === 'DELETE'
       && (await response.json().catch(() => null))?.error === 'invalid credentials';
     if (response.status === 401 && token && !accountPasswordRejected && !signal?.aborted) expired?.();
-    const retryAfter = Number(response.headers.get('Retry-After'));
+    const retryAfter = response.status === 429 ? retryAfterSeconds(response.headers.get('Retry-After')) : 0;
     let message = errors[response.status] ?? 'Sunucu işlemi tamamlayamadı.';
     if (accountPasswordRejected) message = 'Mevcut parola yanlış.';
     else if (response.status === 401 && token) message = 'Oturumunuz sona erdi. Tekrar giriş yapın.';
@@ -80,28 +91,79 @@ export function query(values) {
     .join('&');
 }
 
-const dayFormatter = new Intl.DateTimeFormat('en-CA', {
-  timeZone: 'Europe/Istanbul', year: 'numeric', month: '2-digit', day: '2-digit',
+const istanbul = 'Europe/Istanbul';
+const dayMilliseconds = 24 * 60 * 60 * 1000;
+const istanbulClock = new Intl.DateTimeFormat('en-CA', {
+  timeZone: istanbul, year: 'numeric', month: '2-digit', day: '2-digit',
+  hour: '2-digit', minute: '2-digit', second: '2-digit', hourCycle: 'h23',
+});
+const displayTime = new Intl.DateTimeFormat('tr-TR', {
+  timeZone: istanbul, year: 'numeric', month: 'short', day: 'numeric',
+  hour: '2-digit', minute: '2-digit',
+});
+const tryCurrency = new Intl.NumberFormat('tr-TR', {
+  style: 'currency', currency: 'TRY',
 });
 
-export function today() {
-  const parts = Object.fromEntries(dayFormatter.formatToParts(new Date()).map(({ type, value }) => [type, value]));
-  return `${parts.year}-${parts.month}-${parts.day}`;
+function istanbulParts(date) {
+  const { year, month, day, hour, minute, second } =
+    Object.fromEntries(istanbulClock.formatToParts(date).map(({ type, value }) => [type, value]));
+  return { day: `${year.padStart(4, '0')}-${month}-${day}`, clock: `${hour}:${minute}:${second}` };
+}
+
+export function today(now = new Date()) {
+  return istanbulParts(now).day;
+}
+
+function utcDay(day) {
+  return new Date(day + 'T00:00:00Z');
+}
+
+export function validDay(day) {
+  if (typeof day !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(day) || day.startsWith('0000-')) return false;
+  const date = utcDay(day);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === day;
+}
+
+export function validDayRange(from, to, maxDays = 366) {
+  return validDay(from) && validDay(to) && from < to && utcDay(to) - utcDay(from) <= maxDays * dayMilliseconds;
 }
 
 export function addDays(day, amount) {
-  const date = new Date(day + 'T00:00:00Z');
+  const date = utcDay(day);
   date.setUTCDate(date.getUTCDate() + amount);
   return date.toISOString().slice(0, 10);
 }
 
 export function weekStart(day) {
-  return addDays(day, -((new Date(day + 'T00:00:00Z').getUTCDay() + 6) % 7));
+  return addDays(day, -((utcDay(day).getUTCDay() + 6) % 7));
 }
 
-export const money = value => value == null ? '—' : new Intl.NumberFormat('tr-TR', {
-  style: 'currency', currency: 'TRY',
-}).format(Number(value));
+export function istanbulDateTime(day, clock = '00:00') {
+  if (!validDay(day) || !/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(clock)) return null;
+  const wallTime = day + 'T' + clock + ':00';
+  const wallMilliseconds = Date.parse(wallTime + 'Z');
+  const offsetAt = milliseconds => {
+    const parts = istanbulParts(new Date(milliseconds));
+    return Date.parse(parts.day + 'T' + parts.clock + 'Z') - milliseconds;
+  };
+  let offset = offsetAt(wallMilliseconds);
+  offset = offsetAt(wallMilliseconds - offset);
+  const local = istanbulParts(new Date(wallMilliseconds - offset));
+  if (local.day !== day || local.clock !== clock + ':00' || offset % 60000 !== 0) return null;
+  const minutes = Math.abs(offset / 60000);
+  const formatPart = value => String(value).padStart(2, '0');
+  return wallTime + (offset < 0 ? '-' : '+') + formatPart(Math.floor(minutes / 60)) + ':' + formatPart(minutes % 60);
+}
+
+export function visitTime(value) {
+  const date = value instanceof Date ? value : parseApiTime(value);
+  if (!date || !Number.isFinite(date.getTime())) return '';
+  const parts = istanbulParts(date);
+  return parts.day + ' ' + parts.clock.slice(0, 5);
+}
+
+export const money = value => value == null ? '—' : tryCurrency.format(Number(value));
 
 export function parseApiTime(value) {
   if (typeof value !== 'string') return null;
@@ -109,6 +171,7 @@ export function parseApiTime(value) {
   const timestamp = value.match(/^(\d{4}-\d{2}-\d{2})[ T](\d{2}:\d{2}:\d{2})(?:\.(\d+))?(Z|[+-]\d{2}(?::?\d{2})?)$/);
   if (!timestamp) return null;
   const [, day, clock, fraction = '', zone] = timestamp;
+  if (!validDay(day) || !/^(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d$/.test(clock)) return null;
   const offset = zone.length === 3 ? zone + ':00' : zone;
   const date = new Date(day + 'T' + clock + '.' + fraction.padEnd(3, '0').slice(0, 3) + offset);
   return Number.isFinite(date.getTime()) ? date : null;
@@ -116,8 +179,5 @@ export function parseApiTime(value) {
 
 export function time(value) {
   const date = parseApiTime(value);
-  return date ? new Intl.DateTimeFormat('tr-TR', {
-    timeZone: 'Europe/Istanbul', year: 'numeric', month: 'short', day: 'numeric',
-    hour: '2-digit', minute: '2-digit',
-  }).format(date) : '—';
+  return date ? displayTime.format(date) : '—';
 }

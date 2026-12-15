@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseApiTime, request, time } from './api.js';
+import { addDays, istanbulDateTime, normalizeServer, parseApiTime, query, request, time,
+  today, validDay, validDayRange, visitTime, weekStart } from './api.js';
 
 test('PostgreSQL timestamps work in visit history', () => {
   const legacy = '2026-12-10 08:22:43.123456+00';
@@ -13,6 +14,40 @@ test('invalid timestamps do not break a screen', () => {
   assert.equal(parseApiTime('unknown'), null);
   assert.equal(time(null), '—');
   assert.equal(time('2026-12-10 25:22:43+00'), '—');
+  assert.equal(parseApiTime('2026-02-30T18:00:00Z'), null);
+  assert.equal(parseApiTime('2026-12-10T24:00:00Z'), null);
+});
+
+test('Istanbul days and dates do not depend on the phone time zone', () => {
+  const instant = new Date('2026-12-14T22:30:00Z');
+  assert.equal(today(instant), '2026-12-15');
+  assert.equal(visitTime(instant), '2026-12-15 01:30');
+  assert.equal(visitTime('2026-12-10 23:12:43.123456+00'), '2026-12-11 02:12');
+  assert.equal(istanbulDateTime('2026-12-15'), '2026-12-15T00:00:00+03:00');
+  assert.equal(istanbulDateTime('2026-12-15', '23:59'), '2026-12-15T23:59:00+03:00');
+  assert.equal(istanbulDateTime('2015-01-01'), '2015-01-01T00:00:00+02:00');
+  assert.equal(istanbulDateTime('2015-03-29', '03:30'), null);
+  assert.equal(istanbulDateTime('2026-12-15', '24:00'), null);
+});
+
+test('report periods follow real calendar days and an exclusive end', () => {
+  assert.ok(validDay('2024-02-29'));
+  assert.equal(validDay('2026-02-29'), false);
+  assert.equal(validDay('0000-01-01'), false);
+  assert.equal(validDay('2026-1-01'), false);
+  assert.equal(addDays('2024-02-28', 1), '2024-02-29');
+  assert.equal(weekStart('2026-01-01'), '2025-12-29');
+  assert.ok(validDayRange('2024-01-01', '2025-01-01'));
+  assert.equal(validDayRange('2024-01-01', '2025-01-02'), false);
+  assert.equal(validDayRange('2026-12-15', '2026-12-15'), false);
+});
+
+test('server addresses and optional query parameters retain validation', () => {
+  assert.equal(normalizeServer(' http://192.168.1.42:8080/ '), 'http://192.168.1.42:8080');
+  assert.equal(normalizeServer('https://example.test'), 'https://example.test');
+  assert.throws(() => normalizeServer('https://example.test/path'));
+  assert.throws(() => normalizeServer('http://example.test'));
+  assert.equal(query({ q: 'saç', page: 1, from: null, segment: '' }), 'q=sa%C3%A7&page=1');
 });
 
 test('a connection failure can be retried without expiring the stored session', async t => {
@@ -31,4 +66,30 @@ test('an unreadable success response leaves a write result uncertain', async t =
 
   await assert.rejects(request('/businesses', { server, method: 'POST', body: { name: 'Test' } }), { uncertain: true });
   await assert.rejects(request('/businesses', { server }), { uncertain: false });
+});
+
+test('rate limits respect Retry-After in seconds and as an HTTP date', async t => {
+  const server = 'https://example.test';
+  const now = Date.parse('2026-12-15T12:00:00Z');
+  t.mock.method(Date, 'now', () => now);
+  let header = '30';
+  t.mock.method(globalThis, 'fetch', async () => new Response(null, {
+    status: 429, headers: { 'Retry-After': header },
+  }));
+  await assert.rejects(request('/auth/login', { server, method: 'POST' }), { status: 429, retryAfter: 30 });
+  header = new Date(now + 15000).toUTCString();
+  await assert.rejects(request('/auth/login', { server, method: 'POST' }), { status: 429, retryAfter: 15 });
+  header = 'invalid';
+  await assert.rejects(request('/auth/login', { server, method: 'POST' }), { status: 429, retryAfter: 0 });
+});
+
+test('auth distinguishes session expiry from a wrong account deletion password', async t => {
+  const expired = t.mock.fn();
+  const options = { server: 'https://example.test', token: 'test-token', expired };
+  t.mock.method(globalThis, 'fetch', async () => new Response('{"error":"invalid credentials"}', { status: 401 }));
+
+  await assert.rejects(request('/auth/me', { ...options, method: 'DELETE' }), { status: 401, message: 'Mevcut parola yanlış.' });
+  assert.equal(expired.mock.callCount(), 0);
+  await assert.rejects(request('/auth/me', options), { status: 401 });
+  assert.equal(expired.mock.callCount(), 1);
 });

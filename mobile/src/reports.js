@@ -1,16 +1,14 @@
 import React, { useEffect, useState } from 'react';
 import { recordDiagnostic } from './diagnostics';
-import { addDays, money, query, time, today, weekStart } from './api';
+import { addDays, istanbulDateTime, money, query, time, today, validDay, validDayRange, weekStart } from './api';
 import { Banner, Box, Button, Divider, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, StatCard, Title, useLoad } from './ui';
 import { ReturnCandidates } from './visits';
 
-function midnight(date) {
-  return date + 'T00:00:00+03:00';
-}
-
 export function Dashboard({ prefix, business, go, message, shortcut, dataVersion }) {
   const day = today();
-  const revenue = useLoad(prefix + '/revenue-summary?' + query({ from: midnight(day), to: midnight(addDays(day, 1)) }), dataVersion);
+  const revenue = useLoad(prefix + '/revenue-summary?' + query({
+    from: istanbulDateTime(day), to: istanbulDateTime(addDays(day, 1)),
+  }), dataVersion);
   const visits = useLoad(prefix + '/visits?page_size=3', dataVersion);
   const sessions = useLoad(prefix + '/service-sessions', dataVersion);
   const pending = sessions.data?.length;
@@ -37,12 +35,6 @@ export function Dashboard({ prefix, business, go, message, shortcut, dataVersion
       </Box>)}</Result>
     </Section>
   </Screen>;
-}
-
-function validDay(value) {
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
-  const date = new Date(value + 'T00:00:00Z');
-  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
 function DateField({ label, value, onChangeText }) {
@@ -74,15 +66,20 @@ function Statistics({ prefix, owner, dataVersion, header }) {
   const [page, setPage] = useState(1);
   const [error, setError] = useState(null);
   const statistics = useLoad(prefix + '/visit-statistics?' + query({ ...filter, page }), dataVersion);
-  const revenue = useLoad(prefix + '/revenue-summary?' + query({ from: midnight(filter.from), to: midnight(filter.to) }), dataVersion);
+  const revenue = useLoad(prefix + '/revenue-summary?' + query({
+    from: istanbulDateTime(filter.from), to: istanbulDateTime(filter.to),
+  }), dataVersion);
   useEffect(() => {
     if (revenue.data && statistics.data) recordDiagnostic('summary_ready');
   }, [revenue.data, statistics.data]);
-  const validRange = (start, end) => validDay(start) && validDay(end) && end > start && Date.parse(end) - Date.parse(start) <= 366 * 86400000;
 
   function apply() {
-    if (!validRange(from, to) || custom && !validRange(compareFrom, compareTo)) {
+    if (!validDayRange(from, to) || custom && !validDayRange(compareFrom, compareTo)) {
       setError('Geçerli bir başlangıç ve hariç bitiş tarihi girin. Bir dönem en fazla 366 gün olabilir.');
+      return;
+    }
+    if (custom && compareTo > from) {
+      setError('Karşılaştırma dönemi, seçilen dönem başlamadan bitmeli.');
       return;
     }
     setError(null);

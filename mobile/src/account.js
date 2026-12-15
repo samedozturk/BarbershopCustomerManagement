@@ -117,7 +117,12 @@ export function BusinessPicker({ choose, autoSelect }) {
       <Field label="Davet kodu" autoCapitalize="none" autoCorrect={false} value={invitation} onChangeText={setInvitation} />
       <ActionFeedback action={join} checkTitle="İşletme listesini kontrol et" onCheck={() => checkBusinesses(join)} />
       <Button primary title="Daveti kabul et" disabled={!invitation.trim() || join.busy || join.uncertain || businesses.loading} onPress={() => join.run(async () => {
-        await api('/invitations/accept', { method: 'POST', body: { token: invitation.trim() } });
+        try {
+          await api('/invitations/accept', { method: 'POST', body: { token: invitation.trim() } });
+        } catch (error) {
+          if (error.status === 409) businesses.reload();
+          throw error;
+        }
         setInvitation('');
         setSetup(null);
         businesses.reload();
