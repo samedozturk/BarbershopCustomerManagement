@@ -172,15 +172,15 @@ function Application() {
   function closeOverlay() {
     if (showDiagnostics) setShowDiagnostics(false);
     else if (editingServer) setEditingServer(false);
-    else if (pickerAccount) setPickerAccount(false);
-    else setSettings(false);
+    else if (settings) setSettings(false);
+    else setPickerAccount(false);
   }
 
   const diagnosticsButton = <Button title="Tanılama" onPress={openDiagnostics} />;
   const serverButton = <Button title="Sunucu adresi" onPress={() => setEditingServer(true)} />;
   const themeLabel = activeTheme === 'light' ? 'Koyu tema' : 'Açık tema';
   const themeButton = <IconButton icon={activeTheme === 'light' ? 'moon' : 'sun'} label={themeLabel} onPress={changeTheme} />;
-  const account = <Account business={business} signOut={signOut} />;
+  const account = <Account business={business} signOut={signOut} openSettings={() => setSettings(true)} />;
 
   return <SafeAreaProvider>
     <Theme.Provider value={colors}>
@@ -212,13 +212,13 @@ function Application() {
             <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
               {showDiagnostics ? <DiagnosticsScreen close={closeOverlay} />
                 : editingServer ? <ServerSettings current={server} save={saveServer} close={closeOverlay} />
-                : pickerAccount ? <Screen><ScreenHeader title="Hesap" onBack={closeOverlay} />{account}</Screen>
                 : settings ? <Screen>
                   <ScreenHeader title="Ayarlar" onBack={closeOverlay} />
                   <Button title={themeLabel} onPress={changeTheme} />
                   {serverButton}
                   {diagnosticsButton}
-                </Screen> : null}
+                </Screen>
+                : pickerAccount ? <Screen><ScreenHeader title="Hesap" onBack={closeOverlay} />{account}</Screen> : null}
             </SafeAreaView>
           </Modal>
         </SafeAreaView>

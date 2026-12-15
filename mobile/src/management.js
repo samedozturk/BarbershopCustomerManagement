@@ -5,7 +5,7 @@ import { useDraftGuard } from './navigation';
 import { money, time } from './api';
 import { ActionFeedback, Api, Box, Button, DangerAction, Field, Label, Result, Row, Screen, Section, Stack, Title, confirm, useAction, useLoad } from './ui';
 
-export function Management({ prefix, owner, business, changeBusiness, signOut, section }) {
+export function Management({ prefix, owner, business, changeBusiness, signOut, openSettings, section }) {
   const api = useContext(Api);
   const deletion = useAction();
   if (section === 'services') return <Services prefix={prefix} owner={owner} />;
@@ -14,7 +14,7 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, s
   return <Screen>
     <Title>Hesap</Title>
     {section === 'account' && <>
-      <Account business={business} signOut={signOut}>
+      <Account business={business} signOut={signOut} openSettings={openSettings}>
         {owner && <DangerAction title="İşletmeyi sil" disabled={deletion.busy || deletion.uncertain} onPress={() => confirm(
           'İşletmeyi sil', business.name + ' ve ilişkili tüm kayıtlar kalıcı olarak silinecek.',
           () => deletion.run(async () => { await api(prefix, { method: 'DELETE' }); changeBusiness(); }),

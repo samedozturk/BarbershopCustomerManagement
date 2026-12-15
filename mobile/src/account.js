@@ -1,7 +1,8 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import { Image, Pressable, StyleSheet, View } from 'react-native';
 import { useBackAction } from './navigation';
 import { ActionFeedback, Api, Banner, Button, DangerAction, DangerList, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { radius, space } from './theme';
 
 export function SignIn({ signIn, themeButton, serverButton, notice }) {
   const request = useContext(Api);
@@ -25,11 +26,17 @@ export function SignIn({ signIn, themeButton, serverButton, notice }) {
 
   if (mode === 'welcome') return <Screen>
     <View style={pickerStyles.topRight}>{themeButton}</View>
-    <Title>Berber Yönetimi</Title>
+    <Stack>
+      <Image source={require('../assets/icon.png')} style={pickerStyles.brand} accessible={false} />
+      <Title>Berber Yönetimi</Title>
+      <Label muted>Müşterilerinizi, ziyaretlerinizi ve işletme gelirinizi takip edin.</Label>
+    </Stack>
     {notice && <Label muted>{notice}</Label>}
-    <Button primary title="Giriş yap" onPress={() => change('login')} />
-    <Button title="Kayıt ol" onPress={() => change('register')} />
-    {serverButton && <Row>{serverButton}</Row>}
+    <Stack>
+      <Button primary title="Giriş yap" onPress={() => change('login')} />
+      <Button title="Kayıt ol" onPress={() => change('register')} />
+      {serverButton && <Row>{serverButton}</Row>}
+    </Stack>
   </Screen>;
 
   return <Screen>
@@ -54,7 +61,7 @@ export function SignIn({ signIn, themeButton, serverButton, notice }) {
           await signIn(result.token);
         }
       }} />
-    {mode === 'login' && <Row><Button title="Şifremi unuttum" onPress={() => change('request')} /></Row>}
+    {mode === 'login' && <Row><Button variant="ghost" title="Şifremi unuttum" onPress={() => change('request')} /></Row>}
   </Screen>;
 }
 
@@ -64,8 +71,9 @@ function Credentials({ mode, title, email, setEmail, password, setPassword, code
   return <View style={pickerStyles.form}>
     <Field label="E-posta" keyboardType="email-address" autoCapitalize="none" autoComplete="email" value={email} onChangeText={setEmail} />
     {mode === 'reset' && <Field label="Doğrulama kodu" autoCapitalize="none" autoCorrect={false} autoComplete="one-time-code" value={code} onChangeText={setCode} />}
-    {mode !== 'request' && <Field label={mode === 'reset' ? 'Yeni parola' : 'Parola'} secureTextEntry autoCapitalize="none" autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword} />}
-    {(mode === 'register' || mode === 'reset') && <Label muted size={14}>En az 12 karakter kullanın.</Label>}
+    {mode !== 'request' && <Field label={mode === 'reset' ? 'Yeni parola' : 'Parola'} secureTextEntry autoCapitalize="none"
+      autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword}
+      help={mode !== 'login' ? 'En az 12 karakter kullanın.' : undefined} />}
     <ActionFeedback action={action} checkTitle={mode === 'request' ? 'Doğrulama kodu gir' : 'Giriş ekranına dön'} onCheck={onCheck} />
     <Button primary title={mode === 'request' ? 'Kod iste' : title}
       disabled={!valid || action.busy || (action.uncertain && Boolean(onCheck))} onPress={() => action.run(submit)} />
@@ -80,14 +88,15 @@ export function BusinessPicker({ choose, autoSelect }) {
   const [name, setName] = useState('');
   const [invitation, setInvitation] = useState('');
   const [setup, setSetup] = useState(null);
-  const [showSetup, setShowSetup] = useState(false);
+  const hasBusinesses = Boolean(businesses.data?.length);
+  const busy = create.busy || join.busy;
+  const showSetup = !hasBusinesses || setup !== null;
   useBackAction(() => {
-    if (setup) setSetup(null);
-    else setShowSetup(false);
-  }, Boolean(setup || showSetup), 20);
+    if (!busy) setSetup(hasBusinesses && setup !== 'options' ? 'options' : null);
+  }, setup !== null, 20);
   useEffect(() => {
-    if (autoSelect && !businesses.loading && !create.busy && !join.busy && businesses.data?.length === 1) choose(businesses.data[0]);
-  }, [autoSelect, businesses.data, businesses.loading, choose, create.busy, join.busy]);
+    if (autoSelect && !setup && !businesses.loading && !busy && businesses.data?.length === 1) choose(businesses.data[0]);
+  }, [autoSelect, setup, businesses.data, businesses.loading, choose, busy]);
 
   function checkBusinesses(action) {
     setSetup(null);
@@ -95,72 +104,82 @@ export function BusinessPicker({ choose, autoSelect }) {
     businesses.reload();
   }
 
-  return <Screen refresh={create.busy || join.busy ? [] : [businesses]}>
+  return <Screen refresh={busy ? [] : [businesses]}>
     <Title>{businesses.data?.length === 0 ? 'İşletme kurulumu' : 'İşletme seç'}</Title>
     <Result load={businesses} empty="Henüz bir işletmeye bağlı değilsiniz.">{data => data.map(business =>
-      <BusinessCard key={business.business_id} business={business} onPress={() => choose(business)} />
+      <BusinessCard key={business.business_id} business={business} disabled={busy || businesses.loading}
+        onPress={() => choose(business)} />
     )}</Result>
-    {Boolean(businesses.data?.length) && <Row><Button title="İşletme ekle" selected={showSetup} onPress={() => setShowSetup(!showSetup)} /></Row>}
-    {(showSetup || businesses.data?.length === 0) && <Row>
-      <Button title="İşletme oluştur" selected={setup === 'create'} onPress={() => setSetup(setup === 'create' ? null : 'create')} />
-      <Button title="Davetle katıl" selected={setup === 'join'} onPress={() => setSetup(setup === 'join' ? null : 'join')} />
-    </Row>}
-    {(showSetup || businesses.data?.length === 0) && setup === 'create' && <Stack>
-      <Field label="İşletme adı" value={name} onChangeText={setName} />
-      <ActionFeedback action={create} checkTitle="İşletme listesini kontrol et" onCheck={() => checkBusinesses(create)} />
-      <Button primary title="Oluştur" disabled={!name.trim() || create.busy || create.uncertain || businesses.loading} onPress={() => create.run(async () => {
-        const business = await api('/businesses', { method: 'POST', body: { name: name.trim() } });
-        await choose(business);
-      })} />
-    </Stack>}
-    {(showSetup || businesses.data?.length === 0) && setup === 'join' && <Stack>
-      <Field label="Davet kodu" autoCapitalize="none" autoCorrect={false} value={invitation} onChangeText={setInvitation} />
-      <ActionFeedback action={join} checkTitle="İşletme listesini kontrol et" onCheck={() => checkBusinesses(join)} />
-      <Button primary title="Daveti kabul et" disabled={!invitation.trim() || join.busy || join.uncertain || businesses.loading} onPress={() => join.run(async () => {
-        try {
-          await api('/invitations/accept', { method: 'POST', body: { token: invitation.trim() } });
-        } catch (error) {
-          if (error.status === 409) businesses.reload();
-          throw error;
-        }
-        setInvitation('');
-        setSetup(null);
-        businesses.reload();
-      })} />
+    {hasBusinesses && <Row><Button title="İşletme ekle" selected={showSetup} disabled={busy || businesses.loading}
+      onPress={() => setSetup(showSetup ? null : 'options')} /></Row>}
+    {businesses.data && showSetup && <Stack>
+      <Row>
+        <Button title="İşletme oluştur" selected={setup === 'create'} disabled={busy || businesses.loading}
+          onPress={() => setSetup('create')} />
+        <Button title="Davetle katıl" selected={setup === 'join'} disabled={busy || businesses.loading}
+          onPress={() => setSetup('join')} />
+      </Row>
+      {setup === 'create' && <Stack>
+        <Field label="İşletme adı" value={name} onChangeText={setName} />
+        <ActionFeedback action={create} checkTitle="İşletme listesini kontrol et" onCheck={() => checkBusinesses(create)} />
+        <Button primary title="Oluştur" disabled={!name.trim() || create.busy || create.uncertain || businesses.loading} onPress={() => create.run(async () => {
+          const business = await api('/businesses', { method: 'POST', body: { name: name.trim() } });
+          await choose(business);
+        })} />
+      </Stack>}
+      {setup === 'join' && <Stack>
+        <Field label="Davet kodu" autoCapitalize="none" autoCorrect={false} value={invitation} onChangeText={setInvitation} />
+        <ActionFeedback action={join} checkTitle="İşletme listesini kontrol et" onCheck={() => checkBusinesses(join)} />
+        <Button primary title="Daveti kabul et" disabled={!invitation.trim() || join.busy || join.uncertain || businesses.loading} onPress={() => join.run(async () => {
+          try {
+            await api('/invitations/accept', { method: 'POST', body: { token: invitation.trim() } });
+          } catch (error) {
+            if (error.status === 409) businesses.reload();
+            throw error;
+          }
+          setInvitation('');
+          setSetup(null);
+          businesses.reload();
+        })} />
+      </Stack>}
     </Stack>}
   </Screen>;
 }
 
-function BusinessCard({ business, onPress }) {
+function BusinessCard({ business, onPress, disabled }) {
   const palette = useContext(Theme);
   const name = business.name;
   const role = business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan';
   const initials = name.trim().split(/\s+/).slice(0, 2)
     .map(word => Array.from(word)[0] ?? '').join('').toLocaleUpperCase('tr-TR');
-  return <Pressable accessibilityRole="button" accessibilityLabel={name + ', ' + role}
+  return <Pressable accessibilityRole="button" accessibilityLabel={name + ', ' + role} accessibilityState={{ disabled }} disabled={disabled}
     onPress={onPress} style={({ pressed }) => [pickerStyles.card, {
-      borderColor: pressed ? palette.accent : palette.border, backgroundColor: palette.surface,
+      borderColor: pressed ? palette.accent : palette.border, backgroundColor: palette.surface, opacity: disabled ? 0.55 : 1,
     }]}>
     <View accessible={false} style={[pickerStyles.initials, { backgroundColor: palette.accentSurface }]}>
-      <Label bold style={{ color: palette.accent }}>{initials || '•'}</Label>
+      <Label bold style={{ color: palette.accentText }}>{initials || '•'}</Label>
     </View>
     <View style={pickerStyles.info}>
       <Label bold size={18}>{name}</Label>
-      <Label muted size={14}>{role}</Label>
+      <View style={[pickerStyles.role, { backgroundColor: palette.elevated }]}>
+        <Label muted size={13}>{role}</Label>
+      </View>
     </View>
-    <Label size={26} muted>›</Label>
+    <Label size={26} muted accessible={false}>›</Label>
   </Pressable>;
 }
 
 const pickerStyles = StyleSheet.create({
-  form: { gap: 12 },
+  form: { gap: space.md },
+  brand: { width: 64, height: 64, borderRadius: radius.card },
   topRight: { alignSelf: 'flex-end' },
-  card: { flexDirection: 'row', alignItems: 'center', gap: 14, padding: 16, minHeight: 82, borderRadius: 18, borderWidth: 1 },
-  initials: { width: 46, height: 46, borderRadius: 14, alignItems: 'center', justifyContent: 'center' },
-  info: { flex: 1, minWidth: 0, gap: 5 },
+  card: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, minHeight: 82, borderRadius: radius.card, borderWidth: 1 },
+  initials: { width: 46, height: 46, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
+  info: { flex: 1, minWidth: 0, gap: space.xs },
+  role: { alignSelf: 'flex-start', borderRadius: radius.control, paddingHorizontal: space.sm, paddingVertical: space.xs },
 });
 
-export function Account({ business, signOut, children }) {
+export function Account({ business, signOut, openSettings, children }) {
   const api = useContext(Api);
   const action = useAction();
   const [deleting, setDeleting] = useState(false);
@@ -168,7 +187,10 @@ export function Account({ business, signOut, children }) {
   return <>
     <Stack>
       {business && <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan berber'}</Label>}
-      <Row><Button title="Çıkış yap" onPress={signOut} /></Row>
+      <Row>
+        {openSettings && <Button title="Ayarlar" onPress={openSettings} />}
+        <Button title="Çıkış yap" onPress={signOut} />
+      </Row>
     </Stack>
     <Section title="Kalıcı işlemler">
       <DangerList>
