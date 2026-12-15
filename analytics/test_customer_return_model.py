@@ -7,7 +7,8 @@ import numpy as np
 
 from customer_return_baseline import ReturnObservation
 from customer_return_model import (
-    evaluate, frequent_segment, observed_return_by, predict_customer, return_dates, training_labels,
+    estimate_customer, evaluate, fit_return_probability, frequent_segment, observed_return_by,
+    predict_customer, predict_distribution, return_dates, training_labels,
 )
 
 
@@ -51,7 +52,7 @@ class CustomerReturnModelTest(unittest.TestCase):
             result = predict_customer(Path("."), "customer", day, day + timedelta(days=2))
         self.assertEqual(result, {
             "method": "median", "status": "available",
-            "estimated_date": "2025-07-15", "from": "2025-07-14", "through": "2025-07-16",
+            "estimated_date": "2025-07-15", "from": "2025-07-14", "through": "2025-07-16", "probabilities": None,
         })
 
     def test_frequent_groups_use_only_previous_visit_intervals(self):
@@ -106,6 +107,26 @@ class CustomerReturnModelTest(unittest.TestCase):
         self.assertEqual(training_labels(at_cutoff, cutoff), [False] * 5)
         self.assertEqual(training_labels(before_cutoff, cutoff), [False] * 4 + [True])
         self.assertEqual(training_labels(censored, cutoff), [False] * 3)
+
+    def test_publication_model_ignores_returns_at_or_after_snapshot_boundary(self):
+        cutoff = date(2025, 7, 1)
+        historical = ReturnObservation(cutoff - timedelta(days=10), (), 1, 3, True)
+        at_cutoff = ReturnObservation(cutoff - timedelta(days=3), (), 1, 3, True)
+        future = ReturnObservation(cutoff + timedelta(days=1), (), 1, 2, True)
+        self.assertIsNone(fit_return_probability([at_cutoff] * 20 + [future] * 20, cutoff))
+        self.assertIsNone(fit_return_probability([historical] * 19 + [at_cutoff], cutoff))
+        with patch("customer_return_model.fit_daily_probability") as fit:
+            fit_return_probability([historical] * 20 + [at_cutoff, future], cutoff)
+        fit.assert_called_once()
+        features, labels = fit.call_args.args
+        self.assertEqual(len(features), 62)
+        self.assertEqual(sum(labels), 20)
+        model = fit_return_probability([historical] * 20, cutoff)
+        latest = ReturnObservation(cutoff, (6, 8), 3, 0, False)
+        values = list(estimate_customer(latest, cutoff, distribution=predict_distribution(model, [latest])[0])["probabilities"].values())
+        self.assertTrue(0 <= values[0] <= values[1] <= values[2] <= 1)
+        missing = ReturnObservation(cutoff - timedelta(days=3), (6, 8), 3, 1, False)
+        self.assertIsNone(estimate_customer(missing, cutoff, distribution=np.ones(120))["probabilities"])
 
     def test_dates_are_conditional_on_returning_within_the_horizon(self):
         day = date(2025, 7, 1)

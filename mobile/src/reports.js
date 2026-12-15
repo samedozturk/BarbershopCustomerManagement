@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { recordDiagnostic } from './diagnostics';
 import { addDays, money, query, time, today, weekStart } from './api';
 import { Box, Button, Divider, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Title, useLoad } from './ui';
+import { ReturnCandidates } from './visits';
 
 function midnight(date) {
   return date + 'T00:00:00+03:00';
@@ -49,7 +50,7 @@ function DateField({ label, value, onChangeText }) {
   return <Field {...{ label, value, onChangeText }} placeholder="YYYY-AA-GG" autoCapitalize="none" autoCorrect={false} />;
 }
 
-export function Reports({ prefix, owner, message }) {
+export function Reports({ prefix, owner, message, go }) {
   const [tab, setTab] = useState('statistics');
   return <Screen>
     <Title>{owner ? 'İşletme istatistikleri' : 'İstatistiklerim'}</Title>
@@ -58,7 +59,7 @@ export function Reports({ prefix, owner, message }) {
       <Button title="İstatistikler" selected={tab === 'statistics'} onPress={() => setTab('statistics')} />
       {owner && <Button title="Tahminler" selected={tab === 'forecast'} onPress={() => setTab('forecast')} />}
     </Row>
-    {tab === 'statistics' ? <Statistics prefix={prefix} owner={owner} /> : <Forecasts prefix={prefix} owner={owner} />}
+    {tab === 'statistics' ? <Statistics prefix={prefix} owner={owner} /> : <Forecasts prefix={prefix} owner={owner} go={go} />}
   </Screen>;
 }
 
@@ -165,7 +166,7 @@ function Bounds({ label, data, format }) {
   return data ? <Label>{label} · {format(data.point)} ({format(data.low)} – {format(data.high)})</Label> : null;
 }
 
-function Forecasts({ prefix, owner }) {
+function Forecasts({ prefix, owner, go }) {
   const [date, setDate] = useState(today);
   const [day, setDay] = useState(date);
   const [days, setDays] = useState(1);
@@ -225,6 +226,7 @@ function Forecasts({ prefix, owner }) {
           </> : <Label muted>Hafta kapanışı bekleniyor.</Label>}
         </Box> : empty}</Result>
       </Section>
+      <ReturnCandidates prefix={prefix} go={go} />
     </>}
   </>;
 }

@@ -1,6 +1,7 @@
 from datetime import date, timedelta
 import unittest
 from unittest.mock import patch
+import numpy as np
 
 from live_shop_forecast import Forecast
 from publish_predictions import allocate_employee_revenue, publication
@@ -58,8 +59,31 @@ class PublishPredictionsTest(unittest.TestCase):
         self.assertEqual(results, [
             ("intraday", today + timedelta(days=1), None, None, {"morning": 0, "afternoon": 1, "evening": 0}),
             ("customer", None, "12", 8, {"method": "median", "status": "available",
-                                        "estimated_date": "2025-07-01", "from": "2025-07-01", "through": "2025-07-01"}),
-            ("customer", None, "13", 4, {"method": None, "status": "insufficient_history"}),
+                                        "estimated_date": "2025-07-01", "from": "2025-07-01", "through": "2025-07-01",
+                                        "probabilities": None}),
+            ("customer", None, "13", 4, {"method": None, "status": "insufficient_history", "probabilities": None}),
         ])
         with self.assertRaisesRegex(ValueError, "Kapalı işaretlenen"):
             publication(rows, today - timedelta(days=35), {today - timedelta(days=1): "closed"})
+
+    def test_publication_predicts_once_for_latest_customer_observations(self):
+        today = date(2025, 7, 1)
+        rows = [
+            {"today": today.isoformat(), "day": (today - timedelta(days=offset)).isoformat(),
+             "hour": "13", "customer_id": customer, "revision": "2", "revenue_cents": "1000"}
+            for customer, offsets in (("11", [1, 11, 21]), ("12", [2, 12, 22]), ("13", [1]))
+            for offset in offsets
+        ]
+        with (
+            patch("publish_predictions.fit_return_probability", return_value=object()) as fit,
+            patch("publish_predictions.predict_distribution", return_value=np.tile(np.linspace(0, 1, 120), (2, 1))) as predict,
+        ):
+            results = publication(rows, today - timedelta(days=30), {})
+        fit.assert_called_once()
+        self.assertEqual(fit.call_args.args[1], today)
+        predict.assert_called_once()
+        self.assertEqual([row.day for row in predict.call_args.args[1]], [today - timedelta(days=1), today - timedelta(days=2)])
+        estimates = {row[2]: row[4]["probabilities"] for row in results if row[0] == "customer"}
+        self.assertEqual(estimates["11"], {"30": 0.2437, "60": 0.4958, "120": 1.0})
+        self.assertEqual(estimates["12"], estimates["11"])
+        self.assertIsNone(estimates["13"])

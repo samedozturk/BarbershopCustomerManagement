@@ -6,7 +6,8 @@
 |---|---|---|
 | `GET /api/businesses/{businessID}/forecasts/weekly?week_start=YYYY-MM-DD` | Aktif işletme sahibi | Haftalık ziyaret ve gelir aralığı, kapanmışsa gerçekleşen toplamlar ve aralığa göre durum |
 | `GET /api/businesses/{businessID}/forecasts/business?start_date=YYYY-MM-DD&days=1` | Aktif işletme sahibi | 1 veya 30 günlük ziyaret ve gelir nokta tahmini, aralığı ve hesaplanma zamanı |
-| `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Aktif işletme üyesi | Beklenen dönüş tarihi ve aralığı, kullanılan yöntem, hesaplanma zamanı |
+| `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Aktif işletme sahibi | Beklenen dönüş tarihi ve aralığı, kullanılan yöntem, olasılıklar ve hesaplanma zamanı |
+| `GET /api/businesses/{businessID}/customers/return-candidates` | Aktif işletme üyesi | Üyenin erişebildiği güncel tahminlerin 30, 60 veya 120 günlük olasılık sıralaması |
 | `GET /api/businesses/{businessID}/forecasts/intraday?date=YYYY-MM-DD` | Aktif işletme sahibi | İstanbul saatine göre sabah, öğleden sonra ve akşam beklenen ziyaret başlangıçları, hesaplanma zamanı |
 
 - Go, kimliği mevcut Bearer token doğrulamasından alır. Sorgu aynı işletmede aktif üyeliği ve uç için gerekli rolü kontrol eder. Dönüş tahmininde müşterinin de aynı işletmede silinmemiş olması gerekir.
@@ -15,3 +16,4 @@
 - Tarihler İstanbul takvimine, parasal alanlar tam sayı kuruşa dayanır. Haftalık bitiş tarihi hariçtir. Haftalık gerçekleşen sonuç yalnızca kapanıştan sonra gösterilir.
 - İşletme gelir tahmini `employee_revenue` alanında son 28 tamamlanmış İstanbul gününün kayıtlı gelir paylarına göre dağıtılır. Eksik işaretli günler ve iptal edilmiş ziyaretler hesaba girmez. Model işletme düzeyinde çalışır ve çalışan satırları bu tahminden türetilir. Atanmamış ziyaretlerin payı ayrı satırda gösterilir. Kuruş farkları dağıtımda dengelenir ve nokta, alt ve üst toplamları işletme tahminiyle eşleşir. Sıfır kayıtlı gelirde dizi boştur. Üye e-postası okuma sırasında güncel üyelikten alınır.
 - Müşteri tahmini yanıtı kişisel bilgileri tekrarlamaz. Ziyaret eklenince, iptal edilince, tarihi değişince veya başka müşteriye taşınınca ilgili müşterinin sürümü değişir. Eski sonuç bir sonraki yayına kadar API'de görünmez. Silinen müşteri ve süresi geçmiş tahmin de gösterilmez. Yeni tablolar işletme veya müşteri kalıcı olarak silindiğinde yabancı anahtarlar üzerinden temizlenir.
+- Yayın komutu günlük geri dönüş modelini İstanbul hesaplama gününden önce bilinen ziyaret olaylarıyla işletme başına bir kez eğitir. En az 20 gözlenmiş dönüş ve dönüş olmayan örnek günler gerekir. Olasılıklar son ziyaretten itibaren 30, 60 ve 120 gün için kümülatiftir. Müşteri geçmişi yetersizse veya takip döneminde kayıt eksiği varsa olasılık hesaplanmaz.

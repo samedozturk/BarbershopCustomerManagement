@@ -18,6 +18,8 @@ from shop_forecast import DAY
 
 HORIZON = 120
 MIN_TIMING_RETURNS = 40
+MIN_PROBABILITY_RETURNS = 20
+PROBABILITY_HORIZONS = (30, 60, HORIZON)
 MAX_MEDIAN_DIFFERENCE_DAYS = 7
 
 
@@ -74,12 +76,16 @@ def fit_return_timing(rows: list[ReturnObservation], test_from: date, as_of: dat
     return model, lower, upper
 
 
-def estimate_customer(latest: ReturnObservation | None, as_of: date, timing=None) -> dict:
+def estimate_customer(latest: ReturnObservation | None, as_of: date, timing=None,
+                      distribution: np.ndarray | None = None) -> dict:
     if latest is None or len(latest.prior_intervals) < 2:
-        return {"method": None, "status": "insufficient_history"}
+        return {"method": None, "status": "insufficient_history", "probabilities": None}
     if not latest.returned and latest.duration < (as_of - latest.day).days:
-        return {"method": None, "status": "missing_records"}
+        return {"method": None, "status": "missing_records", "probabilities": None}
 
+    probabilities = None if distribution is None else {
+        str(horizon): round(float(distribution[horizon - 1]), 4) for horizon in PROBABILITY_HORIZONS
+    }
     method = "median"
     low, point, high = quantiles(latest.prior_intervals, n=4, method="inclusive")
     if timing is not None and frequent_segment(latest.prior_intervals) == "regular":
@@ -94,11 +100,11 @@ def estimate_customer(latest: ReturnObservation | None, as_of: date, timing=None
     estimate = latest.day + round(point) * DAY
     upper_day = latest.day + ceil(high) * DAY
     if upper_day < as_of:
-        return {"method": method, "status": "estimate_elapsed"}
+        return {"method": method, "status": "estimate_elapsed", "probabilities": probabilities}
     return {
         "method": method, "status": "available",
         "estimated_date": estimate.isoformat() if estimate >= as_of else None,
-        "from": max(as_of, lower_day).isoformat(), "through": upper_day.isoformat(),
+        "from": max(as_of, lower_day).isoformat(), "through": upper_day.isoformat(), "probabilities": probabilities,
     }
 
 
@@ -126,6 +132,23 @@ def training_labels(row: ReturnObservation, test_from: date) -> list[bool]:
     if duration <= 0:
         return []
     return [False] * (duration - 1) + [row.returned and duration == row.duration]
+
+
+def fit_return_probability(rows: list[ReturnObservation], as_of: date) -> HistGradientBoostingClassifier | None:
+    training, labels = [], []
+    for row in rows:
+        if outcomes := training_labels(row, as_of):
+            training.extend(daily_features(row, len(outcomes)))
+            labels.extend(outcomes)
+    if sum(labels) < MIN_PROBABILITY_RETURNS or all(labels):
+        return None
+    return fit_daily_probability(training, labels)
+
+
+def fit_daily_probability(training: list[tuple], labels: list[bool]) -> HistGradientBoostingClassifier:
+    return HistGradientBoostingClassifier(
+        categorical_features=[1, 2], max_leaf_nodes=15, max_iter=100, early_stopping=False, random_state=0,
+    ).fit(np.asarray(training), labels)
 
 
 def predict_distribution(model: HistGradientBoostingClassifier, rows: list[ReturnObservation]) -> np.ndarray:
@@ -173,9 +196,7 @@ def evaluate(
     if not test or not any(labels) or all(labels):
         raise ValueError("Eğitim ve test için yeterli ziyaret geçmişi yok.")
 
-    model = HistGradientBoostingClassifier(
-        categorical_features=[1, 2], max_leaf_nodes=15, max_iter=100, early_stopping=False, random_state=0,
-    ).fit(np.asarray(training), labels)
+    model = fit_daily_probability(training, labels)
     distributions = predict_distribution(model, test)
     timing_model = fit_timing(regular_training)
     segments = {

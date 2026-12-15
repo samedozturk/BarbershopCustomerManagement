@@ -269,6 +269,8 @@ Komut bugünden başlayan 1 ve 30 günlük işletme tahminlerini, yarının gün
 
 Mobildeki 1 ve 30 günlük işletme tahmininde gelir, son 28 tamamlanmış günün gelir paylarına göre çalışanlara dağıtılır. Bu dağıtım mevcut işletme tahminini kullanır. Çalışanlara atanmamış ziyaretlerin payı ayrı gösterilir.
 
+Müşteri dönüş tahmini, yeterli veri varsa son ziyaretten itibaren 30, 60 ve 120 günlük olasılıkları da yayınlar. İşletme sahibi mobilde bu oranları müşteri profilinde ve Tahminler ekranındaki aday listesinde görebilir.
+
 Yerel PostgreSQL çalışırken, yukarıdaki Python ortamıyla işletmenin kendi ziyaretlerinden 1, 7 ve 30 günlük tahmin alabilirsin. Komut bugünden başlayan dönemlerin ziyaret sayısı ve toplam geliri için nokta tahmini ve aralık döndürür. Gelir kuruş cinsindendir. İsteğe bağlı `--start` ile ileri bir tarih seçebilirsin.
 
 ```bash

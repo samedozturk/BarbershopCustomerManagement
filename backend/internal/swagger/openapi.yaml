@@ -674,6 +674,28 @@ paths:
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme bulunamadı veya aktif üyelik gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/customers/return-candidates:
+    get:
+      tags: [Forecasts]
+      summary: Geri dönüş tahmini bulunan müşterileri olasılık sırasıyla listeler
+      description: Aktif işletme üyeleri erişebildiği müşterileri görür. Olasılıklar son ziyaretten itibaren ölçülür.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: horizon, in: query, schema: { type: integer, enum: [30, 60, 120], default: 30 } }
+        - { name: limit, in: query, schema: { type: integer, minimum: 1, maximum: 50, default: 20 } }
+      responses:
+        '200':
+          description: Güncel, kullanılabilir tahmini olan müşteriler
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: '#/components/schemas/ReturnCandidate' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya aktif üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/customers/{customerID}/forecasts/return:
     get:
       tags: [Forecasts]
@@ -704,6 +726,7 @@ paths:
                       estimated_date: { type: string, format: date, nullable: true }
                       from: { type: string, format: date }
                       through: { type: string, format: date }
+                      probabilities: { $ref: '#/components/schemas/ReturnProbabilities' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: Müşteri bulunamadı veya aynı işletmede aktif üyelik gerekli }
@@ -1132,6 +1155,29 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    ReturnProbabilities:
+      type: object
+      nullable: true
+      description: Son ziyaretten itibaren kümülatif geri dönüş olasılığı. Yeterli veri yoksa null.
+      required: ['30', '60', '120']
+      properties:
+        '30': { type: number, minimum: 0, maximum: 1 }
+        '60': { type: number, minimum: 0, maximum: 1 }
+        '120': { type: number, minimum: 0, maximum: 1 }
+    ReturnCandidate:
+      type: object
+      required: [customer_id, name, phone, segment, status, probabilities, estimated_date, from, through, generated_at]
+      properties:
+        customer_id: { type: integer, format: int64 }
+        name: { type: string }
+        phone: { type: string, nullable: true }
+        segment: { type: string, enum: [insufficient, frequent, regular, at_risk, lost] }
+        status: { type: string, enum: [available] }
+        probabilities: { $ref: '#/components/schemas/ReturnProbabilities' }
+        estimated_date: { type: string, format: date, nullable: true }
+        from: { type: string, format: date }
+        through: { type: string, format: date }
+        generated_at: { type: string, format: date-time }
     WeeklyAlert:
       type: object
       required: [week_start, visits_below_expected, visits_above_expected, revenue_below_expected, revenue_above_expected, forecast, actual, notified_at, seen_at, seen]

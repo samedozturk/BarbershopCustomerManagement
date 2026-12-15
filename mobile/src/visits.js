@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useBackAction } from './navigation';
 import { money, parseApiTime, query, time } from './api';
-import { Api, Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Title, confirm, useAction, useLoad } from './ui';
+import { Api, Box, Button, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 
 function phoneDigits(input) {
   let digits = input.replace(/\D/g, '');
@@ -35,6 +35,38 @@ const segmentLabels = {
   lost: 'Kayıp',
   insufficient: 'Yetersiz geçmiş',
 };
+
+const returnHorizons = [30, 60, 120];
+const formatProbability = value => Number(value).toLocaleString('tr-TR', { style: 'percent', maximumFractionDigits: 1 });
+
+function ReturnProbabilities({ probabilities }) {
+  const colors = useContext(Theme);
+  if (!probabilities) return <Label muted>Geri dönüş olasılığı için yeterli veri yok.</Label>;
+  return <Stack>
+    <Label muted>Son ziyaretten itibaren geri dönüş olasılığı</Label>
+    {returnHorizons.map(days => <Stack key={days}>
+      <Label size={14}>{days} gün · {formatProbability(probabilities[days])}</Label>
+      <View accessible={false} style={{ height: 5, borderRadius: 3, backgroundColor: colors.border }}>
+        <View style={{ height: 5, borderRadius: 3, width: (probabilities[days] * 100) + '%', backgroundColor: colors.accent }} />
+      </View>
+    </Stack>)}
+  </Stack>;
+}
+
+export function ReturnCandidates({ prefix, go }) {
+  const [horizon, setHorizon] = useState(30);
+  const candidates = useLoad(prefix + '/customers/return-candidates?' + query({ horizon }));
+  return <Section title="Geri gelmesi beklenenler">
+    <Label muted>Son ziyaretten itibaren</Label>
+    <Row>{returnHorizons.map(days => <Button key={days} title={days + ' gün'}
+      selected={horizon === days} onPress={() => setHorizon(days)} />)}</Row>
+    <Result load={candidates}>{items => items.length ? items.map(customer => (
+      <Button key={customer.customer_id} title={[
+        customer.name, segmentLabels[customer.segment], formatProbability(customer.probabilities[horizon]),
+      ].filter(Boolean).join(' · ')} onPress={() => go('customers', { customerID: customer.customer_id })} />
+    )) : <Label muted>Bu aralık için geri dönüş tahmini bulunan müşteri yok.</Label>}</Result>
+  </Section>;
+}
 
 function CustomerSegment({ customer }) {
   const label = segmentLabels[customer.segment];
@@ -159,6 +191,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload 
         {data.forecast.estimated_date && <Label>Tahmini tarih · {data.forecast.estimated_date}</Label>}
         <Label>Beklenen aralık · {data.forecast.from} – {data.forecast.through}</Label>
         <Label muted>{data.forecast.method === 'median' ? 'Geçmiş ziyaret aralıklarına göre' : 'Dönüş zamanlama modeline göre'}</Label>
+        <ReturnProbabilities probabilities={data.forecast.probabilities} />
       </Box> : <Label muted>{returnStates[data.status] ?? returnStates.unavailable}</Label>}</Result>
     </Section>}
     <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile} /></Section>

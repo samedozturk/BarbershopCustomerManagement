@@ -182,5 +182,72 @@ func TestCustomerProfiles(t *testing.T) {
 		t.Fatalf("foreign customer data appeared in segment filter: %+v", external)
 	}
 	request("GET", customers+"?segment=invalid", owner, "", 400)
+
+	var forecastCount int
+	err = db.QueryRow(t.Context(), `
+		WITH saved AS (
+			INSERT INTO customer_return_forecasts (business_id, customer_id, revision, result, generated_at)
+			SELECT c.business_id, c.id, COALESCE(r.revision, 0) + CASE WHEN c.name = 'Risk' THEN 1 ELSE 0 END,
+				jsonb_build_object(
+					'status', 'available', 'method', 'median', 'estimated_date', '2100-01-10', 'from', '2100-01-01',
+					'through', CASE WHEN c.name = 'Lost A' THEN '2000-01-01' ELSE '2100-01-15' END,
+					'probabilities', CASE c.name
+						WHEN 'Frequent' THEN '{"30":0.4,"60":0.9,"120":0.96}'::jsonb
+						WHEN 'Regular' THEN '{"30":0.6,"60":0.7,"120":0.91}'::jsonb
+						WHEN 'Lost B' THEN NULL ELSE '{"30":0.8,"60":0.9,"120":1.0}'::jsonb
+					END
+				), now()
+			FROM customers c LEFT JOIN customer_forecast_revisions r
+				ON r.business_id = c.business_id AND r.customer_id = c.id
+			WHERE c.business_id = $1 AND c.name <> 'Same day'
+			RETURNING 1
+		)
+		SELECT count(*) FROM saved`, shopID).Scan(&forecastCount)
+	if err != nil || forecastCount != 6 {
+		t.Fatalf("return forecasts were not seeded: %d, %v", forecastCount, err)
+	}
+	candidates := customers + "/return-candidates"
+	readCandidates := func(path, token string, status int) []struct {
+		Name, Segment string
+		Probabilities map[string]float64
+	} {
+		t.Helper()
+		req := httptest.NewRequest("GET", "/api"+path, nil)
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("return candidates returned %d, want %d", rec.Code, status)
+		}
+		var items []struct {
+			Name, Segment string
+			Probabilities map[string]float64
+		}
+		if status == 200 {
+			if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil || items == nil {
+				t.Fatalf("invalid return candidate list: %s, %v", rec.Body, err)
+			}
+		}
+		return items
+	}
+	ranked := readCandidates(candidates, owner, 200)
+	if len(ranked) != 2 || ranked[0].Name != "Regular" || ranked[1].Name != "Frequent" ||
+		ranked[1].Probabilities["30"] != 0.4 || ranked[1].Segment != "frequent" {
+		t.Fatalf("30-day ranking included outdated results or used an incorrect segment: %+v", ranked)
+	}
+	ranked = readCandidates(candidates+"?horizon=60&limit=1", owner, 200)
+	if len(ranked) != 1 || ranked[0].Name != "Frequent" {
+		t.Fatalf("60-day ranking or limit is incorrect: %+v", ranked)
+	}
+	ranked = readCandidates(candidates, employee, 200)
+	if len(ranked) != 1 || ranked[0].Name != "Frequent" || ranked[0].Segment != "insufficient" {
+		t.Fatalf("employee candidate list escaped its customer or visit scope: %+v", ranked)
+	}
+	if len(readCandidates(foreignShop+"/customers/return-candidates", colleague, 200)) != 0 {
+		t.Fatal("return candidates crossed the business boundary")
+	}
+	readCandidates(foreignShop+"/customers/return-candidates", employee, 404)
+	readCandidates(candidates+"?horizon=15", owner, 400)
+	readCandidates(candidates+"?limit=51", owner, 400)
 	request("DELETE", shop, owner, "", 204)
 }
