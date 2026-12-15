@@ -418,6 +418,10 @@ paths:
           required: false
           schema: { type: string, maxLength: 100 }
           description: İsteğe bağlı arama metni
+        - name: segment
+          in: query
+          schema: { type: string, enum: [insufficient, frequent, regular, at_risk, lost] }
+          description: Müşterileri segmentle filtreler. Boş veya verilmemişse tüm segmentler döner.
         - name: page
           in: query
           required: false
@@ -1203,6 +1207,9 @@ components:
         name: { type: string }
         phone: { type: string, nullable: true }
         created_at: { type: string, format: date-time }
+        segment: { type: string, enum: [insufficient, frequent, regular, at_risk, lost] }
+        last_visit_at: { type: string, format: date-time, nullable: true }
+        days_since_last_visit: { type: integer, minimum: 0, nullable: true, description: Son ziyaretten beri geçen İstanbul takvim günü sayısı }
     CustomerPage:
       type: object
       properties:

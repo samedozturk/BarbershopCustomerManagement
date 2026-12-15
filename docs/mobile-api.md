@@ -34,9 +34,9 @@ Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği gö
 
 | Bağlandı | Uç | Ekran ve davranış |
 |---|---|---|
-| [x] | `GET /api/businesses/{businessID}/customers` | Müşteri arama ve seçim. `q` ad veya telefon arar. Sayfalıdır. |
+| [x] | `GET /api/businesses/{businessID}/customers` | `q` ad veya telefon arar. `segment` ile filtrelenebilir. Sayfa toplamı filtreyle eşleşen kayıt sayısıdır. |
 | [x] | `POST /api/businesses/{businessID}/customers` | Ziyaret oluşturmadan profil ekler. `name` zorunludur, boş veya `null` telefon isteğe bağlıdır. Başarıda `201` ve müşteri profili döner. |
-| [x] | `GET /api/businesses/{businessID}/customers/{customerID}` | Müşteri detayını güncel veriden yükler. Silinmiş veya erişilemeyen profiller için `404` döner. |
+| [x] | `GET /api/businesses/{businessID}/customers/{customerID}` | Müşteri detayını, segmenti ve son ziyaret bilgisini güncel veriden yükler. Silinmiş veya erişilemeyen profiller için `404` döner. |
 | [x] | `PUT /api/businesses/{businessID}/customers/{customerID}` | Üye müşterinin `name` ve `phone` bilgilerini günceller. Boş veya `null` telefon numarayı temizler. |
 | [x] | `DELETE /api/businesses/{businessID}/customers/{customerID}` | Sahip müşteri profilini anonimleştirir. Ziyaret ve gelir geçmişi korunur. |
 | [x] | `GET /api/businesses/{businessID}/customers/{customerID}/visits` | Müşteri detayında ziyaret geçmişi. Sayfalıdır. |

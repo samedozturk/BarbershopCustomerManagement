@@ -28,22 +28,56 @@ function validPhone(value) {
   return !value || /^[2-9]\d{9}$/.test(phoneDigits(value));
 }
 
-function CustomerSearch({ prefix, select }) {
+const segmentLabels = {
+  frequent: 'Sık',
+  regular: 'Düzenli',
+  at_risk: 'Riskli',
+  lost: 'Kayıp',
+  insufficient: 'Yetersiz geçmiş',
+};
+
+function CustomerSegment({ customer }) {
+  const label = segmentLabels[customer.segment];
+  if (!label) return null;
+  const days = customer.days_since_last_visit;
+  const lastVisit = days == null ? 'Henüz ziyaret kaydı yok' : days === 0 ? 'Son ziyaret bugün' : 'Son ziyaret ' + days + ' gün önce';
+  return <Label muted size={13}>{label} · {lastVisit}</Label>;
+}
+
+function CustomerSearch({ prefix, select, showSegments = false }) {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
+  const [segment, setSegment] = useState('');
   useEffect(() => {
     const timer = setTimeout(() => { setSearch(input.trim()); setPage(1); }, 300);
     return () => clearTimeout(timer);
   }, [input]);
-  const list = useLoad(prefix + '/customers?' + query({ q: search, page }));
+  const list = useLoad(prefix + '/customers?' + query({ q: search, segment, page }));
   return <>
     <Field label="Müşteri ara" placeholder="Ad veya telefon" value={input} onChangeText={setInput} />
+    {showSegments && <Row>
+      {[['', 'Tümü'], ...Object.entries(segmentLabels)].map(([key, label]) => (
+        <Button key={key} title={label} selected={segment === key} onPress={() => {
+          setSegment(key);
+          setPage(1);
+        }} />
+      ))}
+    </Row>}
     <Result load={list}>{data => <>
       {!data.items?.length && <Label muted>Müşteri bulunamadı.</Label>}
-      {data.items?.map(customer => <Button key={customer.customer_id}
-        title={customer.phone ? customer.name + ' · ' + customer.phone : customer.name}
-        onPress={() => select(customer)} />)}
+      {data.items?.map(customer => showSegments
+        ? <Pressable key={customer.customer_id} accessibilityRole="button" onPress={() => select(customer)}
+            style={({ pressed }) => ({ opacity: pressed ? 0.75 : 1 })}>
+            <Box>
+              <Label bold>{customer.name}</Label>
+              {customer.phone && <Label muted>{customer.phone}</Label>}
+              <CustomerSegment customer={customer} />
+            </Box>
+          </Pressable>
+        : <Button key={customer.customer_id}
+            title={customer.phone ? customer.name + ' · ' + customer.phone : customer.name}
+            onPress={() => select(customer)} />)}
       <Pagination data={data} setPage={setPage} />
     </>}</Result>
   </>;
@@ -59,7 +93,7 @@ export function Customers({ prefix, owner, go, customerID, message }) {
     <Title>Müşteriler</Title>
     {message && <Label accessibilityRole="alert">{message}</Label>}
     <Row><Button primary title="Müşteri ekle" onPress={() => go('customer-form')} /></Row>
-    <CustomerSearch prefix={prefix} select={customer => go('customers', { customerID: customer.customer_id })} />
+    <CustomerSearch prefix={prefix} showSegments select={customer => go('customers', { customerID: customer.customer_id })} />
   </Screen>;
 }
 
@@ -105,6 +139,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload 
     <Title>{profile.name}</Title>
     {message && <Label accessibilityRole="alert">{message}</Label>}
     {profile.phone && <Label muted>{profile.phone}</Label>}
+    <CustomerSegment customer={profile} />
     <Row>
       <Button primary title="Yeni ziyaret" onPress={() => go('form', { customer: profile })} />
       <Button title="Bilgileri düzenle" selected={editing} onPress={() => setEditing(!editing)} />

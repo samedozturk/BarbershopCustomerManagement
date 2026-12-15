@@ -2,6 +2,7 @@ package customers
 
 import (
 	"context"
+	_ "embed"
 	"errors"
 
 	"github.com/jackc/pgx/v5"
@@ -27,8 +28,11 @@ const visibleCustomer = `(m.role = 'owner' OR c.created_by_membership_id = m.id 
 	SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
 	AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL))`
 
+//go:embed segment.sql
+var segmentSQL string
+
 func (h *Handler) create(ctx context.Context, businessID, userID int64, input customerInput) (customer, error) {
-	var item customer
+	item := customer{Segment: "insufficient"}
 	err := h.db.QueryRow(ctx, `
 		WITH member AS (
 			SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2
@@ -44,47 +48,50 @@ func (h *Handler) create(ctx context.Context, businessID, userID int64, input cu
 func (h *Handler) get(ctx context.Context, businessID, userID, customerID int64) (customer, error) {
 	var item customer
 	err := h.db.QueryRow(ctx, `
-		SELECT c.id, c.name, c.phone, c.created_at::text
+		SELECT c.id, c.name, c.phone, c.created_at::text, s.segment, s.last_visit_at, s.days_since_last_visit
 		FROM customers c JOIN business_memberships m ON m.business_id = c.business_id
+		`+segmentSQL+`
 		WHERE c.business_id = $1 AND m.user_id = $2 AND c.id = $3
 		AND m.removed_at IS NULL AND c.deleted_at IS NULL AND `+visibleCustomer, businessID, userID, customerID).
-		Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt)
+		Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt, &item.Segment, &item.LastVisitAt, &item.DaysSinceLastVisit)
 	return item, err
 }
 
-func (h *Handler) search(ctx context.Context, businessID, userID int64, query string, page, pageSize int64) (customerPage, error) {
-	result := customerPage{Items: []customer{}, Page: page, PageSize: pageSize}
-	var member bool
-	if err := h.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL)`, businessID, userID).Scan(&member); err != nil {
-		return result, err
-	}
-	if !member {
+func (h *Handler) search(ctx context.Context, businessID, userID int64, query, segment string, page, pageSize int64) (customerPage, error) {
+	var result customerPage
+	err := h.db.QueryRow(ctx, `
+		WITH member AS (
+			SELECT business_id, id, role FROM business_memberships
+			WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL
+		), visible AS (
+			SELECT c.* FROM customers c JOIN member m USING (business_id)
+			WHERE c.deleted_at IS NULL
+			AND ($3 = '' OR c.name ILIKE '%' || $3 || '%' OR COALESCE(c.phone, '') ILIKE '%' || $3 || '%')
+			AND `+visibleCustomer+`
+		), candidates AS (
+			SELECT * FROM visible ORDER BY name, id
+			LIMIT CASE WHEN $4 = '' THEN $6::bigint END
+			OFFSET CASE WHEN $4 = '' THEN $7::bigint ELSE 0 END
+		), profiles AS (
+			SELECT c.id AS customer_id, c.name, c.phone, c.created_at::text AS created_at,
+				s.segment, s.last_visit_at, s.days_since_last_visit
+			FROM candidates c JOIN member m USING (business_id)
+			`+segmentSQL+`
+			WHERE $4 = '' OR s.segment = $4
+		), selected AS (
+			SELECT * FROM profiles ORDER BY name, customer_id
+			LIMIT $6 OFFSET CASE WHEN $4 = '' THEN 0 ELSE $7 END
+		)
+		SELECT jsonb_build_object(
+			'items', COALESCE((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.name, p.customer_id) FROM selected p), '[]'::jsonb),
+			'page', $5::bigint, 'page_size', $6,
+			'total', CASE WHEN $4 = '' THEN (SELECT count(*) FROM visible) ELSE (SELECT count(*) FROM profiles) END
+		)
+		FROM member`, businessID, userID, query, segment, page, pageSize, (page-1)*pageSize).Scan(&result)
+	if errors.Is(err, pgx.ErrNoRows) {
 		return result, errNotMember
 	}
-	const visible = `
-		FROM customers c
-		JOIN business_memberships m ON m.business_id = c.business_id AND m.user_id = $3 AND m.removed_at IS NULL
-		WHERE c.business_id = $1 AND c.deleted_at IS NULL
-		AND ($2 = '' OR c.name ILIKE '%' || $2 || '%' OR COALESCE(c.phone, '') ILIKE '%' || $2 || '%')
-		AND ` + visibleCustomer
-	if err := h.db.QueryRow(ctx, `SELECT count(*)`+visible, businessID, query, userID).Scan(&result.Total); err != nil {
-		return result, err
-	}
-	offset := (page - 1) * pageSize
-	rows, err := h.db.Query(ctx, `SELECT c.id, c.name, c.phone, c.created_at::text`+visible+`
-		ORDER BY c.name, c.id LIMIT $4 OFFSET $5`, businessID, query, userID, pageSize, offset)
-	if err != nil {
-		return result, err
-	}
-	defer rows.Close()
-	for rows.Next() {
-		var item customer
-		if err := rows.Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt); err != nil {
-			return result, err
-		}
-		result.Items = append(result.Items, item)
-	}
-	return result, rows.Err()
+	return result, err
 }
 
 func (h *Handler) matchFace(ctx context.Context, businessID, userID int64, modelVersion, embedding string) ([]faceCandidate, error) {

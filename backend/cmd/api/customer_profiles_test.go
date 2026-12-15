@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -101,5 +102,85 @@ func TestCustomerProfiles(t *testing.T) {
 	request("DELETE", profile, owner, "", 204)
 	request("GET", profile, owner, "", 404)
 	request("GET", profile, employee, "", 404)
+
+	shopID, err := strconv.ParseInt(strings.TrimPrefix(shop, "/businesses/"), 10, 64)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var visitCount int
+	err = db.QueryRow(t.Context(), `
+		WITH members AS (
+			SELECT m.id, m.business_id, u.email FROM business_memberships m
+			JOIN users u ON u.id = m.user_id WHERE m.business_id = $1::bigint
+		), customers AS (
+			INSERT INTO customers (business_id, name)
+			SELECT $1, name FROM (VALUES ('Frequent'), ('Regular'), ('Risk'), ('Lost A'), ('Lost B'), ('Same day')) n(name)
+			RETURNING business_id, id, name
+		), visits AS (
+			INSERT INTO visits (business_id, customer_id, employee_membership_id, visited_at, cancelled_at)
+			SELECT c.business_id, c.id, m.id,
+				(((statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date - d.days) + time '12:00')
+					AT TIME ZONE 'Europe/Istanbul',
+				CASE WHEN d.cancelled THEN now() END
+			FROM customers c
+			JOIN (VALUES
+				('Frequent', 2, false), ('Frequent', 23, false), ('Frequent', 44, false),
+				('Regular', 2, false), ('Regular', 24, false), ('Regular', 46, false),
+				('Risk', 30, false), ('Risk', 54, false), ('Risk', 78, false),
+				('Lost A', 60, false), ('Lost A', 82, false), ('Lost A', 1, true),
+				('Lost B', 70, false), ('Lost B', 95, false),
+				('Same day', 4, false), ('Same day', 4, false)
+			) d(name, days, cancelled) USING (name)
+			JOIN members m ON m.email = CASE WHEN c.name = 'Frequent' AND d.days = 23 THEN $2 ELSE $3 END
+			RETURNING 1
+		)
+		SELECT count(*) FROM visits`,
+		shopID, fmt.Sprintf("employee-%d@example.test", stamp),
+		fmt.Sprintf("owner-%d@example.test", stamp)).Scan(&visitCount)
+	if err != nil || visitCount != 16 {
+		t.Fatalf("segment visits were not seeded: %d, %v", visitCount, err)
+	}
+	wantSegments := map[string]string{
+		"Frequent": "frequent", "Regular": "regular", "Risk": "at_risk",
+		"Lost A": "lost", "Lost B": "lost", "Same day": "insufficient",
+	}
+	items := request("GET", customers, owner, "", 200)["items"].([]any)
+	if len(items) != len(wantSegments) {
+		t.Fatalf("customer list including a deleted profile: %+v", items)
+	}
+	for _, raw := range items {
+		item := raw.(map[string]any)
+		if item["segment"] != wantSegments[item["name"].(string)] {
+			t.Fatalf("incorrect customer segment: %+v", item)
+		}
+		profilePath := fmt.Sprintf("%s/%v", customers, item["customer_id"])
+		detail := request("GET", profilePath, owner, "", 200)
+		detailVisit, detailErr := time.Parse(time.RFC3339, fmt.Sprint(detail["last_visit_at"]))
+		listVisit, listErr := time.Parse(time.RFC3339, fmt.Sprint(item["last_visit_at"]))
+		if detail["segment"] != item["segment"] || detail["days_since_last_visit"] != item["days_since_last_visit"] ||
+			detailErr != nil || listErr != nil || !detailVisit.Equal(listVisit) {
+			t.Fatalf("customer detail and list use different visit history: %+v / %+v", detail, item)
+		}
+		if item["name"] == "Frequent" {
+			mine := request("GET", profilePath, employee, "", 200)
+			if mine["segment"] != "insufficient" || mine["days_since_last_visit"] != float64(23) {
+				t.Fatalf("employee segment used another member's visits: %+v", mine)
+			}
+			request("GET", profilePath, colleague, "", 404)
+		}
+	}
+	lost := request("GET", customers+"?segment=lost&page=2&page_size=1", owner, "", 200)
+	page := lost["items"].([]any)
+	if lost["total"] != float64(2) || len(page) != 1 || page[0].(map[string]any)["name"] != "Lost B" {
+		t.Fatalf("segment filter did not preserve pagination: %+v", lost)
+	}
+	found := request("GET", customers+"?q=Lost+A&segment=lost", owner, "", 200)
+	if found["total"] != float64(1) || found["items"].([]any)[0].(map[string]any)["days_since_last_visit"] != float64(60) {
+		t.Fatalf("the 60-day boundary or cancellation filter failed: %+v", found)
+	}
+	if external := request("GET", foreignShop+"/customers?segment=lost", colleague, "", 200); external["total"] != float64(0) {
+		t.Fatalf("foreign customer data appeared in segment filter: %+v", external)
+	}
+	request("GET", customers+"?segment=invalid", owner, "", 400)
 	request("DELETE", shop, owner, "", 204)
 }

@@ -76,6 +76,8 @@ Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 ist
 
 `POST /api/businesses/{businessID}/customers` ziyaret oluşturmadan müşteri ekler. `GET /api/businesses/{businessID}/customers/{customerID}` güncel profili getirir. İşletme sahibi tüm aktif profilleri görür. Çalışan, kendi eklediği profilleri ve iptal edilmemiş ziyaretlerindeki müşterileri görür.
 
+Müşteri listesi ve detayında `segment`, `last_visit_at` ve `days_since_last_visit` döner. Listeyi `?segment=at_risk` gibi bir parametreyle filtreleyebilirsin. Hesaplama kuralları [müşteri kayıtları kararında](docs/decisions/0002-record-lifecycle.md) yer alır.
+
 ### Mobil uygulamayı çalıştırma
 
 Go API'yi başlat, ardından mobil projenin yapılandırmasını oluştur:

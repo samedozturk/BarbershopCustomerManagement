@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+	"time"
 
 	"barbershop/internal/auth"
 
@@ -20,10 +21,13 @@ type Handler struct{ db store }
 func NewHandler(db store) *Handler { return &Handler{db: db} }
 
 type customer struct {
-	ID        int64   `json:"customer_id"`
-	Name      string  `json:"name"`
-	Phone     *string `json:"phone"`
-	CreatedAt string  `json:"created_at"`
+	ID                 int64      `json:"customer_id"`
+	Name               string     `json:"name"`
+	Phone              *string    `json:"phone"`
+	CreatedAt          string     `json:"created_at"`
+	Segment            string     `json:"segment"`
+	LastVisitAt        *time.Time `json:"last_visit_at"`
+	DaysSinceLastVisit *int       `json:"days_since_last_visit"`
 }
 
 type customerInput struct {
@@ -118,12 +122,19 @@ func (h *Handler) Search() http.Handler {
 			writeError(w, http.StatusBadRequest, "search query is too long")
 			return
 		}
+		segment := r.URL.Query().Get("segment")
+		switch segment {
+		case "", "insufficient", "frequent", "regular", "at_risk", "lost":
+		default:
+			writeError(w, http.StatusBadRequest, "invalid customer segment")
+			return
+		}
 		page, pageSize, err := parsePagination(r)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "page must be positive and page_size must be between 1 and 50")
 			return
 		}
-		items, err := h.search(r.Context(), businessID, userID, query, page, pageSize)
+		items, err := h.search(r.Context(), businessID, userID, query, segment, page, pageSize)
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
 			return
