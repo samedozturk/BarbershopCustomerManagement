@@ -8,10 +8,11 @@ import (
 )
 
 var (
-	errNotMember    = errors.New("business membership required")
-	errNotFound     = errors.New("service session or related record not found")
-	errNotPending   = errors.New("service session is not pending")
-	errInvalidInput = errors.New("invalid confirmation input")
+	errCameraNotAssigned = errors.New("camera has no active barber assignment")
+	errNotMember         = errors.New("business membership required")
+	errNotFound          = errors.New("service session or related record not found")
+	errNotPending        = errors.New("service session is not pending")
+	errInvalidInput      = errors.New("invalid confirmation input")
 )
 
 type service struct{ repo repository }
@@ -44,6 +45,10 @@ func (s service) createSession(ctx context.Context, businessID, userID int64, in
 	if businessID < 1 || userID < 1 {
 		return 0, errNotMember
 	}
+	cameraKey := strings.TrimSpace(input.CameraKey)
+	if cameraKey == "" || len([]rune(cameraKey)) > 100 {
+		return 0, errInvalidInput
+	}
 	startedAt, err := time.Parse(time.RFC3339, input.StartedAt)
 	if err != nil {
 		return 0, errInvalidInput
@@ -55,7 +60,7 @@ func (s service) createSession(ctx context.Context, businessID, userID int64, in
 	if input.SuggestedCustomerID != nil && *input.SuggestedCustomerID < 1 {
 		return 0, errInvalidInput
 	}
-	return s.repo.createSession(ctx, businessID, userID, startedAt, endedAt, input.SuggestedCustomerID)
+	return s.repo.createSession(ctx, businessID, userID, startedAt, endedAt, cameraKey, input.SuggestedCustomerID)
 }
 
 func (s service) confirmSession(ctx context.Context, businessID, userID, sessionID int64, input confirmInput) (int64, error) {

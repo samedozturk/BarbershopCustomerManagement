@@ -37,14 +37,22 @@ func TestVisitStatistics(t *testing.T) {
 		}
 		return w.Body.Bytes()
 	}
-	var owner struct {
+	type account struct {
 		ID    int64  `json:"user_id"`
 		Token string `json:"token"`
+		Email string
 	}
-	creds := fmt.Sprintf(`{"email":"stats-%d@example.test","password":"LifecyclePassword123!"}`, time.Now().UnixNano())
-	if err := json.Unmarshal(request("POST", "/auth/register", creds, "", 201), &owner); err != nil {
-		t.Fatal(err)
+	stamp := time.Now().UnixNano()
+	register := func(role string) account {
+		t.Helper()
+		user := account{Email: fmt.Sprintf("stats-%s-%d@example.test", role, stamp)}
+		creds := fmt.Sprintf(`{"email":%q,"password":"LifecyclePassword123!"}`, user.Email)
+		if err := json.Unmarshal(request("POST", "/auth/register", creds, "", 201), &user); err != nil {
+			t.Fatal(err)
+		}
+		return user
 	}
+	owner, employee, formerEmployee := register("owner"), register("employee"), register("former")
 	var businessID, foreignID int64
 	err = db.QueryRow(t.Context(), `
 		WITH business AS (
@@ -98,6 +106,39 @@ func TestVisitStatistics(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	var employeeMembership, formerMembership int64
+	err = db.QueryRow(t.Context(), `
+		WITH employee AS (
+			INSERT INTO business_memberships (business_id, user_id, role)
+			VALUES ($1, $2, 'employee') RETURNING id
+		), former_employee AS (
+			INSERT INTO business_memberships (business_id, user_id, role, removed_at)
+			VALUES ($1, $3, 'employee', now()) RETURNING id
+		), assigned AS (
+			UPDATE visits
+			SET employee_membership_id = CASE
+				WHEN visited_at = '2026-03-02T21:15:00Z' THEN former_employee.id
+				ELSE employee.id END
+			FROM employee, former_employee
+			WHERE business_id = $1 AND visited_at IN (
+				'2026-01-10T21:15:00Z', '2026-02-28T21:15:00Z', '2026-03-02T21:15:00Z', '2026-03-03T22:00:00Z'
+			)
+		), foreign_customer AS (
+			INSERT INTO customers (business_id, name) VALUES ($4, 'Other customer') RETURNING id
+		), foreign_service AS (
+			INSERT INTO services (business_id, name, current_price) VALUES ($4, 'Other service', 500) RETURNING id
+		), foreign_visit AS (
+			INSERT INTO visits (business_id, customer_id, visited_at)
+			SELECT $4, id, '2026-03-02T20:00:00Z' FROM foreign_customer RETURNING id
+		), foreign_charge AS (
+			INSERT INTO visit_services (business_id, visit_id, service_id, price)
+			SELECT $4, foreign_visit.id, foreign_service.id, 500 FROM foreign_visit CROSS JOIN foreign_service
+		)
+		SELECT employee.id, former_employee.id FROM employee CROSS JOIN former_employee`,
+		businessID, employee.ID, formerEmployee.ID, foreignID).Scan(&employeeMembership, &formerMembership)
+	if err != nil {
+		t.Fatal(err)
+	}
 
 	path := fmt.Sprintf("/businesses/%d/visit-statistics", businessID)
 	period := "?from=2026-03-01&to=2026-03-05"
@@ -108,10 +149,16 @@ func TestVisitStatistics(t *testing.T) {
 		Amount  string `json:"total_amount"`
 		Average string `json:"average_amount"`
 	}
+	type employeeTotal struct {
+		totals
+		MembershipID *int64  `json:"membership_id"`
+		Email        *string `json:"email"`
+	}
 	var stats struct {
-		Current    totals `json:"current_period"`
-		Comparison totals `json:"comparison_period"`
-		Change     totals `json:"change"`
+		Current    totals          `json:"current_period"`
+		Comparison totals          `json:"comparison_period"`
+		Change     totals          `json:"change"`
+		Employees  []employeeTotal `json:"employees"`
 		Daily      []struct {
 			totals
 			Date string `json:"date"`
@@ -140,6 +187,28 @@ func TestVisitStatistics(t *testing.T) {
 	if stats.Current != (totals{4, "410.00", "102.50"}) ||
 		stats.Comparison != (totals{3, "80.00", "26.67"}) || stats.Change != (totals{1, "330.00", "75.83"}) {
 		t.Fatal("period totals should count each visit once and use recorded prices")
+	}
+	if len(stats.Employees) != 3 {
+		t.Fatalf("expected two employees and one unassigned group, got %+v", stats.Employees)
+	}
+	unassigned, active, former := stats.Employees[0], stats.Employees[1], stats.Employees[2]
+	if unassigned.MembershipID != nil || unassigned.Email != nil || unassigned.totals != (totals{2, "190.00", "95.00"}) ||
+		active.MembershipID == nil || *active.MembershipID != employeeMembership ||
+		active.Email == nil || *active.Email != employee.Email || active.totals != (totals{1, "140.00", "140.00"}) ||
+		former.MembershipID == nil || *former.MembershipID != formerMembership ||
+		former.Email == nil || *former.Email != formerEmployee.Email || former.totals != (totals{1, "80.00", "80.00"}) {
+		t.Fatalf("unexpected employee breakdown: %+v", stats.Employees)
+	}
+	var employeeStats struct {
+		Current   totals          `json:"current_period"`
+		Employees []employeeTotal `json:"employees"`
+	}
+	if err := json.Unmarshal(request("GET", path+period, "", employee.Token, 200), &employeeStats); err != nil {
+		t.Fatal(err)
+	}
+	if employeeStats.Current != (totals{1, "140.00", "140.00"}) ||
+		employeeStats.Employees == nil || len(employeeStats.Employees) != 0 {
+		t.Fatalf("employee should see only their own total and no breakdown: %+v", employeeStats)
 	}
 	if len(stats.Daily) != 4 || stats.Daily[0].Date != "2026-03-01" || stats.Daily[0].Amount != "140.00" ||
 		stats.Daily[3].Visits != 0 || stats.Daily[3].Amount != "0.00" {

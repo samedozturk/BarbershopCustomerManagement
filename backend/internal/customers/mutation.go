@@ -5,8 +5,6 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"strconv"
-	"strings"
 
 	"github.com/jackc/pgx/v5"
 )
@@ -17,38 +15,29 @@ func (h *Handler) ChangeCustomer() http.Handler {
 		if !ok {
 			return
 		}
-		customerID, err := strconv.ParseInt(r.PathValue("customerID"), 10, 64)
-		if err != nil || customerID < 1 {
-			writeError(w, http.StatusBadRequest, "invalid customer id")
+		customerID, ok := readCustomerID(w, r)
+		if !ok {
 			return
 		}
+		var err error
 
 		var id int64
 		if r.Method == http.MethodDelete {
 			err = h.deleteCustomer(r.Context(), businessID, userID, customerID)
 		} else {
-			var input struct {
-				Name  string  `json:"name"`
-				Phone *string `json:"phone"`
-			}
-			if !decodeJSON(w, r, &input) || strings.TrimSpace(input.Name) == "" {
-				writeError(w, http.StatusBadRequest, "customer name is required")
+			input, ok := readCustomerInput(w, r)
+			if !ok {
 				return
-			}
-			if input.Phone != nil {
-				phone := strings.TrimSpace(*input.Phone)
-				input.Phone = &phone
 			}
 			err = h.db.QueryRow(r.Context(), `
 				WITH member AS (
 					SELECT id, role FROM business_memberships WHERE business_id = $1 AND user_id = $2
 						AND removed_at IS NULL FOR SHARE
 				)
-				UPDATE customers SET name = $4, phone = NULLIF($5::text, '')
-				WHERE business_id = $1 AND id = $3 AND deleted_at IS NULL AND EXISTS (SELECT 1 FROM member m WHERE m.role = 'owner' OR EXISTS (
-					SELECT 1 FROM visits v WHERE v.business_id = customers.business_id AND v.customer_id = customers.id
-					AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL))
-				RETURNING id`, businessID, userID, customerID, strings.TrimSpace(input.Name), input.Phone).Scan(&id)
+				UPDATE customers c SET name = $4, phone = NULLIF($5::text, '')
+				WHERE c.business_id = $1 AND c.id = $3 AND c.deleted_at IS NULL
+				AND EXISTS (SELECT 1 FROM member m WHERE `+visibleCustomer+`)
+				RETURNING c.id`, businessID, userID, customerID, input.Name, input.Phone).Scan(&id)
 		}
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):

@@ -388,8 +388,7 @@ paths:
         schema: { type: integer, format: int64 }
     get:
       tags: [Service sessions]
-      summary: İşletmenin berber onayı bekleyen hizmet oturumlarını listeler
-      description: Atanmamış oturumlar işletme sahibine açıktır.
+      summary: Giriş yapan üyeye atanmış bekleyen hizmet oturumlarını listeler
       security: [{ bearerAuth: [] }]
       responses:
         '200':
@@ -411,7 +410,7 @@ paths:
     get:
       tags: [Customers]
       summary: İnsan kullanımı için müşterileri ada veya telefona göre arayıp sayfalı döndürür
-      description: İşletme sahibi tüm müşterileri, çalışan kendi iptal edilmemiş ziyaretlerinde yer alan müşterileri arar.
+      description: İşletme sahibi tüm müşterileri, çalışan kendi eklediği profilleri ve iptal edilmemiş ziyaretlerinde yer alan müşterileri arar.
       security: [{ bearerAuth: [] }]
       parameters:
         - name: q
@@ -436,6 +435,26 @@ paths:
                 $ref: '#/components/schemas/CustomerPage'
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
+        '404': { description: İşletme bulunamadı veya üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
+    post:
+      tags: [Customers]
+      summary: Ziyaret oluşturmadan müşteri profili ekler
+      description: Aktif üye eklediği profili hemen kullanabilir. Boş telefon null olarak kaydedilir.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerInput' }
+      responses:
+        '201':
+          description: Müşteri oluşturuldu
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
         '404': { description: İşletme bulunamadı veya üyelik gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/customers/{customerID}/visits:
@@ -471,6 +490,47 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme üyeliği veya aynı işletmedeki müşteri bulunamadı }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/alerts:
+    get:
+      tags: [Forecasts]
+      summary: İşletme sahibinin haftalık uyarılarını listeler
+      description: En yeni hafta önce gelir. Görülme durumu üyeliğe özeldir.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: unseen, in: query, schema: { type: boolean, default: false }, description: true ise yalnızca görülmemiş uyarıları listeler }
+      responses:
+        '200':
+          description: Haftalık uyarılar ve görülmemiş uyarı sayısı
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [unseen_count, items]
+                properties:
+                  unseen_count: { type: integer, format: int64, minimum: 0 }
+                  items:
+                    type: array
+                    items: { $ref: '#/components/schemas/WeeklyAlert' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: İşletme bulunamadı veya işletme sahibi yetkisi gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/alerts/{weekStart}/seen:
+    post:
+      tags: [Forecasts]
+      summary: Haftalık uyarıyı işletme sahibi için görüldü olarak işaretler
+      description: Hafta başlangıcı pazartesidir. Tekrar çağrıda ilk görülme zamanı korunur.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: weekStart, in: path, required: true, schema: { type: string, format: date } }
+      responses:
+        '204': { description: Uyarı görüldü olarak kaydedildi }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Uyarı bulunamadı veya işletme sahibi yetkisi gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/forecasts/weekly:
     get:
@@ -556,6 +616,23 @@ paths:
                     properties:
                       visit_count: { $ref: '#/components/schemas/ForecastBounds' }
                       revenue_cents: { $ref: '#/components/schemas/ForecastBounds' }
+                      employee_revenue:
+                        type: array
+                        description: Son 28 tamamlanmış İstanbul gününün kayıtlı gelir paylarına göre dağıtım. Önceki yayınlarda alan bulunmayabilir.
+                        items:
+                          type: object
+                          required: [membership_id, email, share, revenue_cents]
+                          properties:
+                            membership_id: { type: integer, format: int64, nullable: true }
+                            email: { type: string, nullable: true }
+                            share: { type: number, minimum: 0, maximum: 1 }
+                            revenue_cents:
+                              type: object
+                              required: [point, low, high]
+                              properties:
+                                point: { type: integer, format: int64, minimum: 0 }
+                                low: { type: integer, format: int64, minimum: 0 }
+                                high: { type: integer, format: int64, minimum: 0 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme bulunamadı veya aktif sahiplik gerekli }
@@ -666,7 +743,7 @@ paths:
   /api/businesses/{businessID}/visit-statistics:
     get:
       tags: [Visits]
-      summary: Günlük gelir, dönem karşılaştırması, hizmet ve müşteri istatistiklerini döndürür
+      summary: Günlük gelir, dönem karşılaştırması, çalışan, hizmet ve müşteri istatistiklerini döndürür
       description: İstanbul saatine göre başlangıç dahil, bitiş hariçtir. Her dönem en fazla 366 gündür. Varsayılan karşılaştırma seçilen dönemin hemen öncesindeki eşit uzunlukta dönemdir. Sayfalama yalnızca uzun süredir gelmeyen müşterilere uygulanır. İşletme sahibi işletme genelini, çalışan yalnızca kendi ziyaretlerini ve müşterilerini görür.
       security: [{ bearerAuth: [] }]
       parameters:
@@ -775,7 +852,7 @@ paths:
     post:
       tags: [AI integration]
       summary: Tamamlanan AI oturumunu berber onayına sunar
-      description: Başlangıç/bitiş zamanı ve isteğe bağlı müşteri eşleşme önerisi alır. Çağıran kullanıcı JWT üzerinden işletme üyesi olmalıdır.
+      description: İşletme sahibi yetkisiyle çağrılır. Oturum, kayıt anında kameraya atanmış aktif üyeye yönlendirilir.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -793,7 +870,8 @@ paths:
                   session_id: { type: integer, format: int64 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
-        '404': { description: İşletme üyeliği veya önerilen müşteri bulunamadı }
+        '404': { description: İşletme sahibi yetkisi veya önerilen müşteri bulunamadı }
+        '409': { description: Kameranın aktif berber ataması yok }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/service-sessions/{sessionID}/confirm:
     parameters:
@@ -808,7 +886,7 @@ paths:
     post:
       tags: [Service sessions]
       summary: Oturumu onaylayıp ziyaret ve hizmet kayıtlarını oluşturur
-      description: Müşteri, aktif hizmetler ve çalışan üyeliği aynı işletmeden doğrulanır; çalışan kimliği JWT üzerinden alınır ve tüm kayıtlar tek transaction içinde yazılır.
+      description: Yalnızca oturumun atandığı aktif üye onaylayabilir. Ziyaret ve hizmet tutarları bu üyeye kaydedilir.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -826,7 +904,7 @@ paths:
                   visit_id: { type: integer, format: int64 }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
-        '404': { description: Oturum, müşteri veya aktif hizmet bulunamadı }
+        '404': { description: Üyeye atanmış oturum, müşteri veya aktif hizmet bulunamadı }
         '409': { description: Oturum artık beklemede değil }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss:
@@ -842,11 +920,12 @@ paths:
     post:
       tags: [Service sessions]
       summary: Hatalı algılanan bekleyen oturumu reddeder
+      description: Yalnızca oturumun atandığı aktif üye reddedebilir.
       security: [{ bearerAuth: [] }]
       responses:
         '204': { description: Oturum reddedildi }
         '401': { description: Giriş gerekli veya token geçersiz }
-        '404': { description: Oturum bulunamadı veya üyelik gerekli }
+        '404': { description: Üyeye atanmış oturum bulunamadı }
         '409': { description: Oturum artık beklemede değil }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/invitations/accept:
@@ -936,6 +1015,21 @@ paths:
         in: path
         required: true
         schema: { type: integer, format: int64, minimum: 1 }
+    get:
+      tags: [Customers]
+      summary: Güncel müşteri profilini okur
+      description: Sahip işletmedeki müşterileri, çalışan kendi eklediği veya iptal edilmemiş ziyaretinde yer alan müşterileri görebilir.
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Müşteri profili
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/CustomerSummary' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Profil bulunamadı veya erişim yok }
+        '500': { $ref: '#/components/responses/ServerError' }
     put:
       tags: [Customers]
       summary: Müşterinin adını ve telefonunu günceller
@@ -944,7 +1038,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: { type: object, required: [name], properties: { name: { type: string, minLength: 1 }, phone: { type: string, nullable: true } } }
+            schema: { $ref: '#/components/schemas/CustomerInput' }
       responses:
         '204': { description: Müşteri güncellendi }
         '400': { $ref: '#/components/responses/BadRequest' }
@@ -1034,6 +1128,32 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    WeeklyAlert:
+      type: object
+      required: [week_start, visits_below_expected, visits_above_expected, revenue_below_expected, revenue_above_expected, forecast, actual, notified_at, seen_at, seen]
+      properties:
+        week_start: { type: string, format: date }
+        visits_below_expected: { type: boolean }
+        visits_above_expected: { type: boolean }
+        revenue_below_expected: { type: boolean }
+        revenue_above_expected: { type: boolean }
+        forecast:
+          type: object
+          required: [visit_low, visit_high, revenue_low_cents, revenue_high_cents]
+          properties:
+            visit_low: { type: integer, format: int64, minimum: 0 }
+            visit_high: { type: integer, format: int64, minimum: 0 }
+            revenue_low_cents: { type: integer, format: int64, minimum: 0 }
+            revenue_high_cents: { type: integer, format: int64, minimum: 0 }
+        actual:
+          type: object
+          required: [visit_count, revenue_cents]
+          properties:
+            visit_count: { type: integer, format: int64, minimum: 0 }
+            revenue_cents: { type: integer, format: int64, minimum: 0 }
+        notified_at: { type: string, format: date-time, nullable: true, description: Uyarının üyelik için kaydedildiği zaman }
+        seen_at: { type: string, format: date-time, nullable: true }
+        seen: { type: boolean }
     ForecastBounds:
       type: object
       required: [point, low, high]
@@ -1070,6 +1190,12 @@ components:
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
+    CustomerInput:
+      type: object
+      required: [name]
+      properties:
+        name: { type: string, minLength: 1 }
+        phone: { type: string, nullable: true }
     CustomerSummary:
       type: object
       properties:
@@ -1125,8 +1251,9 @@ components:
           items: { type: integer, format: int64 }
     ServiceSessionCreate:
       type: object
-      required: [started_at, ended_at]
+      required: [camera_key, started_at, ended_at]
       properties:
+        camera_key: { type: string, minLength: 1, maxLength: 100, description: İşletme içindeki koltuğa atanmış kamera kimliği }
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time }
         suggested_customer_id: { type: integer, format: int64, nullable: true }
@@ -1193,6 +1320,17 @@ components:
               date: { type: string, format: date }
               visit_count: { type: integer, format: int64 }
               total_amount: { type: string }
+        employees:
+          type: array
+          description: İşletme sahibine seçilen dönem için gelir sırasıyla döner. Çalışan hesaplarında boş dizidir. Kapatılan üyeliklerin ziyaretleri ve atanmamış ziyaretler korunur.
+          items:
+            type: object
+            properties:
+              membership_id: { type: integer, format: int64, nullable: true, description: Atanmamış ziyaretlerde null }
+              email: { type: string, nullable: true, description: Atanmamış ziyaretlerde ve silinmiş hesaplarda null }
+              visit_count: { type: integer, format: int64 }
+              total_amount: { type: string, example: '1200.00' }
+              average_amount: { type: string, example: '150.00' }
         services:
           type: array
           items:

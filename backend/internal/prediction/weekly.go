@@ -24,9 +24,8 @@ func Weekly(db *database.DB) http.Handler {
 			return
 		}
 		businessID, err := strconv.ParseInt(r.PathValue("businessID"), 10, 64)
-		week, dateErr := time.Parse(time.DateOnly, r.URL.Query().Get("week_start"))
-		if err != nil || businessID < 1 || dateErr != nil || week.Year() < 1 ||
-			week.Weekday() != time.Monday || week.AddDate(0, 0, 7).Year() > 9999 {
+		week, valid := parseWeek(r.URL.Query().Get("week_start"))
+		if err != nil || businessID < 1 || !valid {
 			writeError(w, http.StatusBadRequest, "use a positive business id and a Monday week_start in YYYY-MM-DD format")
 			return
 		}
@@ -63,6 +62,12 @@ func Weekly(db *database.DB) http.Handler {
 			_, _ = w.Write(response)
 		}
 	})
+}
+
+func parseWeek(value string) (time.Time, bool) {
+	week, err := time.Parse(time.DateOnly, value)
+	return week, err == nil && week.Year() > 0 && week.Weekday() == time.Monday &&
+		week.AddDate(0, 0, 7).Year() <= 9999
 }
 
 func writeError(w http.ResponseWriter, status int, message string) {

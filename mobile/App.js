@@ -5,7 +5,7 @@ import * as SecureStore from 'expo-secure-store';
 import { defaultServer, normalizeServer, request } from './src/api';
 import { Api, Button, Feedback, Field, IconButton, Label, Loading, Row, Screen, ScreenHeader, TabBar, Theme, palettes, useAction } from './src/ui';
 import { Account, BusinessPicker, SignIn } from './src/account';
-import { Customers, Visits, VisitForm, Sessions } from './src/visits';
+import { CustomerForm, Customers, Visits, VisitForm, Sessions } from './src/visits';
 import { Dashboard, Reports } from './src/reports';
 import { Management } from './src/management';
 import { DiagnosticsScreen, ScreenBoundary } from './src/diagnostic-screen';
@@ -69,13 +69,21 @@ function Application() {
       const configured = savedServer ?? defaultServer;
       setServer(configured);
       if (stored && configured) {
+        const connection = new AbortController();
+        const timeout = setTimeout(() => connection.abort(), 5000);
         try {
-          await request('/auth/me', { token: stored, server: configured });
+          await request('/auth/me', { token: stored, server: configured, signal: connection.signal });
           setToken(stored);
         } catch (failure) {
+          if (connection.signal.aborted || failure.network || [502, 503, 504].includes(failure.status)) {
+            recordDiagnostic('network_failed');
+            throw Object.assign(new Error('İnternet bağlantınızı veya sunucu adresini kontrol edip tekrar deneyin.'), { network: true });
+          }
           if (failure.status !== 401) throw failure;
           await signOut();
           setNotice('Oturumunuz sona erdi. Tekrar giriş yapın.');
+        } finally {
+          clearTimeout(timeout);
         }
       }
     } catch (failure) {
@@ -130,8 +138,10 @@ function Application() {
       setServer(nextServer);
       setNotice(null);
     }
+    const retry = nextServer === server && error?.network;
     setError(null);
     setEditingServer(false);
+    if (retry) await restore();
   }
 
   const chooseBusiness = useCallback(async nextBusiness => {
@@ -179,7 +189,13 @@ function Application() {
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
           <StatusBar barStyle={activeTheme === 'dark' ? 'light-content' : 'dark-content'} />
           {booting ? <Screen><Loading /></Screen>
-            : error ? <Screen><Feedback error={error} /><Button title="Tekrar dene" onPress={() => restore()} /><Button title="Ayarlar" onPress={() => setSettings(true)} /></Screen>
+            : error ? <Screen>
+              {error.network && <ScreenHeader title="Sunucuya bağlanılamadı" />}
+              <Feedback error={error} />
+              <Button primary title="Tekrar dene" onPress={() => restore()} />
+              {error.network && serverButton}
+              <Button title="Ayarlar" onPress={() => setSettings(true)} />
+            </Screen>
             : !token ? <SignIn signIn={signIn} themeButton={themeButton} serverButton={developmentBuild ? serverButton : null} notice={notice} />
             : !business ? <>
               <View style={layout.header}><Button title="☰" accessibilityLabel="Menüyü aç" onPress={() => setPickerMenu(true)} /></View>
@@ -222,12 +238,17 @@ function ServerSettings({ current, save, close }) {
     <Row>
       <Button title="Kaydet" primary disabled={!address.trim() || action.busy} onPress={() => action.run(async () => {
         const server = normalizeServer(address);
-        const signal = AbortSignal.timeout(5000);
-        const health = await request('/health', { server, signal }).catch(error => {
-          if (signal.aborted) throw new Error('Sunucu yanıt vermedi. IP adresini ve Wi-Fi bağlantısını kontrol edin.');
+        const connection = new AbortController();
+        const timeout = setTimeout(() => connection.abort(), 5000);
+        try {
+          const health = await request('/health', { server, signal: connection.signal });
+          if (health?.status !== 'ok' || health?.database !== 'ok') throw new Error('Go API sağlık kontrolü başarısız oldu.');
+        } catch (error) {
+          if (connection.signal.aborted) throw new Error('Sunucu yanıt vermedi. IP adresini ve Wi-Fi bağlantısını kontrol edin.');
           throw error;
-        });
-        if (health?.status !== 'ok' || health?.database !== 'ok') throw new Error('Go API sağlık kontrolü başarısız oldu.');
+        } finally {
+          clearTimeout(timeout);
+        }
         await save(server);
       })} />
     </Row>
@@ -291,7 +312,7 @@ function Workspace({ business, changeBusiness, signOut, openSettings }) {
   }
 
   function selectTab(name) {
-    if (route.name === name && !route.customer) return;
+    if (route.name === name && !route.customerID) return;
     const entry = { name, id: nextId.current++ };
     setHistory(([home]) => name === 'home' ? [home] : [home, entry]);
   }
@@ -302,9 +323,7 @@ function Workspace({ business, changeBusiness, signOut, openSettings }) {
       if (current[current.length - 1]?.id !== entry.id) return current;
       const parent = current[current.length - 2];
       if (!parent) return current;
-      const customer = parent.customer && entry.customer?.customer_id === parent.customer.customer_id
-        ? entry.customer : parent.customer;
-      return [...current.slice(0, -2), { ...parent, customer, id, message, conflict: message == null }];
+      return [...current.slice(0, -2), { ...parent, id, message, conflict: message == null }];
     });
   }
 
@@ -312,9 +331,10 @@ function Workspace({ business, changeBusiness, signOut, openSettings }) {
     const props = { prefix, owner, go };
     switch (entry.name) {
       case 'visits': return <Visits {...props} message={entry.message} />;
-      case 'customers': return <Customers {...props} customer={entry.customer} message={entry.message} />;
+      case 'customers': return <Customers {...props} customerID={entry.customerID} message={entry.message} />;
+      case 'customer-form': return <CustomerForm {...props} done={message => complete(entry, message)} />;
       case 'form': return <VisitForm {...props} {...entry} done={message => complete(entry, message)} />;
-      case 'sessions': return owner ? <Sessions {...props} conflict={entry.conflict} message={entry.message} /> : null;
+      case 'sessions': return <Sessions {...props} conflict={entry.conflict} message={entry.message} />;
       case 'reports': return <Reports {...props} />;
       case 'services':
       case 'team':
@@ -340,8 +360,8 @@ function Workspace({ business, changeBusiness, signOut, openSettings }) {
     <TabBar tabs={tabs} selected={selectedTab} onSelect={selectTab} />
     <Drawer visible={menu} close={() => setMenu(false)} items={[
       ['Ayarlar', openSettings], ['Hesap', () => go('account')], ['İşletme değiştir', changeBusiness],
-      ['Hizmetler', () => go('services')],
-      ...(owner ? [['Çalışanlar', () => go('team')], ['Bekleyen oturumlar', () => go('sessions')]]
+      ['Hizmetler', () => go('services')], ['Bekleyen oturumlar', () => go('sessions')],
+      ...(owner ? [['Çalışanlar', () => go('team')]]
         : [['İstatistiklerim', () => go('reports')]]),
     ]} />
   </View>;

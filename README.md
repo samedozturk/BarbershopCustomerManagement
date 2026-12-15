@@ -74,6 +74,8 @@ Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 ist
 
 `POST /api/auth/register` ve `POST /api/auth/login` uçları `{ "email": "...", "password": "..." }` JSON gövdesi alır. `GET /api/auth/me`, `Authorization: Bearer <token>` başlığını doğrular. `POST /api/businesses`, `{ "name": "..." }` gövdesiyle işletme oluşturur ve token sahibini aynı veritabanı işlemi içinde `owner` olarak ekler. `GET /api/businesses`, yalnızca token sahibinin üye olduğu işletmeleri döndürür. İşletme sahibi 72 saat geçerli tek kullanımlık davet oluşturabilir; `GET /api/businesses/{businessID}/invitations` kabul edilmemiş davetleri durumlarıyla listeler, token'ı döndürmez. Owner daveti bu listeden aldığı ID ile iptal edebilir; giriş yapan çalışan token’ı kabul ederek `employee` olarak eklenir. `GET /api/businesses/{businessID}/services` işletme üyelerine kataloğu gösterir; çalışanlar yalnızca aktif hizmetleri görür. Owner `POST` ile hizmet ekler, `PUT /api/businesses/{businessID}/services/{serviceID}` ile ad/fiyat/aktif durumunu günceller. İnsan kullanımındaki `GET /api/businesses/{businessID}/customers?q=...` müşterileri arayıp sayfalı döndürür; `POST /api/businesses/{businessID}/visits` manuel ziyaret oluşturur. `GET /api/businesses/{businessID}/visits` işletmenin ziyaretlerini, `GET /api/businesses/{businessID}/customers/{customerID}/visits` ise bir müşterinin ziyaret geçmişini hizmetler ve toplam tutarlarıyla sayfalı döndürür. Bu liste uçlarında `page` varsayılanı 1, `page_size` varsayılanı 20 ve en yüksek sayfa boyutu 50’dir; yanıt `items`, `page`, `page_size` ve `total` alanlarını içerir. AI uçları `POST /api/businesses/{businessID}/ai/customer-match` yüz embedding'iyle adayları sıralar, `POST /api/businesses/{businessID}/ai/service-sessions` tamamlanan oturumu onaya gönderir. Berber `GET /api/businesses/{businessID}/service-sessions` ile bekleyenleri listeler; `POST .../{sessionID}/confirm` onaylar, `POST .../{sessionID}/dismiss` reddeder. `DELETE /api/businesses/{businessID}` yalnızca owner tarafından çağrılabilir ve işletmenin ilişkili müşteri, bekleyen hizmet oturumu, ziyaret, hizmet, üyelik ve davet verilerini kalıcı olarak siler.
 
+`POST /api/businesses/{businessID}/customers` ziyaret oluşturmadan müşteri ekler. `GET /api/businesses/{businessID}/customers/{customerID}` güncel profili getirir. İşletme sahibi tüm aktif profilleri görür. Çalışan, kendi eklediği profilleri ve iptal edilmemiş ziyaretlerindeki müşterileri görür.
+
 ### Mobil uygulamayı çalıştırma
 
 Go API'yi başlat, ardından mobil projenin yapılandırmasını oluştur:
@@ -100,6 +102,8 @@ Expo SDK 58 ile uyumlu Expo Go kullan. Android emülatöründe API aynı bilgisa
 `GET /api/businesses/{businessID}/visit-statistics?from=2026-03-01&to=2026-04-01` işletme üyelerine günlük gelir ve ziyaret sayısını, dönem karşılaştırmasını, hizmet kullanımını ve müşteri davranışını döndürür. Tarihler İstanbul saatine göre hesaplanır. Başlangıç dahil, bitiş hariçtir. Bir dönem en fazla 366 gündür ve boş günler sıfır gösterilir.
 
 Karşılaştırma varsayılan olarak hemen önceki eşit uzunluktaki dönemdir. Takvim ayları için örneğin `compare_from=2026-02-01&compare_to=2026-03-01` gönderilebilir. İptal edilen ziyaretler ve katalogdaki sonraki fiyat değişiklikleri hesapları etkilemez.
+
+İşletme sahibi seçilen dönemdeki ziyaretleri `employees` alanında üyelik bazında görür. Her satır ziyaret sayısını, kayıtlı toplam geliri ve ziyaret başına ortalamayı içerir. Kapatılan üyeliklerin geçmişi ve atanmamış ziyaretler toplamda kalır. Çalışan kendi istatistiklerine erişir ve `employees` alanı boş döner.
 
 İlk ziyareti dönem içinde olan müşteriler yeni, dönemden önce de gelmiş olanlar tekrar gelen olarak sayılır. Tipik ziyaret aralığı medyanla hesaplanır. Dönem sonuna göre 60 gün veya daha uzun süredir gelmeyen müşteri listesi `page` ve `page_size` ile sayfalanır. Silinmiş müşteri profilleri müşteri istatistiklerine girmez. Korunan ziyaret ve ücretleri gelir hesaplarında kalır.
 
@@ -250,6 +254,8 @@ Gelir için `recent_ticket_comparison`, beklenen ziyaret sayısı ile önceki 28
 
 `GET /api/businesses/{businessID}/forecasts/weekly?week_start=2026-12-14` aktif işletme sahibine kayıtlı tahmin aralığını ve varsa kapanış sonucunu döndürür. `week_start` İstanbul takvimine göre pazartesi olmalıdır ve `week_end` hariçtir. Gelir kuruş cinsindendir. `status` alanı `unavailable`, `pending_close` veya `finalized` olur. Tahmin yoksa `forecast`, hafta kapanmadıysa `actual` değeri `null` gelir. Diğer tahmin uçları `docs/decisions/0005-prediction-api.md` dosyasındadır.
 
+Aktif işletme sahibi kapanış uyarılarını `GET /api/businesses/{businessID}/alerts` ile listeler. `?unseen=true` ile yalnızca görülmemiş uyarıları alır. `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` ilk görülme zamanını üyelik bazında kaydeder.
+
 Mobil API için tahminleri yayınlamak üzere migration'ları uyguladıktan sonra proje kökünde işletmenin kayıt başlangıcını ver:
 
 ```bash
@@ -258,6 +264,8 @@ OMP_NUM_THREADS=2 analytics/output/.venv/bin/python analytics/publish_prediction
 ```
 
 Komut bugünden başlayan 1 ve 30 günlük işletme tahminlerini, yarının gün içi yoğunluğunu ve güncel müşteri dönüş tahminlerini yayınlar. Gün içi hesap, ziyaretin kayıtlı `visited_at` saatini kullanır. Yeterli geçmişi olmayan sonuçlar oluşturulmaz. Bilinen eksik günler için `--day-status` kullanılabilir. Kalıcı kurulum için aşağıdaki zamanlayıcıları kullan. Haftalık üretim ve kapanış ayrı komutlardır.
+
+Mobildeki 1 ve 30 günlük işletme tahmininde gelir, son 28 tamamlanmış günün gelir paylarına göre çalışanlara dağıtılır. Bu dağıtım mevcut işletme tahminini kullanır. Çalışanlara atanmamış ziyaretlerin payı ayrı gösterilir.
 
 Yerel PostgreSQL çalışırken, yukarıdaki Python ortamıyla işletmenin kendi ziyaretlerinden 1, 7 ve 30 günlük tahmin alabilirsin. Komut bugünden başlayan dönemlerin ziyaret sayısı ve toplam geliri için nokta tahmini ve aralık döndürür. Gelir kuruş cinsindendir. İsteğe bağlı `--start` ile ileri bir tarih seçebilirsin.
 
@@ -337,7 +345,7 @@ Kullanıcı oturum açmadan görevlerin çalışması için sunucu yöneticisi i
 
 ### Kayıtları yönetme
 
-`009_service_chairs.sql` kamera entegrasyonu için işletme içinde sabit koltuk atamasını tanımlar. Bir üyeliğin tek koltuğu, her koltuğun tek kamerası vardır. Kamera olaylarını bu atamayla eşleştirme ve atamayı uygulamadan yönetme adımları kamera entegrasyonunda yapılacak.
+`009_service_chairs.sql` işletme içinde sabit koltuk atamasını tanımlar. Bir üyeliğin tek koltuğu, her koltuğun tek kamerası vardır. `012_service_session_assignment.sql` gelen kamera olayını alındığı anda üyeye bağlar. Üye kendi oturumunu onaylayınca ziyaret ve gelir kaydı bu üyeye yazılır. Geliştirme testinde önce `service_chairs` tablosuna aynı işletmenin aktif üyesi için bir kamera anahtarı ekleyin ve olayda `camera_key` olarak gönderin. Fiziksel kamera entegrasyonu ve atamaları mobilde yönetme ayrı adımlardır.
 
 `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` ziyareti kaydeden aktif üyenin müşterinin sonraki 30 gün içinde geri dönme olasılığına ilişkin isteğe bağlı görüşünü saklar. İstek gövdesi örneği `{"likelihood":"high"}`. Seçenekler `low`, `medium`, `high` ve `unsure`. Ziyaret başına son yanıt ve zamanı saklanır. Tahmin eğitiminde bu görüş ancak değerlendirme zamanından sonra girdi olabilir. Gerçek hedef, müşterinin sonraki 30 günde tamamlanmış bir ziyareti olup olmadığıdır.
 

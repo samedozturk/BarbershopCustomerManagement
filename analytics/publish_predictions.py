@@ -18,6 +18,32 @@ from live_shop_forecast import forecast, load_day_status
 from shop_forecast import DAY, ShopDay
 
 
+def allocate_employee_revenue(revenue: dict[str, int], recent_revenue: dict[int | None, int]) -> list[dict]:
+    recipients = sorted(
+        ((member, amount) for member, amount in recent_revenue.items() if amount > 0),
+        key=lambda entry: (-entry[1], entry[0] is None, entry[0]),
+    )
+    total = sum(amount for _, amount in recipients)
+    low, point, high = revenue["low"], revenue["point"], revenue["high"]
+    # Allocate the lower bound and both increments separately to preserve ordered bounds.
+    components = (low, point - low, high - point)
+    previous = (0, 0, 0)
+    accumulated = 0
+    result = []
+    for membership_id, amount in recipients:
+        accumulated += amount
+        # Round cumulative shares of whole kuruş. The final recipient closes the total exactly.
+        current = tuple((part * accumulated + total // 2) // total for part in components)
+        share_low, point_increment, high_increment = (value - before for value, before in zip(current, previous))
+        share_point = share_low + point_increment
+        result.append({
+            "membership_id": membership_id, "share": amount / total,
+            "revenue_cents": {"point": share_point, "low": share_low, "high": share_point + high_increment},
+        })
+        previous = current
+    return result
+
+
 def publication(rows: list[dict[str, str]], history_from: date, statuses: dict[date, str]) -> list[tuple]:
     today = date.fromisoformat(rows[0]["today"])
     if not history_from < today:
@@ -26,6 +52,8 @@ def publication(rows: list[dict[str, str]], history_from: date, statuses: dict[d
     counts = defaultdict(lambda: [0, 0, 0])
     customers = defaultdict(set)
     revisions = {}
+    recent_revenue = defaultdict(int)
+    recent_from = today - timedelta(days=28)
     for row in rows:
         customer = row["customer_id"]
         if customer:
@@ -38,8 +66,12 @@ def publication(rows: list[dict[str, str]], history_from: date, statuses: dict[d
         if statuses.get(day) == "missing":
             continue
         hour = int(row["hour"])
+        revenue_cents = int(row["revenue_cents"])
         totals[day][0] += 1
-        totals[day][1] += int(row["revenue_cents"])
+        totals[day][1] += revenue_cents
+        if recent_from <= day < today:
+            membership = row.get("membership_id")
+            recent_revenue[int(membership) if membership else None] += revenue_cents
         counts[day][int(hour >= 12) + int(hour >= 17)] += 1
         if customer:
             customers[customer].add(day)
@@ -57,6 +89,10 @@ def publication(rows: list[dict[str, str]], history_from: date, statuses: dict[d
             continue
         result = {name: {"point": round(value.point, 2), "low": value.low, "high": value.high}
                   for name, value in bounds.items()}
+        if "revenue_cents" in result:
+            revenue = result["revenue_cents"]
+            revenue["point"] = round(bounds["revenue_cents"].point)
+            result["employee_revenue"] = allocate_employee_revenue(revenue, recent_revenue)
         results.append(("business", today, horizon, None, result))
 
     tomorrow = today + DAY

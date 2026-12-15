@@ -132,11 +132,15 @@ func (h *Handler) CreateSession() http.Handler {
 		}
 		sessionID, err := h.service.createSession(r.Context(), businessID, userID, input)
 		if errors.Is(err, errInvalidInput) {
-			writeError(w, http.StatusBadRequest, "valid started_at and ended_at are required")
+			writeError(w, http.StatusBadRequest, "valid camera_key, started_at and ended_at are required")
 			return
 		}
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
+			return
+		}
+		if errors.Is(err, errCameraNotAssigned) {
+			writeError(w, http.StatusConflict, "camera has no active barber assignment")
 			return
 		}
 		if errors.Is(err, errNotFound) {

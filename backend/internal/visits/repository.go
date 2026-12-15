@@ -27,6 +27,7 @@ type confirmInput struct {
 }
 
 type createSessionInput struct {
+	CameraKey           string `json:"camera_key"`
 	StartedAt           string `json:"started_at"`
 	EndedAt             string `json:"ended_at"`
 	SuggestedCustomerID *int64 `json:"suggested_customer_id"`
@@ -74,7 +75,11 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 	}
 	if customerID != nil {
 		var exists bool
-		if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM customers WHERE business_id = $1 AND id = $2 AND deleted_at IS NULL)`, businessID, *customerID).Scan(&exists); err != nil {
+		if err := r.db.QueryRow(ctx, `SELECT EXISTS (
+			SELECT 1 FROM customers c WHERE c.business_id = $1 AND c.id = $2 AND c.deleted_at IS NULL
+			AND ($3 = 'owner' OR c.created_by_membership_id = $4 OR EXISTS (
+				SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
+				AND v.employee_membership_id = $4 AND v.cancelled_at IS NULL)))`, businessID, *customerID, role, memberID).Scan(&exists); err != nil {
 			return result, err
 		}
 		if !exists {
@@ -152,7 +157,7 @@ func (r repository) createManualVisit(ctx context.Context, businessID, userID in
 	return visitID, nil
 }
 
-func (r repository) createSession(ctx context.Context, businessID, userID int64, startedAt, endedAt time.Time, suggestedCustomerID *int64) (int64, error) {
+func (r repository) createSession(ctx context.Context, businessID, userID int64, startedAt, endedAt time.Time, cameraKey string, suggestedCustomerID *int64) (int64, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return 0, err
@@ -171,8 +176,20 @@ func (r repository) createSession(ctx context.Context, businessID, userID int64,
 			return 0, err
 		}
 	}
+	var assignee int64
+	err = tx.QueryRow(ctx, `SELECT m.id FROM service_chairs sc
+		JOIN business_memberships m ON m.business_id = sc.business_id AND m.id = sc.membership_id
+		WHERE sc.business_id = $1 AND sc.camera_key = $2 AND m.removed_at IS NULL
+		FOR SHARE OF sc, m`, businessID, cameraKey).Scan(&assignee)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, errCameraNotAssigned
+	}
+	if err != nil {
+		return 0, err
+	}
 	var sessionID int64
-	err = tx.QueryRow(ctx, `INSERT INTO service_sessions (business_id, suggested_customer_id, started_at, ended_at) VALUES ($1, $2, $3, $4) RETURNING id`, businessID, suggestedCustomerID, startedAt, endedAt).Scan(&sessionID)
+	err = tx.QueryRow(ctx, `INSERT INTO service_sessions (business_id, suggested_customer_id, started_at, ended_at, assigned_membership_id)
+		VALUES ($1, $2, $3, $4, $5) RETURNING id`, businessID, suggestedCustomerID, startedAt, endedAt, assignee).Scan(&sessionID)
 	if err != nil {
 		return 0, err
 	}
@@ -186,7 +203,7 @@ func resolveCustomer(ctx context.Context, tx pgx.Tx, businessID, membershipID in
 	if input.CustomerID != nil {
 		var customerID int64
 		err := tx.QueryRow(ctx, `SELECT c.id FROM customers c WHERE c.business_id = $1 AND c.id = $2 AND c.deleted_at IS NULL
-			AND ($3 = 'owner' OR EXISTS (SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
+			AND ($3 = 'owner' OR c.created_by_membership_id = $4 OR EXISTS (SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
 				AND v.employee_membership_id = $4 AND v.cancelled_at IS NULL)) FOR SHARE`, businessID, *input.CustomerID, role, membershipID).Scan(&customerID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, errNotFound
@@ -233,7 +250,7 @@ func insertVisitServices(ctx context.Context, tx pgx.Tx, businessID, visitID int
 
 func (r repository) listSessions(ctx context.Context, businessID, userID int64) ([]sessionItem, error) {
 	var member bool
-	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner' AND removed_at IS NULL)`, businessID, userID).Scan(&member); err != nil {
+	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL)`, businessID, userID).Scan(&member); err != nil {
 		return nil, err
 	}
 	if !member {
@@ -243,8 +260,9 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text
 		FROM service_sessions ss
 		LEFT JOIN customers c ON c.business_id = ss.business_id AND c.id = ss.suggested_customer_id AND c.deleted_at IS NULL
-		WHERE ss.business_id = $1 AND ss.status = 'pending'
-		ORDER BY ss.created_at, ss.id`, businessID)
+		JOIN business_memberships m ON m.business_id = ss.business_id AND m.id = ss.assigned_membership_id
+		WHERE ss.business_id = $1 AND ss.status = 'pending' AND m.user_id = $2 AND m.removed_at IS NULL
+		ORDER BY ss.created_at, ss.id`, businessID, userID)
 	if err != nil {
 		return nil, err
 	}
@@ -271,7 +289,8 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var membershipID int64
-	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner' AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
+	var role string
+	err = tx.QueryRow(ctx, `SELECT id, role FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errNotMember
 	}
@@ -279,8 +298,10 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 		return 0, err
 	}
 	var status string
-	var endedAt string
-	err = tx.QueryRow(ctx, `SELECT status, ended_at::text FROM service_sessions WHERE business_id = $1 AND id = $2 FOR UPDATE`, businessID, sessionID).Scan(&status, &endedAt)
+	var endedAt time.Time
+	var suggestedID *int64
+	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id FROM service_sessions
+		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errNotFound
 	}
@@ -290,7 +311,17 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	if status != "pending" {
 		return 0, errNotPending
 	}
-	customerID, err := resolveCustomer(ctx, tx, businessID, membershipID, "owner", input)
+	var customerID int64
+	if input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
+		// The inference service may link the assigned barber to a first-time customer.
+		err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE business_id = $1 AND id = $2
+			AND deleted_at IS NULL FOR SHARE`, businessID, *suggestedID).Scan(&customerID)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return 0, errNotFound
+		}
+	} else {
+		customerID, err = resolveCustomer(ctx, tx, businessID, membershipID, role, input)
+	}
 	if err != nil {
 		return 0, err
 	}
@@ -321,7 +352,7 @@ func (r repository) dismissSession(ctx context.Context, businessID, userID, sess
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var membershipID int64
-	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND role = 'owner' AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
+	err = tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotMember
 	}
@@ -329,7 +360,7 @@ func (r repository) dismissSession(ctx context.Context, businessID, userID, sess
 		return err
 	}
 	var status string
-	err = tx.QueryRow(ctx, `SELECT status FROM service_sessions WHERE business_id = $1 AND id = $2 FOR UPDATE`, businessID, sessionID).Scan(&status)
+	err = tx.QueryRow(ctx, `SELECT status FROM service_sessions WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotFound
 	}

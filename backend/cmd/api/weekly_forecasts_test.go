@@ -43,6 +43,18 @@ func TestWeeklyForecastStorage(t *testing.T) {
 		return id
 	}
 	shop, other := business(), business()
+	exec(`WITH recipients AS (
+		INSERT INTO users (email, password_hash) VALUES
+			('weekly-alert-owner@example.test', 'test'),
+			('weekly-alert-employee@example.test', 'test'),
+			('weekly-alert-revoked@example.test', 'test')
+		RETURNING id, email
+	)
+	INSERT INTO business_memberships (business_id, user_id, role, removed_at)
+	SELECT $1, id,
+		CASE WHEN email = 'weekly-alert-employee@example.test' THEN 'employee' ELSE 'owner' END,
+		CASE WHEN email = 'weekly-alert-revoked@example.test' THEN now() END
+	FROM recipients`, shop)
 	report := func(filename string, id int64, week string, visitLow int) string {
 		t.Helper()
 		sql, err := os.ReadFile("../../../analytics/" + filename)
@@ -103,6 +115,19 @@ func TestWeeklyForecastStorage(t *testing.T) {
 		t.Fatalf("unexpected weekly outcome: %d visits, %d cents, drops %v/%v, %d alerts: %v",
 			visits, cents, visitDrop, revenueDrop, alerts, err)
 	}
+	var receiptCount int
+	var onlyActiveOwner bool
+	err = tx.QueryRow(ctx, `SELECT count(*),
+			COALESCE(bool_and(m.role = 'owner' AND m.removed_at IS NULL
+				AND r.notified_at IS NOT NULL AND r.seen_at IS NULL), false)
+		FROM weekly_forecast_alert_receipts r
+		JOIN business_memberships m ON m.business_id = r.business_id AND m.id = r.membership_id
+		WHERE r.business_id IN ($1, $2) AND r.week_start = '2025-01-06'`, shop, other).
+		Scan(&receiptCount, &onlyActiveOwner)
+	if err != nil || receiptCount != 1 || !onlyActiveOwner {
+		t.Fatalf("weekly close should create one unseen receipt for the active owner: %d, %v, %v",
+			receiptCount, onlyActiveOwner, err)
+	}
 
 	exec(`INSERT INTO weekly_forecasts
 		(business_id, week_start, visit_low, visit_high, revenue_low_cents, revenue_high_cents, created_at)
@@ -134,20 +159,6 @@ func TestWeeklyForecastStorage(t *testing.T) {
 		FROM weekly_forecast_alerts WHERE business_id = $1 AND week_start = '2025-01-13'`, shop).Scan(&revenueRise)
 	if err != nil || !revenueRise {
 		t.Fatalf("alert did not store the revenue rise: %v", err)
-	}
-
-	exec(`WITH recipient AS (
-		INSERT INTO users (email, password_hash) VALUES ('weekly-alert-test@example.test', 'test') RETURNING id
-	), member AS (
-		INSERT INTO business_memberships (business_id, user_id, role)
-		SELECT $1, id, 'owner' FROM recipient RETURNING id
-	)
-	INSERT INTO weekly_forecast_alert_receipts (business_id, week_start, membership_id, notified_at)
-	SELECT $1, '2025-01-06', id, now() FROM member`, shop)
-	var unseen bool
-	err = tx.QueryRow(ctx, `SELECT seen_at IS NULL FROM weekly_forecast_alert_receipts WHERE business_id = $1`, shop).Scan(&unseen)
-	if err != nil || !unseen {
-		t.Fatalf("a notified alert should remain unseen: %v", err)
 	}
 
 	exec(`INSERT INTO visits (business_id, customer_id, visited_at)

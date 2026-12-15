@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { parseApiTime, time } from './api.js';
+import { parseApiTime, request, time } from './api.js';
 
 test('PostgreSQL timestamps work in visit history', () => {
   const legacy = '2026-12-10 08:22:43.123456+00';
@@ -13,4 +13,14 @@ test('invalid timestamps do not break a screen', () => {
   assert.equal(parseApiTime('unknown'), null);
   assert.equal(time(null), '—');
   assert.equal(time('2026-12-10 25:22:43+00'), '—');
+});
+
+test('a connection failure can be retried without expiring the stored session', async t => {
+  t.mock.method(globalThis, 'fetch', async () => { throw new TypeError('Connection unavailable'); });
+  const expired = t.mock.fn();
+
+  await assert.rejects(request('/auth/me', {
+    server: 'https://example.test', token: 'test-token', expired,
+  }), { network: true, uncertain: false });
+  assert.equal(expired.mock.callCount(), 0);
 });

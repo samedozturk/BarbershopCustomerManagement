@@ -36,6 +36,12 @@ WITH period AS (
     FROM closed
     WHERE visits_below_expected OR revenue_below_expected OR visits_above_expected OR revenue_above_expected
     RETURNING business_id, week_start
+), receipts AS (
+    INSERT INTO weekly_forecast_alert_receipts (business_id, week_start, membership_id, notified_at)
+    SELECT a.business_id, a.week_start, m.id, now()
+    FROM alerts a JOIN business_memberships m ON m.business_id = a.business_id
+    WHERE m.role = 'owner' AND m.removed_at IS NULL
+    ON CONFLICT (business_id, week_start, membership_id) DO NOTHING
 )
 SELECT c.business_id, c.week_start, c.actual_visits, c.actual_revenue_cents,
        CASE WHEN c.visits_below_expected THEN 'below'

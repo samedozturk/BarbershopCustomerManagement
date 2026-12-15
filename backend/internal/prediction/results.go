@@ -19,9 +19,19 @@ func Business(db *database.DB) http.Handler {
 		SELECT jsonb_build_object('start_date', to_char($3::date, 'YYYY-MM-DD'), 'days', $4::integer,
 			'end_date', to_char($3::date + $4::integer, 'YYYY-MM-DD'), 'time_zone', 'Europe/Istanbul',
 			'status', CASE WHEN f.result IS NULL THEN 'unavailable' ELSE 'available' END,
-			'forecast', f.result, 'generated_at', f.generated_at)
+			'forecast', CASE WHEN f.result ? 'employee_revenue'
+				THEN jsonb_set(f.result, '{employee_revenue}', employees.items) ELSE f.result END,
+			'generated_at', f.generated_at)
 		FROM business_memberships m
 		LEFT JOIN business_forecasts f ON f.business_id = m.business_id AND f.start_date = $3 AND f.days = $4
+		LEFT JOIN LATERAL (
+			SELECT COALESCE(jsonb_agg(e.item || jsonb_build_object('email', u.email)
+				ORDER BY e.position), '[]'::jsonb) AS items
+			FROM jsonb_array_elements(f.result->'employee_revenue') WITH ORDINALITY AS e(item, position)
+			LEFT JOIN business_memberships em ON em.business_id = m.business_id
+				AND em.id = (e.item->>'membership_id')::bigint
+			LEFT JOIN users u ON u.id = em.user_id AND u.deleted_at IS NULL
+		) employees ON true
 		WHERE m.business_id = $1 AND m.user_id = $2 AND m.role = 'owner' AND m.removed_at IS NULL`,
 		func(r *http.Request) ([]any, bool) {
 			start, ok := queryDate(r, "start_date")
