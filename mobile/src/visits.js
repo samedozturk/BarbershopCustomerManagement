@@ -1,9 +1,10 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import { useDraftGuard } from './navigation';
-import { istanbulDateTime, money, query, time, visitTime } from './api';
+import { addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
 import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
+import { VisitDateTime } from './visit-date-time';
 
 function phoneDigits(input) {
   let digits = input.replace(/\D/g, '');
@@ -149,7 +150,7 @@ export function CustomerForm({ prefix, go, done }) {
     <Field label="Müşteri adı" value={name} onChangeText={setName} />
     <PhoneField value={phone} onChangeText={setPhone} />
     <ActionFeedback action={action} checkTitle="Müşteri listesini kontrol et" onCheck={() => go('customers')} />
-    <Button primary title={action.busy ? 'Kaydediliyor…' : 'Kaydet'}
+    <Button primary title={action.pending ? 'Kaydediliyor…' : 'Kaydet'}
       disabled={!name.trim() || !validPhone(phone) || action.busy || uncertain}
       onPress={() => action.run(async () => {
         await api(prefix + '/customers', { method: 'POST', body: { name: name.trim(), phone: phone || null } });
@@ -244,28 +245,56 @@ export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWork
   </>} />;
 }
 
-function VisitList({ prefix, path, go, profile, dataVersion, refreshWorkspace, header, shortcut }) {
-  const [page, setPage] = useState(1);
-  const list = useLoad(path + '?' + query({ page }), dataVersion);
+function VisitList({ dataVersion, ...props }) {
+  return <PaginatedVisitList key={dataVersion} {...props} />;
+}
+
+const visitDayLabel = new Intl.DateTimeFormat('tr-TR', {
+  timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric',
+});
+
+function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut }) {
+  const [pagination, setPagination] = useState({ page: 1, previous: [] });
+  const list = useLoad(path + '?' + query({ page: pagination.page, page_size: 20 }));
+  const visits = [...new Map([...pagination.previous, ...(list.data?.items ?? [])]
+    .map(visit => [visit.visit_id, visit])).values()];
+  const currentDay = today();
+  const yesterday = addDays(currentDay, -1);
+  function refresh() {
+    setPagination({ page: 1, previous: [] });
+    list.reload();
+  }
+
   const contents = <>
-    {!header && <Row><Button title="Listeyi yenile" onPress={list.reload} /></Row>}
-    <Result load={list} empty="Henüz ziyaret kaydı yok.">{data => <>
-      {data.items?.map(visit => <VisitCard key={visit.visit_id} {...{ visit, prefix, profile, go }}
-        removed={() => {
-          if (data.items.length === 1 && page > 1) setPage(page - 1);
-          else list.reload();
+    {!header && <Row><Button title="Listeyi yenile" onPress={refresh} /></Row>}
+    {visits.map((visit, index) => {
+      const day = visitTime(visit.visited_at).slice(0, 10);
+      const previousDay = index ? visitTime(visits[index - 1].visited_at).slice(0, 10) : null;
+      return <React.Fragment key={visit.visit_id}>
+        {day !== previousDay && <Label bold accessibilityRole="header">
+          {day === currentDay ? 'Bugün' : day === yesterday ? 'Dün' : day ? visitDayLabel.format(new Date(day + 'T00:00:00Z')) : 'Tarih belirtilmemiş'}
+        </Label>}
+        <VisitCard {...{ visit, prefix, profile, go }} removed={() => {
+          refresh();
           refreshWorkspace();
-        }} />)}
-      <Pagination data={data} setPage={setPage} />
-    </>}</Result>
+        }} />
+      </React.Fragment>;
+    })}
+    <Result load={list} empty={visits.length ? undefined : 'Henüz ziyaret kaydı yok.'}>{data =>
+      data.page * data.page_size < data.total && <Row>
+        <Button title="Daha fazla yükle" disabled={list.loading}
+          onPress={() => setPagination({ page: data.page + 1, previous: visits })} />
+      </Row>
+    }</Result>
   </>;
-  return header ? <Screen shortcut={shortcut} refresh={[list]}>{header}{contents}</Screen> : contents;
+  return header ? <Screen shortcut={shortcut} refresh={[{ ...list, reload: refresh }]}>{header}{contents}</Screen> : contents;
 }
 
 function VisitCard({ visit, prefix, profile, go, removed }) {
   const api = useContext(Api);
   const action = useAction();
   const [expanded, setExpanded] = useState(false);
+  const [showActions, setShowActions] = useState(false);
   const path = prefix + '/visits/' + visit.visit_id;
   const canEdit = visit.can_edit ?? true;
   const services = visit.services ?? [];
@@ -280,7 +309,7 @@ function VisitCard({ visit, prefix, profile, go, removed }) {
         <Label bold>{money(visit.total_amount)}</Label>
         <Label size={16} muted accessible={false}>{expanded ? '⌃' : '⌄'}</Label>
       </View>
-      <Label size={13} muted>{time(visit.visited_at)}</Label>
+      <Label size={13} muted>{visitTime(visit.visited_at).slice(11) || '—'}</Label>
       {visibleServices.map((service, index) => <View key={service.service_id} style={visitCardStyles.line}>
         <Label size={13} muted numberOfLines={expanded ? undefined : 1} style={visitCardStyles.name}>{service.name}</Label>
         {expanded && service.price != null && <Label size={13} muted>{money(service.price)}</Label>}
@@ -289,15 +318,17 @@ function VisitCard({ visit, prefix, profile, go, removed }) {
       </View>)}
     </Pressable>
     {expanded && canEdit && <>
-      <Row>
+      <Row><Button title="İşlemler" selected={showActions} onPress={() => setShowActions(value => !value)} /></Row>
+      {showActions && <Row>
         <Button title="Düzenle" onPress={() => go('form', { visit, customer: profile })} />
         <Button title="Ziyareti iptal et" danger disabled={action.busy || action.uncertain} onPress={() => confirm('Ziyareti iptal et', 'Bu ziyaret geçmişten ve gelir toplamından çıkarılacak.', () => action.run(async () => {
           await api(path, { method: 'DELETE' });
           removed();
         }))} />
-      </Row>
+      </Row>}
       <ActionFeedback action={action} checkTitle="Ziyaret listesini kontrol et" onCheck={() => go('visits')} />
     </>}
+    {expanded && !canEdit && <Label muted>Bu ziyareti düzenleme veya iptal etme yetkiniz yok.</Label>}
   </Box>;
 }
 
@@ -317,18 +348,23 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   const [isNew, setIsNew] = useState(Boolean(startNew));
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [date, setDate] = useState(visitTime(visit?.visited_at));
+  const originalTime = visitTime(visit?.visited_at);
+  const [date, setDate] = useState(originalTime);
   const [ids, setIds] = useState(visit?.services.map(service => service.service_id) ?? []);
   const existing = visit?.services ?? [];
   const catalog = services.data ?? [];
   const options = [...catalog.filter(service => service.active || existing.some(item => item.service_id === service.service_id)),
     ...existing.filter(item => !catalog.some(service => service.service_id === item.service_id)).map(item => ({ ...item, active: false }))];
   const total = ids.reduce((sum, id) => sum + Math.round(Number(existing.find(s => s.service_id === id)?.price ?? options.find(s => s.service_id === id)?.current_price ?? 0) * 100), 0);
-  const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) && ids.length && !services.loading && !services.error;
+  const changedTime = date !== originalTime;
+  const [day, clock] = date.split(' ');
+  const updatedTime = clock ? istanbulDateTime(day, clock) : null;
+  const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) &&
+    (!changedTime || updatedTime) && ids.length && !services.loading && !services.error;
   const uncertain = action.uncertain;
   const changedServices = ids.length !== existing.length || ids.some(id => !existing.some(s => s.service_id === id));
   const dirty = name || phone || selected?.customer_id !== initialCustomer?.customer_id ||
-    date !== visitTime(visit?.visited_at) || changedServices;
+    changedTime || changedServices;
   const draft = useDraftGuard(Boolean(dirty) && !uncertain, action.busy);
 
   function submit() {
@@ -336,14 +372,7 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
       if (visit) {
         const body = {};
         if (selected && selected.customer_id !== visit.customer_id) body.customer_id = selected.customer_id;
-        if (date !== visitTime(visit.visited_at)) {
-          const [day, clock, extra] = date.trim().split(' ');
-          const timestamp = clock && extra === undefined ? istanbulDateTime(day, clock) : null;
-          if (!timestamp) {
-            throw new Error('Tarih ve saati YYYY-AA-GG SS:DD biçiminde girin.');
-          }
-          body.visited_at = timestamp;
-        }
+        if (changedTime) body.visited_at = updatedTime;
         if (changedServices) body.service_ids = ids;
         if (!Object.keys(body).length) throw new Error('Kaydedilecek bir değişiklik yok.');
         await api(prefix + '/visits/' + visit.visit_id, { method: 'PATCH', body });
@@ -372,12 +401,13 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
       {isNew ? <>
         <Field label="Müşteri adı" value={name} onChangeText={setName} />
         <PhoneField value={phone} onChangeText={setPhone} />
-      </> : selected ? <Stack>
+      </> : selected ? <Box>
         <Label bold>{selected.name}</Label>
         <Row><Button title="Müşteriyi değiştir" onPress={() => setSelected(null)} /></Row>
-      </Stack> : <CustomerSearch prefix={prefix} select={setSelected} />}
+      </Box> : <CustomerSearch prefix={prefix} select={setSelected} />}
     </Section>
-    {visit && <Field label="Ziyaret zamanı (İstanbul)" placeholder="YYYY-AA-GG SS:DD" value={date} onChangeText={setDate} />}
+    {visit && <VisitDateTime value={date} onChange={setDate} disabled={action.busy || uncertain}
+      error={changedTime && !updatedTime ? 'İstanbul için geçerli bir tarih ve saat seçin.' : undefined} />}
     {session && <Label muted>Oturum bitişi · {time(session.ended_at)}</Label>}
     <Section title="Hizmetler">
       <Result load={services}>{() => options.length ? options.map(service => {
@@ -389,10 +419,12 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
           onPress={() => setIds(ids => selected ? ids.filter(value => value !== id) : [...ids, id])} />;
       }) : <Label muted>Aktif hizmet yok. İşletme sahibi Yönetim bölümünden hizmet ekleyebilir.</Label>}</Result>
     </Section>
-    <Label bold numeric>Toplam · {money(total / 100)}</Label>
-    <ActionFeedback action={action} checkTitle={session ? 'Bekleyen oturumları kontrol et' : 'Ziyaret listesini kontrol et'}
-      onCheck={() => go(session ? 'sessions' : 'visits')} />
-    <Button primary title={action.busy ? 'Kaydediliyor…' : 'Kaydet'} disabled={!canSave || action.busy || uncertain} onPress={submit} />
+    <Box>
+      <Label bold numeric>Toplam · {money(total / 100)}</Label>
+      <ActionFeedback action={action} checkTitle={session ? 'Bekleyen oturumları kontrol et' : 'Ziyaret listesini kontrol et'}
+        onCheck={() => go(session ? 'sessions' : 'visits')} />
+      <Button primary title={action.pending ? 'Kaydediliyor…' : 'Kaydet'} disabled={!canSave || action.busy || uncertain} onPress={submit} />
+    </Box>
   </Screen>;
 }
 

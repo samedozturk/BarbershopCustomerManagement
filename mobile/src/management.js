@@ -63,7 +63,8 @@ function ServiceForm({ service, path, close, saved }) {
     <ActionFeedback action={action} checkTitle="Kataloğu kontrol et" onCheck={saved} />
     <Row>
       {!action.uncertain && <Button title="Vazgeç" disabled={action.busy} onPress={() => draft.discard(close)} />}
-      <Button title="Kaydet" primary disabled={action.busy || !name.trim() || !price.trim() || action.uncertain} onPress={() => action.run(async () => {
+      <Button title={action.pending ? 'Kaydediliyor…' : 'Kaydet'} primary
+        disabled={action.busy || !name.trim() || !price.trim() || action.uncertain} onPress={() => action.run(async () => {
         const current_price = Number(price.trim().replace(',', '.'));
         if (!/^\d{1,8}([.,]\d{1,2})?$/.test(price.trim())) throw new Error('En fazla iki ondalık basamaklı geçerli bir fiyat girin.');
         const body = { name: name.trim(), current_price };

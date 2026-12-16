@@ -97,6 +97,8 @@ Mobilde **Özet**, **Ziyaretler**, **Müşteriler**, **Raporlar** ve **Yönetim*
 
 Özet ekranı bugünün gelirini, son yedi günün gelir ve ziyaret grafiğini, bekleyen oturumları ve son ziyaretleri gösterir. İşletme sahibi haftalık uyarıları zil simgesinden açabilir ve görüldü olarak işaretleyebilir.
 
+Ziyaretler İstanbul takvimine göre gruplanır ve yirmişer kayıt yüklenir. Ziyaret düzenlerken tarih ve saat cihazın seçicileriyle İstanbul saatine göre girilir.
+
 Tek işletmeye bağlı hesaplar girişte doğrudan o işletmeye açılır. Birden fazla üyelik varsa işletme seçici gösterilir. İşletmesi olmayan kullanıcı aynı ekrandan işletme oluşturabilir veya davetle katılabilir. Uygulama ikonu ve tema uyumlu sistem açılış ekranı yerel Android ve iOS derlemelerinde yer alır.
 
 Özet, ziyaretler, müşteri listesi, raporlar, işletme seçimi ve yönetim listeleri aşağı çekilerek yenilenebilir. Kayıt sırasında bağlantı kesilirse uygulama işlem sonucunu kontrol etmek için ilgili listeye veya profile yönlendirir.
