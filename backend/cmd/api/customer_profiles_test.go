@@ -182,6 +182,23 @@ func TestCustomerProfiles(t *testing.T) {
 		t.Fatalf("foreign customer data appeared in segment filter: %+v", external)
 	}
 	request("GET", customers+"?segment=invalid", owner, "", 400)
+	counts := customers + "/segment-counts"
+	for segment, expected := range map[string]float64{"frequent": 1, "regular": 1, "at_risk": 1, "lost": 2, "insufficient": 1} {
+		if got := request("GET", counts, owner, "", 200)[segment]; got != expected {
+			t.Fatalf("owner segment count %s = %v, want %v", segment, got, expected)
+		}
+	}
+	employeeCounts := request("GET", counts, employee, "", 200)
+	if employeeCounts["insufficient"] != float64(1) || employeeCounts["frequent"] != float64(0) || employeeCounts["lost"] != float64(0) {
+		t.Fatalf("employee segment counts escaped the employee visit scope: %+v", employeeCounts)
+	}
+	for _, count := range request("GET", foreignShop+"/customers/segment-counts", colleague, "", 200) {
+		if count != float64(0) {
+			t.Fatal("empty business should have no customers in any segment")
+		}
+	}
+	request("GET", foreignShop+"/customers/segment-counts", employee, "", 404)
+	request("GET", counts, "", "", 401)
 
 	var forecastCount int
 	err = db.QueryRow(t.Context(), `

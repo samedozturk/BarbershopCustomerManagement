@@ -30,7 +30,7 @@ function validPhone(value) {
   return !value || /^[2-9]\d{9}$/.test(phoneDigits(value));
 }
 
-const segmentLabels = {
+export const segmentLabels = {
   frequent: 'Sık',
   regular: 'Düzenli',
   at_risk: 'Riskli',

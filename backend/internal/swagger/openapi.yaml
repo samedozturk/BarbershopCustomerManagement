@@ -674,6 +674,32 @@ paths:
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme bulunamadı veya aktif üyelik gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/customers/segment-counts:
+    get:
+      tags: [Customers]
+      summary: Görülebilen müşterilerin güncel segment dağılımını döndürür
+      description: Hesaplama güncel İstanbul tarihini ve çağıranın müşteri ve ziyaret yetkisini kullanır.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200':
+          description: Her segmentteki müşteri sayısı
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [frequent, regular, at_risk, lost, insufficient]
+                properties:
+                  frequent: { type: integer, format: int64, minimum: 0 }
+                  regular: { type: integer, format: int64, minimum: 0 }
+                  at_risk: { type: integer, format: int64, minimum: 0 }
+                  lost: { type: integer, format: int64, minimum: 0 }
+                  insufficient: { type: integer, format: int64, minimum: 0 }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: İşletme bulunamadı veya aktif üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/customers/return-candidates:
     get:
       tags: [Forecasts]
