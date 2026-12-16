@@ -1,11 +1,13 @@
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommonActions, DarkTheme, DefaultTheme, NavigationContainer, StackActions, getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Theme } from './ui';
+import { Label, Theme } from './ui';
+import { WorkspaceBar } from './chrome';
+import { radius } from './theme';
 import { CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
 import { Dashboard } from './dashboard';
 import { Reports } from './reports';
@@ -27,15 +29,16 @@ const tabs = [
 
 const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-form', 'form', 'sessions', 'alerts', 'services', 'team', 'account'];
 
-export function Workspace({ business, changeBusiness, signOut, openSettings, dark }) {
+export function Workspace({ business, changeBusiness, signOut, openSettings, openMenu, reduced, dark }) {
   const palette = useContext(Theme);
+  const { bottom } = useSafeAreaInsets();
   const theme = dark ? DarkTheme : DefaultTheme;
   const [dataVersion, setDataVersion] = useState(0);
   const refreshWorkspace = useCallback(() => setDataVersion(version => version + 1), []);
   const workspace = useMemo(() => ({
-    business, changeBusiness, signOut, openSettings, dataVersion, refreshWorkspace,
+    business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace,
     prefix: '/businesses/' + business.business_id, owner: business.role === 'owner',
-  }), [business, changeBusiness, signOut, openSettings, dataVersion, refreshWorkspace]);
+  }), [business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace]);
 
   useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
   return <BusinessWorkspace.Provider value={workspace}>
@@ -46,31 +49,59 @@ export function Workspace({ business, changeBusiness, signOut, openSettings, dar
       <Tabs.Navigator id="WorkspaceTabs" initialRouteName="home" backBehavior="initialRoute"
         screenOptions={({ route }) => ({
           headerShown: false,
+          animation: 'fade',
+          transitionSpec: reduced ? { animation: 'timing', config: { duration: 0 } } : undefined,
           tabBarLabelPosition: 'below-icon',
           tabBarLabelStyle: styles.tabLabel,
           tabBarActiveTintColor: palette.accentText,
           tabBarInactiveTintColor: palette.muted,
           tabBarHideOnKeyboard: true,
-          tabBarStyle: (getFocusedRouteNameFromRoute(route) ?? 'Root') === 'Root' ? undefined : styles.hidden,
+          tabBarStyle: (getFocusedRouteNameFromRoute(route) ?? 'Root') === 'Root'
+            ? { backgroundColor: palette.surface, borderTopColor: palette.border, elevation: 0, height: 61 + bottom, paddingTop: 3 } : styles.hidden,
         })}>
         {tabs.map(([name, title, icon]) => <Tabs.Screen key={name} name={name} component={WorkspaceStack}
-          options={{ title, tabBarIcon: ({ color, size }) => <Ionicons name={icon} color={color} size={size} /> }} />)}
+          options={{ title, tabBarIcon: ({ focused, color }) => <View style={[styles.tabIcon, focused && { backgroundColor: palette.accentSurface }]}>
+            <Ionicons name={icon} color={color} size={20} />
+          </View> }} />)}
       </Tabs.Navigator>
     </NavigationContainer>
   </BusinessWorkspace.Provider>;
 }
 
 function WorkspaceStack({ route }) {
-  const { business } = useContext(BusinessWorkspace);
-  return <Stack.Navigator screenOptions={{ title: business.name, headerBackButtonDisplayMode: 'minimal' }}>
+  const { business, reduced } = useContext(BusinessWorkspace);
+  const palette = useContext(Theme);
+  return <Stack.Navigator screenOptions={({ route }) => ({
+    title: business.name, headerBackButtonDisplayMode: 'minimal', headerShadowVisible: false,
+    headerStyle: { backgroundColor: palette.surface }, headerTintColor: palette.text,
+    contentStyle: { backgroundColor: palette.background },
+    animation: reduced ? 'none' : ['form', 'customer-form'].includes(route.name) ? 'fade_from_bottom' : 'default',
+    animationDuration: 250,
+  })}>
     <Stack.Screen name="Root" component={WorkspaceRoot} initialParams={{ tab: route.name }} options={{ headerShown: false }} />
     {detailRoutes.map(name => <Stack.Screen key={name} name={name} component={WorkspaceScreen} />)}
   </Stack.Navigator>;
 }
 
 function WorkspaceRoot(props) {
-  return <SafeAreaView edges={['top']} style={styles.scene}>
-    <WorkspaceScreen {...props} />
+  const { business, owner, openMenu, openSettings, changeBusiness } = useContext(BusinessWorkspace);
+  const palette = useContext(Theme);
+  const active = props.route.params.tab;
+  function showMenu() {
+    const tabNavigation = props.navigation.getParent('WorkspaceTabs');
+    openMenu({
+      title: business.name,
+      role: owner ? 'İşletme sahibi' : 'Çalışan',
+      items: [
+        ...tabs.map(([name, title, icon]) => ({ title, icon, selected: active === name, onPress: () => tabNavigation.navigate(name) })),
+        { title: 'Ayarlar', icon: 'options-outline', onPress: openSettings },
+        { title: 'İşletme değiştir', icon: 'swap-horizontal-outline', onPress: changeBusiness },
+      ],
+    });
+  }
+  return <SafeAreaView edges={['top']} style={[styles.scene, { backgroundColor: palette.surface }]}>
+    <WorkspaceBar title={tabs.find(([name]) => name === active)?.[1]} onMenu={showMenu} />
+    <View style={[styles.scene, { backgroundColor: palette.background }]}><WorkspaceScreen {...props} /></View>
   </SafeAreaView>;
 }
 
@@ -153,7 +184,8 @@ function WithVisitShortcut({ go, children }) {
     {children}
     <Pressable accessibilityRole="button" accessibilityLabel="Yeni ziyaret" onPress={() => go('form')}
       style={({ pressed }) => [styles.shortcut, { backgroundColor: palette.accent, opacity: pressed ? 0.8 : 1 }]}>
-      <Ionicons name="add" size={30} color={palette.inverse} />
+      <Ionicons name="add" size={22} color={palette.inverse} />
+      <Label bold size={14} style={{ color: palette.inverse }}>Yeni ziyaret</Label>
     </Pressable>
   </View>;
 }
@@ -161,9 +193,10 @@ function WithVisitShortcut({ go, children }) {
 const styles = StyleSheet.create({
   scene: { flex: 1 },
   hidden: { display: 'none' },
-  tabLabel: { fontSize: 11 },
+  tabLabel: { fontSize: 10, fontWeight: '600' },
+  tabIcon: { width: 42, height: 25, alignItems: 'center', justifyContent: 'center', borderRadius: radius.control },
   shortcut: {
-    position: 'absolute', right: 16, bottom: 12, width: 56, height: 56, borderRadius: 28,
-    alignItems: 'center', justifyContent: 'center', elevation: 3,
+    position: 'absolute', right: 20, bottom: 12, minHeight: 51, maxWidth: '84%', paddingHorizontal: 17, paddingVertical: 10, borderRadius: 28,
+    flexDirection: 'row', gap: 7, alignItems: 'center', justifyContent: 'center', elevation: 3,
   },
 });

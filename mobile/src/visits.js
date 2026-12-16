@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDraftGuard } from './navigation';
 import { addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
@@ -89,7 +90,7 @@ function CustomerSegment({ customer }) {
   </Stack>;
 }
 
-function CustomerSearch({ prefix, select, header, shortcut, disabled, dataVersion }) {
+function CustomerSearch({ prefix, select, header, disabled, dataVersion }) {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -122,10 +123,7 @@ function CustomerSearch({ prefix, select, header, shortcut, disabled, dataVersio
     </>}</Result>
   </>;
   if (!header) return contents;
-  return <View style={customerStyles.screen}>
-    <Screen shortcut={Boolean(shortcut)} refresh={[list]}>{header}{contents}</Screen>
-    {shortcut && <View style={customerStyles.shortcut}>{shortcut}</View>}
-  </View>;
+  return <Screen refresh={[list]}>{header}{contents}</Screen>;
 }
 
 export function Customers({ prefix, owner, go, customerID, message, done, dataVersion, refreshWorkspace, allowCreate = true }) {
@@ -134,10 +132,10 @@ export function Customers({ prefix, owner, go, customerID, message, done, dataVe
     <Result load={detail}>{customer => <CustomerDetail key={customer.customer_id}
       {...{ prefix, owner, go, customer, message, done, refreshWorkspace }} reload={detail.reload} refreshing={detail.loading} />}</Result>
   </Screen>;
-  const shortcut = allowCreate ? <Button primary title="Yeni müşteri" onPress={() => go('customer-form')} /> : null;
-  return <CustomerSearch prefix={prefix} dataVersion={dataVersion} shortcut={shortcut} header={<>
+  return <CustomerSearch prefix={prefix} dataVersion={dataVersion} header={<>
     <Title>Müşteriler</Title>
     <Banner message={message} />
+    {allowCreate && <Row><Button primary icon="person-add-outline" title="Yeni müşteri" onPress={() => go('customer-form')} /></Row>}
   </>} select={customer => go('customers', { customerID: customer.customer_id })} />;
 }
 
@@ -237,9 +235,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
 }
 
 const customerStyles = StyleSheet.create({
-  screen: { flex: 1 },
   badge: { alignSelf: 'flex-start', borderRadius: radius.control, paddingHorizontal: space.sm, paddingVertical: space.xs },
-  shortcut: { position: 'absolute', right: space.lg, bottom: space.md },
 });
 
 export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWorkspace }) {
@@ -297,6 +293,7 @@ function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, heade
 
 function VisitCard({ visit, prefix, profile, go, removed }) {
   const api = useContext(Api);
+  const palette = useContext(Theme);
   const action = useAction();
   const [expanded, setExpanded] = useState(false);
   const [showActions, setShowActions] = useState(false);
@@ -311,8 +308,8 @@ function VisitCard({ visit, prefix, profile, go, removed }) {
       onPress={() => setExpanded(value => !value)} style={visitCardStyles.content}>
       <View style={visitCardStyles.line}>
         <Label bold numberOfLines={1} style={visitCardStyles.name}>{visit.customer_name}</Label>
-        <Label bold>{money(visit.total_amount)}</Label>
-        <Label size={16} muted accessible={false}>{expanded ? '⌃' : '⌄'}</Label>
+        <Label bold numeric>{money(visit.total_amount)}</Label>
+        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={17} color={palette.muted} accessible={false} />
       </View>
       <Label size={13} muted>{visitTime(visit.visited_at).slice(11) || '—'}</Label>
       {visibleServices.map((service, index) => <View key={service.service_id} style={visitCardStyles.line}>

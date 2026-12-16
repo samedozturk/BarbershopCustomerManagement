@@ -1,9 +1,9 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { Pressable, Share, StyleSheet, View } from 'react-native';
+import { Share, StyleSheet, View } from 'react-native';
 import { Account } from './account';
 import { useDraftGuard } from './navigation';
 import { money, parseApiTime, time } from './api';
-import { ActionFeedback, Api, Box, Button, DangerAction, Divider, Feedback, Field, Label, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Box, Button, DangerAction, Divider, Feedback, Field, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
 export function Management({ prefix, owner, business, changeBusiness, signOut, openSettings, section, go }) {
@@ -17,10 +17,13 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
       <Row><Button title="İşletme değiştir" variant="ghost" onPress={changeBusiness} /></Row>
     </Box>
     <View>
-      <ManagementLink title="Hizmetler" onPress={() => go('services')} />
-      {owner && <ManagementLink title="Ekip ve davetler" onPress={() => go('team')} />}
-      <ManagementLink title="Hesap" onPress={() => go('account')} />
-      <ManagementLink title="Ayarlar" onPress={openSettings} />
+      <Divider />
+      <NavigationRow title="Hizmetler" icon="cut-outline" onPress={() => go('services')} />
+      {owner && <><Divider /><NavigationRow title="Ekip ve davetler" icon="people-outline" onPress={() => go('team')} /></>}
+      <Divider />
+      <NavigationRow title="Hesap" icon="person-outline" onPress={() => go('account')} />
+      <Divider />
+      <NavigationRow title="Ayarlar" icon="options-outline" onPress={openSettings} />
     </View>
   </Screen>;
   if (section === 'services') return <Services prefix={prefix} owner={owner} />;
@@ -38,15 +41,6 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
       <ActionFeedback action={deletion} checkTitle="İşletme listesini kontrol et" onCheck={changeBusiness} />
     </>}
   </Screen>;
-}
-
-function ManagementLink({ title, onPress }) {
-  return <>
-    <Divider />
-    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
-      <Label bold>{title}</Label>
-    </Pressable>
-  </>;
 }
 
 function StatusBadge({ children, active }) {
@@ -209,8 +203,6 @@ function Team({ prefix }) {
 }
 
 const styles = StyleSheet.create({
-  link: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.sm },
-  pressed: { opacity: 0.65 },
   cardHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
   cardTitle: { flex: 1 },
   badge: { alignSelf: 'flex-start', borderRadius: radius.control, paddingHorizontal: space.sm, paddingVertical: space.xs },

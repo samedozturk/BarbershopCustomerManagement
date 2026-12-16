@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { palettes, radius, space, type } from './theme';
 
 export const Theme = createContext(palettes.light);
@@ -12,7 +13,7 @@ export function Label({ children, size = type.body, muted, bold, danger, numeric
 }
 
 export function Title({ children }) {
-  return <Label size={type.title} bold style={{ letterSpacing: -0.7 }} accessibilityRole="header">{children}</Label>;
+  return <Label size={type.title} style={{ letterSpacing: -1, fontWeight: '700' }} accessibilityRole="header">{children}</Label>;
 }
 
 export function Stack({ children }) {
@@ -28,13 +29,13 @@ export function Section({ title, children }) {
   return <Stack><Label size={type.section} bold accessibilityRole="header">{title}</Label>{children}</Stack>;
 }
 
-export function Screen({ children, shortcut, footer, refresh = [] }) {
+export function Screen({ children, shortcut, footer, contentStyle, refresh = [] }) {
   const p = useContext(Theme);
   const control = refresh.length ? <RefreshControl tintColor={p.accentText} colors={[p.accentText]}
     refreshing={refresh.some(load => load.refreshing)} onRefresh={() => refresh.forEach(load => load.reload())} /> : undefined;
   return <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled" refreshControl={control}
-      contentContainerStyle={[styles.screen, shortcut && styles.withShortcut]}>{children}</ScrollView>
+      contentContainerStyle={[styles.screen, shortcut && styles.withShortcut, contentStyle]}>{children}</ScrollView>
     {footer}
   </KeyboardAvoidingView>;
 }
@@ -57,8 +58,23 @@ export function StatCard({ label, value, detail }) {
 }
 
 export function ListItem({ title, onPress, children }) {
-  return <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => pressed && styles.pressed}>
-    <Box><Label bold>{title}</Label>{children}</Box>
+  return <NavigationRow title={title} onPress={onPress} outlined>{children}</NavigationRow>;
+}
+
+export function NavigationRow({ title, icon, onPress, children, selected, outlined }) {
+  const p = useContext(Theme);
+  return <Pressable accessibilityRole="button" accessibilityState={selected !== undefined ? { selected } : undefined}
+    onPress={onPress} style={({ pressed }) => [styles.navigationRow, outlined && styles.outlined, {
+      borderColor: p.border, backgroundColor: selected || pressed ? p.accentSurface : outlined ? p.surface : 'transparent',
+    }]}>
+    {icon && <View style={[styles.rowIcon, { backgroundColor: p.accentSurface }]} accessible={false}>
+      <Ionicons name={icon} size={19} color={p.accentText} />
+    </View>}
+    <View style={styles.rowBody}>
+      <Label bold style={selected ? { color: p.accentText } : undefined}>{title}</Label>
+      {children}
+    </View>
+    <Ionicons name="chevron-forward" size={17} color={selected ? p.accentText : p.muted} accessible={false} />
   </Pressable>;
 }
 
@@ -79,18 +95,19 @@ export function DangerAction({ title, onPress, disabled }) {
   </Pressable>;
 }
 
-export function Button({ title, onPress, primary, selected, danger, disabled, accessibilityLabel, variant, compact }) {
+export function Button({ title, onPress, primary, selected, danger, disabled, accessibilityLabel, variant, compact, icon }) {
   const p = useContext(Theme);
   const tone = variant ?? (primary ? 'primary' : danger ? 'danger' : 'secondary');
   return <Pressable accessibilityRole="button" accessibilityLabel={accessibilityLabel} accessibilityState={{ disabled, ...(selected !== undefined && { selected }) }}
     disabled={disabled} onPress={onPress}
     style={({ pressed }) => [styles.button, compact && styles.compact, {
       backgroundColor: tone === 'primary' ? p.accent : selected ? p.accentSurface : tone === 'ghost' ? 'transparent' : p.surface,
-      borderColor: selected || tone === 'primary' ? p.accent : tone === 'ghost' && !compact ? 'transparent' : p.border,
+      borderColor: tone === 'primary' ? p.accent : (tone === 'ghost' && !compact) || selected ? 'transparent' : p.border,
       opacity: disabled ? 0.45 : pressed ? 0.75 : 1,
     }]}>
+    {icon && <Ionicons name={icon} size={19} color={tone === 'primary' ? p.inverse : p.accentText} accessible={false} />}
     <Text style={{ color: tone === 'primary' ? p.inverse : tone === 'danger' ? p.danger : selected ? p.accentText : p.text,
-      fontWeight: '600', fontSize: compact ? type.label : 15 }}>{title}</Text>
+      fontWeight: '600', fontSize: compact ? type.label : 15, flexShrink: 1, textAlign: 'center' }}>{title}</Text>
   </Pressable>;
 }
 
@@ -98,16 +115,8 @@ export function IconButton({ icon, label, onPress }) {
   const p = useContext(Theme);
   return <Pressable accessibilityRole="button" accessibilityLabel={label} onPress={onPress}
     style={({ pressed }) => [styles.iconButton, { backgroundColor: pressed ? p.accentSurface : p.background }]}>
-    {icon === 'back' ? <View style={styles.iconCanvas}>
-      <View style={[styles.arrowLine, { backgroundColor: p.text }]} />
-      <View style={[styles.arrowHead, { borderColor: p.text }]} />
-    </View> : <View style={styles.iconCanvas}>
-      <View style={[styles.themeCircle, { borderColor: p.text, ...(icon === 'sun' && { width: 8, height: 8, borderRadius: 4, left: 6, top: 6 }) }]} />
-      {icon === 'sun' ? [0, 45, 90, 135].map(angle =>
-        <View key={angle} style={[styles.sunPair, { transform: [{ rotate: angle + 'deg' }] }]}>
-          <View style={[styles.ray, { backgroundColor: p.text }]} /><View style={[styles.ray, { backgroundColor: p.text }]} />
-        </View>) : <View style={[styles.moonCutout, { backgroundColor: p.background, borderColor: p.text }]} />}
-    </View>}
+    <Ionicons name={{ back: 'arrow-back-outline', sun: 'sunny-outline', moon: 'moon-outline' }[icon] ?? icon}
+      size={22} color={p.text} accessible={false} />
   </Pressable>;
 }
 
@@ -275,22 +284,19 @@ export function Pagination({ data, setPage }) {
 const styles = StyleSheet.create({
   fill: { flex: 1 },
   numeric: { fontVariant: ['tabular-nums'] },
-  pressed: { opacity: 0.75 },
   iconButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },
-  iconCanvas: { width: 20, height: 20 },
-  arrowLine: { position: 'absolute', left: 3, right: 1, top: 9, height: 2, borderRadius: 1 },
-  arrowHead: { position: 'absolute', width: 10, height: 10, left: 4, top: 5, borderBottomWidth: 2, borderLeftWidth: 2, transform: [{ rotate: '45deg' }] },
-  themeCircle: { position: 'absolute', left: 2, top: 2, width: 16, height: 16, borderRadius: 8, borderWidth: 1.7 },
-  moonCutout: { position: 'absolute', left: 8, top: 0, width: 12, height: 12, borderRadius: 6, borderLeftWidth: 1.5, borderBottomWidth: 1.5 },
-  sunPair: { position: 'absolute', width: 20, height: 20, alignItems: 'center', justifyContent: 'space-between' },
-  ray: { width: 1.5, height: 3, borderRadius: 1 },
   header: { flexDirection: 'row', alignItems: 'center', gap: 10 },
-  screen: { paddingHorizontal: space.lg, paddingTop: space.xl, paddingBottom: space.xxl, gap: space.xl, width: '100%', maxWidth: 640, alignSelf: 'center' },
+  screen: { paddingHorizontal: 20, paddingTop: space.xl, paddingBottom: space.xxl, gap: space.xl, width: '100%', maxWidth: 640, alignSelf: 'center' },
   withShortcut: { paddingBottom: 84 },
   stack: { gap: space.md },
   row: { flexDirection: 'row', flexWrap: 'wrap', alignItems: 'center', gap: space.sm },
   box: { borderWidth: 1, borderRadius: radius.card, padding: space.lg, gap: space.sm },
-  button: { borderWidth: 1, borderRadius: radius.control, minHeight: 48, minWidth: 44, paddingHorizontal: space.md, paddingVertical: space.sm, justifyContent: 'center', alignItems: 'center' },
+  button: { borderWidth: 1, borderRadius: radius.control, minHeight: 48, minWidth: 44, maxWidth: '100%', paddingHorizontal: space.lg, paddingVertical: space.sm,
+    flexDirection: 'row', justifyContent: 'center', alignItems: 'center', gap: space.sm },
+  navigationRow: { flexDirection: 'row', gap: space.md, alignItems: 'center', minHeight: 54, padding: space.md, borderRadius: radius.control },
+  outlined: { borderWidth: 1, borderRadius: radius.card },
+  rowIcon: { width: 36, height: 36, borderRadius: 12, alignItems: 'center', justifyContent: 'center' },
+  rowBody: { flex: 1, minWidth: 0, gap: space.xs },
   compact: { borderRadius: 22, minHeight: 44 },
   field: { gap: space.sm },
   inputRow: { flexDirection: 'row', alignItems: 'center', borderWidth: 1, borderRadius: radius.control },

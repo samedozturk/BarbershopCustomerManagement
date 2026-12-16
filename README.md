@@ -95,7 +95,9 @@ Expo SDK 58 ile uyumlu Expo Go kullan. Android emülatöründe API aynı bilgisa
 
 İlk akış giriş, işletme seçimi, özet ve manuel ziyaret kaydıdır. Hizmet kataloğu, müşteri ve ziyaret geçmişi, ekip, davetler, hesap, istatistikler ve tahminler uygulama içinde bulunur. Açık ve koyu tema arasında giriş veya hesap ekranından geçiş yapabilirsin. Kamera entegrasyonu sonraki aşamada geliştirilecek.
 
-Mobilde **Özet**, **Ziyaretler**, **Müşteriler**, **Raporlar** ve **Yönetim** alt sekmeleri bulunur. Özet ve Ziyaretler ekranlarındaki **+** düğmesi yeni ziyaret formunu açar. Detay ve form ekranları ilgili sekmede açılır. Düzenleme sırasında geri çıkışta kaydedilmemiş değişiklikler için onay istenir.
+Mobilde **Özet**, **Ziyaretler**, **Müşteriler**, **Raporlar** ve **Yönetim** alt sekmeleri bulunur. Üstteki menü bu bölümlere, Ayarlar’a ve işletme seçimine kısayol sağlar. Özet ve Ziyaretler ekranlarındaki **Yeni ziyaret** düğmesi formu açar. Detay ve form ekranları ilgili sekmede açılır. Düzenleme sırasında geri çıkışta kaydedilmemiş değişiklikler için onay istenir.
+
+Yan menü ve ayar panelleri açıldığında arka plan iOS ve Android 12 veya üstünde bulanıklaşır. Daha eski Android sürümlerinde arka plan karartılır. Cihazın hareketi azaltma ayarı geçişlerde uygulanır.
 
 Özet ekranı bugünün gelirini, son yedi günün gelir ve ziyaret grafiğini, bekleyen oturumları ve son ziyaretleri gösterir. İşletme sahibi haftalık uyarıları zil simgesinden açabilir ve görüldü olarak işaretleyebilir.
 

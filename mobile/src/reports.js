@@ -1,11 +1,12 @@
-import React, { useEffect, useState } from 'react';
-import { Platform } from 'react-native';
+import React, { useContext, useEffect, useState } from 'react';
+import { Platform, StyleSheet, View } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { recordDiagnostic } from './diagnostics';
 import { addDays, istanbulDateTime, money, query, time, today, validDayRange, weekStart } from './api';
 import { BarChart, ForecastBand, TrendChart } from './charts';
-import { Banner, Box, Button, Chip, Divider, EmptyState, Feedback, Label, Pagination, Result, Row, Screen, Section, Stack, StatCard, Title, useLoad } from './ui';
+import { Banner, Box, Button, Chip, Divider, EmptyState, Feedback, Label, Pagination, Result, Row, Screen, Section, Stack, StatCard, Theme, Title, useLoad } from './ui';
 import { ReturnCandidates, segmentLabels } from './visits';
+import { radius, space } from './theme';
 
 const numberFormatter = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 2 });
 const shareFormatter = new Intl.NumberFormat('tr-TR', { style: 'percent', maximumFractionDigits: 1 });
@@ -32,14 +33,15 @@ function DateField({ label, value, onChange }) {
 }
 
 export function Reports({ prefix, owner, message, go, dataVersion }) {
+  const palette = useContext(Theme);
   const [tab, setTab] = useState('statistics');
   const header = <>
     <Title>{owner ? 'İşletme istatistikleri' : 'İstatistiklerim'}</Title>
     <Banner message={message} />
-    {owner && <Row>
+    {owner && <View style={[reportStyles.tabs, { backgroundColor: palette.elevated }]}>
       <Chip title="İstatistikler" selected={tab === 'statistics'} onPress={() => setTab('statistics')} />
       <Chip title="Tahminler" selected={tab === 'forecast'} onPress={() => setTab('forecast')} />
-    </Row>}
+    </View>}
   </>;
   return tab === 'statistics' ? <Statistics prefix={prefix} owner={owner} dataVersion={dataVersion} header={header} />
     : <Forecasts prefix={prefix} go={go} dataVersion={dataVersion} header={header} />;
@@ -90,25 +92,31 @@ function Statistics({ prefix, owner, dataVersion, header }) {
 
   return <Screen refresh={[statistics, segments]}>
     {header}
-    <Row>
-      <Button title="Bu hafta" onPress={() => preset(weekStart(day))} />
-      <Button title="Son 7 gün" onPress={() => preset(addDays(day, -6))} />
-      <Button title="Bu ay" onPress={() => preset(day.slice(0, 7) + '-01')} />
-    </Row>
-    <Row>
-      <DateField label="Başlangıç" value={from} onChange={setFrom} />
-      <DateField label="Bitiş (hariç)" value={to} onChange={setTo} />
-    </Row>
-    <Row><Button title="Özel karşılaştırma dönemi" selected={custom} onPress={() => setCustom(!custom)} /></Row>
-    {custom && <Row>
-      <DateField label="Karşılaştırma başlangıcı" value={compareFrom} onChange={setCompareFrom} />
-      <DateField label="Karşılaştırma bitişi (hariç)" value={compareTo} onChange={setCompareTo} />
-    </Row>}
-    <Feedback error={error} />
-    <Button title="Dönemi göster" primary onPress={apply} />
+    <Box><Section title="Dönem">
+      <Row>
+        <Chip title="Bu hafta" onPress={() => preset(weekStart(day))} />
+        <Chip title="Son 7 gün" onPress={() => preset(addDays(day, -6))} />
+        <Chip title="Bu ay" onPress={() => preset(day.slice(0, 7) + '-01')} />
+      </Row>
+      <Row>
+        <DateField label="Başlangıç" value={from} onChange={setFrom} />
+        <DateField label="Bitiş (hariç)" value={to} onChange={setTo} />
+      </Row>
+      <Row><Button variant="ghost" title="Özel karşılaştırma dönemi" selected={custom} onPress={() => setCustom(!custom)} /></Row>
+      {custom && <Row>
+        <DateField label="Karşılaştırma başlangıcı" value={compareFrom} onChange={setCompareFrom} />
+        <DateField label="Karşılaştırma bitişi (hariç)" value={compareTo} onChange={setCompareTo} />
+      </Row>}
+      <Feedback error={error} />
+      <Button title="Dönemi göster" primary onPress={apply} />
+    </Section></Box>
     <Result load={statistics}>{data => <StatisticsContent data={data} owner={owner} segments={segments} setPage={setPage} />}</Result>
   </Screen>;
 }
+
+const reportStyles = StyleSheet.create({
+  tabs: { flexDirection: 'row', alignSelf: 'flex-start', flexWrap: 'wrap', gap: space.xs, borderRadius: radius.control, padding: space.xs },
+});
 
 function StatisticsContent({ data, owner, segments, setPage }) {
   const period = data.current_period;

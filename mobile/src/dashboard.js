@@ -4,7 +4,7 @@ import { AlertBell, alertReasons, alertWeek } from './alerts';
 import { addDays, istanbulDateTime, money, query, time, today } from './api';
 import { TrendChart } from './charts';
 import { recordDiagnostic } from './diagnostics';
-import { Banner, Box, Button, Chip, EmptyState, Label, Result, Row, Screen, Section, Stack, StatCard, Theme, Title, useLoad } from './ui';
+import { Banner, Box, Button, Chip, Divider, EmptyState, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
 export function Dashboard({ prefix, business, owner, go, message, noticeRevision, shortcut, dataVersion }) {
@@ -30,23 +30,28 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
   return <Screen shortcut={shortcut} refresh={visibleLoads}>
     <View style={styles.header}>
       <View style={styles.identity}>
+        <Label muted size={type.caption}>{calendarDate.format(new Date(day + 'T12:00:00Z'))}</Label>
         <Title>{business.name}</Title>
-        <View style={[styles.role, { backgroundColor: palette.elevated }]}>
-          <Label muted size={type.caption}>{owner ? 'İşletme sahibi' : 'Çalışan'}</Label>
+        <View style={[styles.role, { backgroundColor: palette.accentSurface }]}>
+          <Label size={type.caption} style={{ color: palette.accentText }}>{owner ? 'İşletme sahibi' : 'Çalışan'}</Label>
         </View>
       </View>
       {owner && <AlertBell count={alerts.data?.unseen_count} onPress={() => go('alerts')} />}
     </View>
     <ConfirmationNotice key={noticeRevision} message={message} />
-    <Section title="Bugün">
-      <Result load={revenue}>{data => <StatCard
-        label={owner ? 'Günlük işletme geliri' : 'Kendi ziyaretlerimden günlük gelir'}
-        value={money(data.total_amount)} detail={data.visit_count + ' ziyaret'} />}</Result>
-    </Section>
-    <Row>
-      <Button title={owner ? 'İşletme istatistikleri' : 'İstatistiklerim'} onPress={() => go('reports')} />
-      <Button title={pending ? 'Bekleyen oturumlar · ' + pending : 'Bekleyen oturumlar'} onPress={() => go('sessions')} />
-    </Row>
+    <Result load={revenue}>{data => <View style={[styles.revenue, { backgroundColor: palette.hero }]}>
+      <Label style={{ color: palette.heroMuted }} size={type.label}>{owner ? 'Bugünkü işletme geliri' : 'Bugünkü gelirim'}</Label>
+      <Label numeric size={38} style={{ color: palette.heroText, fontWeight: '700', letterSpacing: -1.2 }}>{money(data.total_amount)}</Label>
+      <View style={[styles.revenueFooter, { borderTopColor: palette.heroLine }]}>
+        <Label style={{ color: palette.heroMuted }} size={type.label}>Tamamlanan ziyaret</Label>
+        <Label bold numeric style={{ color: palette.heroText }}>{visitCount.format(data.visit_count)}</Label>
+      </View>
+    </View>}</Result>
+    <View style={[styles.shortcuts, { backgroundColor: palette.surface, borderColor: palette.border }]}>
+      <NavigationRow title={owner ? 'İşletme istatistikleri' : 'İstatistiklerim'} icon="bar-chart-outline" onPress={() => go('reports')} />
+      <Divider />
+      <NavigationRow title={pending ? 'Bekleyen oturumlar · ' + pending : 'Bekleyen oturumlar'} icon="time-outline" onPress={() => go('sessions')} />
+    </View>
     {latest && <Box highlighted>
       <Label bold>Haftalık uyarı</Label>
       <Label muted>{alertWeek(latest.week_start)}</Label>
@@ -79,6 +84,7 @@ function ConfirmationNotice({ message }) {
 }
 
 const visitCount = new Intl.NumberFormat('tr-TR');
+const calendarDate = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC' });
 
 function WeeklyTrend({ daily }) {
   const [metric, setMetric] = useState('total_amount');
@@ -103,4 +109,8 @@ const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.lg },
   identity: { flex: 1, gap: space.xs },
   role: { alignSelf: 'flex-start', borderRadius: radius.control, paddingHorizontal: space.sm, paddingVertical: space.xs },
+  revenue: { padding: space.xl, gap: space.sm, borderRadius: radius.card },
+  revenueFooter: { marginTop: space.sm, paddingTop: space.md, borderTopWidth: StyleSheet.hairlineWidth,
+    flexDirection: 'row', flexWrap: 'wrap', justifyContent: 'space-between', gap: space.sm, alignItems: 'center' },
+  shortcuts: { borderRadius: radius.card, borderWidth: 1, paddingHorizontal: space.xs, paddingVertical: space.xs },
 });

@@ -1,10 +1,12 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { Image, Pressable, StyleSheet, View } from 'react-native';
+import { Pressable, StyleSheet, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { BrandMark, SoftEntrance } from './chrome';
 import { useBackAction } from './navigation';
-import { ActionFeedback, Api, Banner, Button, DangerAction, DangerList, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, DangerAction, DangerList, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space } from './theme';
 
-export function SignIn({ signIn, themeButton, serverButton, notice }) {
+export function SignIn({ signIn, themeButton, serverButton, notice, reduced }) {
   const request = useContext(Api);
   const [mode, setMode] = useState('welcome');
   const [email, setEmail] = useState('');
@@ -24,44 +26,47 @@ export function SignIn({ signIn, themeButton, serverButton, notice }) {
   }
   useBackAction(back, mode !== 'welcome');
 
-  if (mode === 'welcome') return <Screen>
-    <View style={pickerStyles.topRight}>{themeButton}</View>
-    <Stack>
-      <Image source={require('../assets/icon.png')} style={pickerStyles.brand} accessible={false} />
-      <Title>Berber Yönetimi</Title>
-      <Label muted>Müşterilerinizi, ziyaretlerinizi ve işletme gelirinizi takip edin.</Label>
-    </Stack>
-    {notice && <Label muted>{notice}</Label>}
-    <Stack>
-      <Button primary title="Giriş yap" onPress={() => change('login')} />
-      <Button title="Kayıt ol" onPress={() => change('register')} />
+  if (mode === 'welcome') return <Screen contentStyle={pickerStyles.welcome}>
+    <SoftEntrance key={mode} reduced={reduced} style={pickerStyles.welcomeContent}>
+      <View style={pickerStyles.brandBar}><BrandMark size={52} />{themeButton}</View>
+      <View style={pickerStyles.intro}>
+        <Label size={44} accessibilityRole="header" style={pickerStyles.wordmark}>Berber Yönetimi</Label>
+        <Label muted>Müşterilerinizi, ziyaretlerinizi ve işletme gelirinizi takip edin.</Label>
+      </View>
+      {notice && <Banner tone="warning" message={notice} />}
+      <Stack>
+        <Button primary icon="log-in-outline" title="Giriş yap" onPress={() => change('login')} />
+        <Button title="Kayıt ol" onPress={() => change('register')} />
+      </Stack>
       {serverButton && <Row>{serverButton}</Row>}
-    </Stack>
+    </SoftEntrance>
   </Screen>;
 
   return <Screen>
-    <ScreenHeader title={titles[mode]} onBack={back} />
-    {notice && <Label muted>{notice}</Label>}
-    <Banner message={info} />
-    <Credentials key={mode} {...{ mode, email, setEmail, password, setPassword, code, setCode }}
-      title={titles[mode]}
-      onCheck={mode === 'login' ? undefined : () => change(mode === 'request' ? 'reset' : 'login')}
-      submit={async () => {
-        const address = email.trim();
-        if (mode === 'request') {
-          await request('/auth/password/reset/request', { method: 'POST', body: { email: address } });
-          change('reset');
-          setInfo('Hesap kayıtlıysa e-postanıza bir kod gönderilir.');
-        } else if (mode === 'reset') {
-          await request('/auth/password/reset', { method: 'POST', body: { email: address, code: code.trim(), new_password: password } });
-          change('login');
-          setInfo('Parolanız güncellendi. Tekrar giriş yapın.');
-        } else {
-          const result = await request('/auth/' + mode, { method: 'POST', body: { email: address, password } });
-          await signIn(result.token);
-        }
-      }} />
-    {mode === 'login' && <Row><Button variant="ghost" title="Şifremi unuttum" onPress={() => change('request')} /></Row>}
+    <SoftEntrance key={mode} reduced={reduced} style={pickerStyles.credentials}>
+      <ScreenHeader title={titles[mode]} onBack={back} action={themeButton} />
+      {notice && <Banner tone="warning" message={notice} />}
+      <Banner message={info} />
+      <Box><Credentials {...{ mode, email, setEmail, password, setPassword, code, setCode }}
+        title={titles[mode]}
+        onCheck={mode === 'login' ? undefined : () => change(mode === 'request' ? 'reset' : 'login')}
+        submit={async () => {
+          const address = email.trim();
+          if (mode === 'request') {
+            await request('/auth/password/reset/request', { method: 'POST', body: { email: address } });
+            change('reset');
+            setInfo('Hesap kayıtlıysa e-postanıza bir kod gönderilir.');
+          } else if (mode === 'reset') {
+            await request('/auth/password/reset', { method: 'POST', body: { email: address, code: code.trim(), new_password: password } });
+            change('login');
+            setInfo('Parolanız güncellendi. Tekrar giriş yapın.');
+          } else {
+            const result = await request('/auth/' + mode, { method: 'POST', body: { email: address, password } });
+            await signIn(result.token);
+          }
+        }} /></Box>
+      {mode === 'login' && <Row><Button variant="ghost" title="Şifremi unuttum" onPress={() => change('request')} /></Row>}
+    </SoftEntrance>
   </Screen>;
 }
 
@@ -167,14 +172,18 @@ function BusinessCard({ business, onPress, disabled }) {
         <Label muted size={13}>{role}</Label>
       </View>
     </View>
-    <Label size={26} muted accessible={false}>›</Label>
+    <Ionicons name="chevron-forward" size={18} color={palette.muted} accessible={false} />
   </Pressable>;
 }
 
 const pickerStyles = StyleSheet.create({
   form: { gap: space.md },
-  brand: { width: 64, height: 64, borderRadius: radius.card },
-  topRight: { alignSelf: 'flex-end' },
+  welcome: { flexGrow: 1 },
+  welcomeContent: { flexGrow: 1, gap: space.xl },
+  brandBar: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  intro: { paddingTop: space.xxl, paddingBottom: space.sm, gap: space.md },
+  wordmark: { fontWeight: '700', letterSpacing: -1.6 },
+  credentials: { gap: space.lg },
   card: { flexDirection: 'row', alignItems: 'center', gap: space.md, padding: space.lg, minHeight: 82, borderRadius: radius.card, borderWidth: 1 },
   initials: { width: 46, height: 46, borderRadius: radius.control, alignItems: 'center', justifyContent: 'center' },
   info: { flex: 1, minWidth: 0, gap: space.xs },
