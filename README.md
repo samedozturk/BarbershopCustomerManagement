@@ -404,6 +404,20 @@ Kayıt yönetimi entegrasyon testini çalıştırmak için migration'ları ayrı
 
 Kod isteme IP başına dakikada 3, sıfırlamayı doğrulama IP başına dakikada 5 istekle sınırlıdır. Hesap başına en az 2 dakika beklenir ve bir saatlik pencerede en çok 3 gönderim denenir. Tüm uygulama UTC gününde en çok 30 gönderim dener. Hesap ve uygulama sınırları PostgreSQL'de tutulur. Yerel `postman/PasswordReset.postman_collection.json` için mevcut bir test hesabının e-postasını ve gelen kodu kullan.
 
+### Demo test verisi
+
+Yerel PostgreSQL ve Go API çalışırken uçtan uca test için örnek işletme, iki çalışan, müşteriler, geçmiş ziyaretler, AI oturumları ve tahminleri oluştur:
+
+```bash
+python3 scripts/seed_demo.py
+```
+
+Komut her çalıştığında yalnızca kendi oluşturduğu demo işletme verisini silip yeniden kurar; başka verilere dokunmaz. Oluşturulan demo hesapları ve diğer bilgiler komut çıktısında yazdırılır. Demo işletmeyi, demo hesapları ve bağlı tüm verileri temizlemek için:
+
+```bash
+python3 scripts/seed_demo.py --clean
+```
+
 ### Android test APK'sı
 
 Geliştirme dalı `main`. Bu dala gönderilen değişiklikler GitHub Actions'ta imzalı `android-test-apk` test çıktısı üretir. **Actions → Artifacts** bölümündeki ZIP'i indirip içindeki APK'yı kur. `android-test-v*` etiketiyle başlatılan derleme ayrıca GitHub Releases'te ön sürüm yayınlar.
