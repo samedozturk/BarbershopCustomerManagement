@@ -2,36 +2,37 @@
 
 Bu dosya, projeyi devralacak bir yapay zeka ajanı için uygulama rehberidir. Bir maddeyi bitirmeden sonraki maddeye geçme; her değişiklikten sonra ilgili testleri çalıştır ve davranış değiştiyse dokümanı güncelle.
 
-> **Güncel durum (16 Aralık 2026):** Asıl geliştirmeler `origin/android-test-build` branch’inde büyük ölçüde tamamlandı; yerel `android-test-release` branch’i şu an sadece `TODO.md` commit’ini taşıyor. Aşağıdaki **“Güncel kalan işler”** ve **“Tek branch’e geçiş”** bölümleri güncel önceliği belirler. Eski bölümler referans/ilk plan taslağı olarak kalır; tamamlananları tekrar yapma.
+> **Güncel durum (16 Aralık 2026):** Kod ve TODO geçmişi `android-test-build` dalında birleştirildi. Otomatik kontroller ve örnek verili ekran önizlemeleri tamamlandı. Gerçek Android ve iOS kontrolleri için [mobil doğrulama listesi](docs/mobile-verification.md) açık. Eski bölümler referans olarak kalır.
 
 ## Güncel kalan işler
 
 ### A. Tek doğru branch ve birleştirme
 
-- [ ] Kanonik branch olarak **`android-test-build`** kullanılacak; CI iş akışı (`.github/workflows/android-test-release.yml`) yalnızca bu branch push’unda ve `android-test-v*` etiketlerinde çalışıyor. `android-test-release` adı kanonik olacaksa önce workflow tetikleyicisi değiştirilmeli; aksi halde APK üretilmez.
-- [ ] `origin/android-test-build` içeriği ile `android-test-release` üzerindeki güncel `TODO.md` commit’i kayıp yaşanmadan birleştirilecek. Aşağıdaki “Tek branch’e geçiş talimatı” adımlarını harfiyen uygula.
-- [ ] `origin/android-test-build-20261215` gibi eski/çatal branch’leri yanlışlıkla merge etme; içeriklerini incelemeden silme.
-- [ ] Birleştirme sonrası `git diff --stat` ile iki branch arasında kod farkı kalmadığını doğrula; `TODO.md` dahil tüm çalışma tek branch’te olsun.
+- [x] Kanonik dal `android-test-build`. CI bu dalda imzalı test çıktısı, `android-test-v*` etiketinde ayrıca ön sürüm üretir.
+- [x] Kod ve güncel `TODO.md` commit’leri geçmiş korunarak birleştirildi.
+- [x] Eski `android-test-build-20261215` dalı korundu.
+- [x] İki dalın dosya ağaçları `git diff --stat` ile karşılaştırıldı. Kod ve TODO aynı commit’te.
 
 ### B. Backend ve analytics doğrulaması
 
-- [ ] Yeni migration’ları (`012_service_session_assignment.sql`, `013_customer_creator.sql`) ayrı test veritabanına sırayla uygula; mevcut migration’ları değiştirme.
-- [ ] `cd backend && BARBERSHOP_TEST_DATABASE_URL=... go test ./...` çalıştır. `BARBERSHOP_TEST_DATABASE_URL` boşken DB testleri skip olur; sadece bu komutun “ok” vermesi yeterli değildir.
-- [ ] Yeni entegrasyon testlerini özellikle doğrula:
+- [x] `012_service_session_assignment.sql` ve `013_customer_creator.sql` dahil tüm migration’lar ayrı PostgreSQL/pgvector test veritabanına sırayla uygulandı.
+- [x] `BARBERSHOP_TEST_DATABASE_URL` ile tüm backend testleri çalıştı.
+- [x] Yeni entegrasyon testleri geçti:
   - `cmd/api/customer_profiles_test.go`: müşteri `POST/GET`, segmentler, `segment-counts`, `return-candidates`, rol/tenant kapsamı.
   - `cmd/api/weekly_forecast_api_test.go`: alert listeleme, `unseen` filtresi, `seen` idempotentliği.
   - `cmd/api/statistics_test.go`: çalışan bazlı `employees` kırılımı.
-- [ ] `analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.py'` çalıştır; olasılık, çalışan payı ve finalize receipt testleri geçmeli.
+- [x] Analytics’in 43 testi ve backend’de haftalık finalize receipt testi geçti.
 
 ### C. Mobil doğrulama ve kalan küçük işler
 
-- [ ] `cd mobile && npm test && npx expo-doctor && npx expo export --platform android --platform ios` komutlarını çalıştır; hata/uyarıları gider.
+- [x] `npm test`, Expo Doctor ve Android/iOS Expo paketlemeleri geçti.
 - [ ] `docs/mobile-verification.md` tablosundaki tüm **“Bekliyor”** satırlarını gerçek Android cihaz ve iOS simülatör/cihazda çalıştırıp doldur. Özellikle tarih/saat seçici, koyu/açık tema, küçük ekran, büyük yazı, Android geri tuşu, iOS geri jesti, kaydedilmemiş form uyarısı, uçak modu/bağlantı kopması, müşteri filtreleri, dönüş olasılıkları ve uyarı zili akışlarını kontrol et.
 - [ ] Manuel testte bulunan hataları düzelt; mümkünse ilgili saf yardımcı için `mobile/src/api.test.mjs` dosyasına küçük test ekle.
-- [ ] `docs/mobile-api.md` sonundaki eski “Bildirim listeleme, görüldü işaretleme ... için API henüz yok” ifadesini düzelt: uygulama içi uyarı listeleme ve `seen` var; eksik olan yalnızca cihaz push kaydı/gönderimi.
-- [ ] `README.md` ana API paragrafını yeni uçlarla (`POST/GET /customers`, `return-candidates`, `segment-counts`, `alerts`, `seen`) uyumlu hale getir.
-- [ ] `PUT /visits/{visitID}/return-rating` mobilde kullanılmıyor görünüyor; bu bilinçli kaldırıldıysa README/docs içinde API-only olduğunu belirt, isteniyorsa ziyaret kartına kaydı giren üye için seçimi geri ekle. Kararı dokümante et.
-- [ ] `docs/mobile-verification.md` sonundaki önizleme notunu gerçek cihaz sonuçlarıyla güncelle; teslim için kişisel veri içermeyen ekran görüntüleri ekle.
+- [x] Mobil API belgesi uygulama içi uyarılar ve sonraki aşamadaki cihaz push kaydı için güncellendi.
+- [x] README müşteri, segment, dönüş adayı ve uyarı uçlarını kapsıyor.
+- [x] `PUT /visits/{visitID}/return-rating` yalnızca API’de bırakıldı. Karar README ve mobil API belgesinde yer alıyor.
+- [x] Mobil doğrulama belgesine örnek verili ekran görüntüleri eklendi.
+- [ ] Gerçek cihaz testleri bitince `docs/mobile-verification.md` tablosunu cihaz sonuçlarıyla güncelle.
 
 ### D. `origin/android-test-build` içinde görülen ve doğrulanması gereken tamamlanmış işler
 
