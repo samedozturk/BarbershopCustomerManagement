@@ -15,4 +15,11 @@ Android telefon ve iOS cihaz veya simülatörde bu listeyi ayrı ayrı çalışt
 | Tema, küçük ekran, büyük yazı ve geri hareketi | Açık ve koyu temada içerik taşmaz. Android geri tuşu ve iOS geri hareketi önceki ekrana döner. Kaydedilmemiş düzenleme varsa onay sorulur. | Bekliyor | Bekliyor |
 | Kayıt sırasında bağlantı kesintisi | Uçak moduna geçildiğinde belirsiz sonuç mesajı ve listeyi kontrol etme seçeneği görünür. Yeniden bağlantı kurup listeyi kontrol ettiğinde kayıt yinelenmez. | Bekliyor | Bekliyor |
 
-Dar ekran, açık ve koyu tema, ziyaret onayı, uyarı, çalışan yetkisi ve bağlantı kesintisi örnek verili ekran önizlemesinde denendi. Cihaz tablosu Android ve iOS’a özgü kontroller için tutulur.
+## Örnek verili önizlemeler
+
+Dar ekran, açık ve koyu tema, ziyaret onayı, uyarı, çalışan yetkisi ve bağlantı kesintisi örnek verili önizlemede denendi. Android ve iOS cihaz doğrulamaları tabloda bekliyor. Görsellerdeki işletme ve müşteri kayıtları test verisidir.
+
+- [Özet, açık tema](screenshots/ozet-acik.png)
+- [Haftalık uyarılar, açık tema](screenshots/uyarilar-acik.png)
+- [Çalışan yönetimi, koyu tema](screenshots/calisan-yonetim-koyu.png)
+- [Ziyaret onayı, koyu tema](screenshots/ziyaret-onayi-koyu.png)
