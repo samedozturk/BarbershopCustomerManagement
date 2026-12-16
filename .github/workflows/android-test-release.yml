@@ -2,6 +2,8 @@ name: Android APK test release
 
 on:
   push:
+    branches:
+      - android-test-build
     tags:
       - 'android-test-v*'
 
