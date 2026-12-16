@@ -338,7 +338,7 @@ const visitCardStyles = StyleSheet.create({
   name: { flex: 1, minWidth: 0 },
 });
 
-export function VisitForm({ prefix, go, customer, visit, session, startNew, done }) {
+export function VisitForm({ prefix, go, customer, visit, session, startNew, done, onCheckSession }) {
   const api = useContext(Api);
   const services = useLoad(prefix + '/services');
   const action = useAction();
@@ -422,7 +422,7 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
     <Box>
       <Label bold numeric>Toplam · {money(total / 100)}</Label>
       <ActionFeedback action={action} checkTitle={session ? 'Bekleyen oturumları kontrol et' : 'Ziyaret listesini kontrol et'}
-        onCheck={() => go(session ? 'sessions' : 'visits')} />
+        onCheck={session ? onCheckSession : () => go('visits')} />
       <Button primary title={action.pending ? 'Kaydediliyor…' : 'Kaydet'} disabled={!canSave || action.busy || uncertain} onPress={submit} />
     </Box>
   </Screen>;
@@ -436,22 +436,27 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
     <Title>Bekleyen oturumlar</Title>
     <Label muted>Sana atanan oturumlar</Label>
     <Banner message={message} />
-    {conflict && <Banner tone="warning" message="Oturum başka bir işlemde sonuçlandı. Liste güncellendi." />}
-    <ActionFeedback action={action} checkTitle="Bekleyen oturumları kontrol et" onCheck={() => go('sessions')} />
-    <Row><Button title="Listeyi yenile" onPress={list.reload} /></Row>
-    <Result load={list}>{data => data?.length ? data.map(session => <Box key={session.session_id}>
-      <Label bold>{session.suggested_customer_name ?? 'Müşteri seçilmedi'}</Label>
-      <Label muted>{time(session.started_at)} – {time(session.ended_at)}</Label>
+    {conflict && <Banner tone="warning" message="Oturum başka bir işlemde sonuçlandı." />}
+    <ActionFeedback action={action} checkTitle="Bekleyen oturumları kontrol et" onCheck={() => {
+      action.clearError();
+      refreshWorkspace();
+    }} />
+    <Result load={list} empty="Onay bekleyen oturum yok.">{data => data.map(session => <Box key={session.session_id}>
+      <Label bold>{session.suggested_customer_name ? 'Önerilen müşteri · ' + session.suggested_customer_name : 'Müşteri önerisi yok'}</Label>
+      <Label muted numeric>{time(session.started_at)} – {time(session.ended_at)}</Label>
       <Row>
-        <Button title="İncele" onPress={() => go('form', { session })} />
+        <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
         <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
           try {
             await api(prefix + '/service-sessions/' + session.session_id + '/dismiss', { method: 'POST' });
+          } catch (error) {
+            if (error.status === 409) throw new Error('Oturum başka bir işlemde sonuçlandı.');
+            throw error;
           } finally {
             refreshWorkspace();
           }
         }))} />
       </Row>
-    </Box>) : <Label muted>Onay bekleyen oturum yok.</Label>}</Result>
+    </Box>)}</Result>
   </Screen>;
 }

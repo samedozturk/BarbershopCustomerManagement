@@ -2,7 +2,7 @@ import React, { createContext, useCallback, useContext, useEffect, useMemo, useS
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { CommonActions, DarkTheme, DefaultTheme, NavigationContainer, getFocusedRouteNameFromRoute } from '@react-navigation/native';
+import { CommonActions, DarkTheme, DefaultTheme, NavigationContainer, StackActions, getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Theme } from './ui';
@@ -95,12 +95,18 @@ function WorkspaceScreen({ route, navigation }) {
     const parent = state.routes[state.index - 1];
     if (!parent || !navigation.isFocused()) return;
     const notice = { message, conflict: message == null, revision: route.key };
+    const fromSessions = params.session && parent.name === 'sessions';
+    if (message || fromSessions) workspace.refreshWorkspace();
+    const root = state.routes[0];
+    if (message && fromSessions && root.params?.tab === 'home') {
+      navigation.dispatch({ ...StackActions.popTo(root.name, { ...root.params, notice }), source: route.key, target: state.key });
+      return;
+    }
     const fromCustomerList = parent.name === 'customers-list' || parent.name === 'Root' && parent.params?.tab === 'customers';
     const customerTab = returnToCustomers && !fromCustomerList ? navigation.getParent('WorkspaceTabs') : null;
     if (!customerTab) {
       navigation.dispatch({ ...CommonActions.setParams({ notice }), source: parent.key, target: state.key });
     }
-    if (message) workspace.refreshWorkspace();
     navigation.goBack();
     customerTab?.navigate('customers', { screen: 'Root', params: { tab: 'customers', notice } });
   }
@@ -109,7 +115,7 @@ function WorkspaceScreen({ route, navigation }) {
   const revision = notice?.revision;
   switch (page) {
     case 'home':
-      return <WithVisitShortcut go={go}><Dashboard {...props} shortcut /></WithVisitShortcut>;
+      return <WithVisitShortcut go={go}><Dashboard {...props} noticeRevision={revision} shortcut /></WithVisitShortcut>;
     case 'visits':
       return <WithVisitShortcut go={go}><Visits {...props} shortcut /></WithVisitShortcut>;
     case 'visits-list':
@@ -123,7 +129,10 @@ function WorkspaceScreen({ route, navigation }) {
     case 'customer-form':
       return <CustomerForm {...props} done={complete} />;
     case 'form':
-      return <VisitForm {...props} {...params} done={complete} />;
+      return <VisitForm {...props} {...params} done={complete} onCheckSession={() => {
+        workspace.refreshWorkspace();
+        navigation.goBack();
+      }} />;
     case 'sessions':
       return <Sessions key={revision} {...props} conflict={notice?.conflict} />;
     case 'alerts':

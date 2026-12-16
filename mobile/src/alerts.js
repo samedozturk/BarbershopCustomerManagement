@@ -2,7 +2,7 @@ import React, { useContext } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { addDays, money } from './api';
-import { ActionFeedback, Api, Box, Button, Label, Result, Row, Screen, Stack, Theme, Title, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Box, Button, EmptyState, Label, Result, Row, Screen, Stack, Theme, Title, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
 const weekDate = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
@@ -48,7 +48,7 @@ export function WeeklyAlerts({ prefix, dataVersion, refreshWorkspace }) {
           await api(prefix + '/alerts/' + encodeURIComponent(alert.week_start) + '/seen', { method: 'POST' });
           refreshWorkspace();
         })} />,
-    ) : <Label muted>Haftalık uyarı yok.</Label>}</Result>
+    ) : <EmptyState>Yeni uyarı yok.</EmptyState>}</Result>
   </Screen>;
 }
 

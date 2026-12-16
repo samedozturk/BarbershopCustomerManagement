@@ -7,7 +7,7 @@ import { recordDiagnostic } from './diagnostics';
 import { Banner, Box, Button, Chip, EmptyState, Label, Result, Row, Screen, Section, Stack, StatCard, Theme, Title, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
-export function Dashboard({ prefix, business, owner, go, message, shortcut, dataVersion }) {
+export function Dashboard({ prefix, business, owner, go, message, noticeRevision, shortcut, dataVersion }) {
   const palette = useContext(Theme);
   const day = today();
   const tomorrow = addDays(day, 1);
@@ -37,7 +37,7 @@ export function Dashboard({ prefix, business, owner, go, message, shortcut, data
       </View>
       {owner && <AlertBell count={alerts.data?.unseen_count} onPress={() => go('alerts')} />}
     </View>
-    <Banner message={message} />
+    <ConfirmationNotice key={noticeRevision} message={message} />
     <Section title="Bugün">
       <Result load={revenue}>{data => <StatCard
         label={owner ? 'Günlük işletme geliri' : 'Kendi ziyaretlerimden günlük gelir'}
@@ -66,6 +66,16 @@ export function Dashboard({ prefix, business, owner, go, message, shortcut, data
       </>}</Result>
     </Section>
   </Screen>;
+}
+
+function ConfirmationNotice({ message }) {
+  const [visible, setVisible] = useState(Boolean(message));
+  useEffect(() => {
+    if (!message) return;
+    const timeout = setTimeout(() => setVisible(false), 5000);
+    return () => clearTimeout(timeout);
+  }, [message]);
+  return <Banner message={visible ? message : null} />;
 }
 
 const visitCount = new Intl.NumberFormat('tr-TR');
