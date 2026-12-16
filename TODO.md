@@ -2,16 +2,16 @@
 
 Bu dosya, projeyi devralacak bir yapay zeka ajanı için uygulama rehberidir. Bir maddeyi bitirmeden sonraki maddeye geçme; her değişiklikten sonra ilgili testleri çalıştır ve davranış değiştiyse dokümanı güncelle.
 
-> **Güncel durum (16 Aralık 2026):** Kod ve TODO geçmişi `android-test-build` dalında birleştirildi. Otomatik kontroller ve örnek verili ekran önizlemeleri tamamlandı. Gerçek Android ve iOS kontrolleri için [mobil doğrulama listesi](docs/mobile-verification.md) açık. Eski bölümler referans olarak kalır.
+> **Güncel durum (16 Aralık 2026):** Güncel kod ve TODO geçmişi `main` dalına taşındı. Otomatik kontroller ve örnek verili ekran önizlemeleri tamamlandı. Gerçek Android ve iOS kontrolleri için [mobil doğrulama listesi](docs/mobile-verification.md) açık. Eski bölümler referans olarak kalır.
 
 ## Güncel kalan işler
 
 ### A. Tek doğru branch ve birleştirme
 
-- [x] Kanonik dal `android-test-build`. CI bu dalda imzalı test çıktısı, `android-test-v*` etiketinde ayrıca ön sürüm üretir.
+- [x] Kanonik dal `main`. CI bu dalda imzalı test çıktısı, `android-test-v*` etiketinde ayrıca ön sürüm üretir.
 - [x] Kod ve güncel `TODO.md` commit’leri geçmiş korunarak birleştirildi.
-- [x] Eski `android-test-build-20261215` dalı korundu.
-- [x] İki dalın dosya ağaçları `git diff --stat` ile karşılaştırıldı. Kod ve TODO aynı commit’te.
+- [x] Eski dalların son commit’leri `archive/*-before-consolidation` etiketleriyle korundu.
+- [x] Uygulama kodu `main`’e fast-forward ile alındı. Derleme ayarı ve belgeler yeni dalı gösteriyor.
 
 ### B. Backend ve analytics doğrulaması
 
@@ -34,7 +34,7 @@ Bu dosya, projeyi devralacak bir yapay zeka ajanı için uygulama rehberidir. Bi
 - [x] Mobil doğrulama belgesine örnek verili ekran görüntüleri eklendi.
 - [ ] Gerçek cihaz testleri bitince `docs/mobile-verification.md` tablosunu cihaz sonuçlarıyla güncelle.
 
-### D. `origin/android-test-build` içinde görülen ve doğrulanması gereken tamamlanmış işler
+### D. Doğrulanan geliştirmeler
 
 Aşağıdakiler ilgili branch’te uygulanmış görünüyor; yeniden yazma, sadece doğrula ve gerekirse küçük düzeltme yap:
 
@@ -53,79 +53,16 @@ Aşağıdakiler ilgili branch’te uygulanmış görünüyor; yeniden yazma, sad
 - Cihaz push bildirimi altyapısı (APNs/FCM) ve token yenileme.
 - React web arayüzü ve `join_requests` akışı.
 
-## Tek branch’e geçiş talimatı (kayıp yaşamadan)
+## Dal geçmişi ve arşiv
 
-> Amaç: `origin/android-test-build` üzerindeki kod ile `TODO.md` commit’ini kaybetmeden tek doğru branch’te birleştirmek. **`git push --force`, `git reset --hard` veya `git clean -fd` kullanma.** Her adımdan sonra `git status` ve `git log` ile kontrol et. Şüphen varsa dur ve `git merge --abort` / `git rebase --abort` ile geri dön.
+Güncel çalışma `main` dalında. Önceki dal uçları GitHub’da şu etiketlerle korunur:
 
-1. **Çalışma alanını temizle ve mevcut `TODO.md` değişikliğini kaydet**
-   ```bash
-   git status --short
-   git add TODO.md
-   git commit -m "Update remaining development TODO"
-   ```
-   Çalışma alanında başka değişiklik varsa commit etme; önce ne olduğunu incele veya geçici olarak ayrı bir yere kopyala.
+- `archive/main-before-consolidation`
+- `archive/android-test-build-before-consolidation`
+- `archive/android-test-release-before-consolidation`
+- `archive/android-test-build-20261215-before-consolidation`
 
-2. **Her iki branch için yerel yedek referans oluştur**
-   ```bash
-   git fetch origin --prune
-   git branch backup/android-test-release-2026-12-16 android-test-release
-   git branch backup/android-test-build-2026-12-16 origin/android-test-build
-   git tag backup-release-before-merge android-test-release
-   git tag backup-build-before-merge origin/android-test-build
-   git log --oneline --decorate --graph --all -30
-   ```
-   İstersen yedekleri uzak sunucuya da gönder: `git push origin backup/android-test-release-2026-12-16 backup/android-test-build-2026-12-16`. Bunlar sadece yedek ref’lerdir; çalışma branch’lerini değiştirmez.
-
-3. **Kanonik branch’e geç ve remote ile eşitle**
-   ```bash
-   git switch -c android-test-build --track origin/android-test-build
-   # Branch zaten varsa:
-   # git switch android-test-build && git pull --ff-only origin android-test-build
-   ```
-   `android-test-build` üzerinde iş yapmadan önce `git log --oneline -5` ve `git status` ile doğru yerde olduğunu doğrula.
-
-4. **`TODO.md` commit’ini kayıp yaşanmadan getir**
-   ```bash
-   git merge --no-ff android-test-release -m "Merge TODO into android-test-build"
-   ```
-   Beklenen: yeni merge commit’i oluşur, `android-test-build` kodu korunur, `TODO.md` eklenir. Çakışma olursa önce `git status` ve `git diff` ile incele; `TODO.md` çakışırsa iki tarafın içeriğini birleştirip `git add TODO.md && git commit`. Emin değilsen `git merge --abort` ile hiçbir şeyi bozmadan geri dön.
-
-5. **Birleşmeyi doğrula**
-   ```bash
-   git log --oneline --decorate --graph -15
-   git show --stat --oneline HEAD
-   git diff --stat origin/android-test-build..HEAD
-   git status --short
-   ```
-   `HEAD`, `android-test-build`’in eski commit’ini ve `android-test-release` commit’ini içermeli; `TODO.md` ve kod aynı ağaçta olmalı.
-
-6. **Testleri çalıştır**
-   ```bash
-   (cd backend && go test ./...)
-   analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.py'
-   (cd mobile && npm test)
-   ```
-   DB entegrasyon testlerini ayrıca `BARBERSHOP_TEST_DATABASE_URL` ile çalıştır. Testler geçmeden push etme.
-
-7. **Normal şekilde push et (force yok)**
-   ```bash
-   git push origin android-test-build
-   ```
-   Reddedilirse `git fetch origin` yapıp yeni commit’leri incele; `git push --force` kullanma. Gerekirse `origin/android-test-build` üzerine rebase/merge için ayrıca dur ve kontrol et.
-
-8. **Diğer branch’i aynı commit’e getir veya arşivle**
-   - Tek branch hedefi için `android-test-build` kanonik kalacaksa, doğrulama ve APK testinden sonra eski branch’i kaldırmayı ayrıca onayla:
-     ```bash
-     # Sadece android-test-build'in tüm içeriği aldığı doğrulandıktan sonra:
-     git push origin --delete android-test-release
-     git push origin --delete android-test-build-20261215
-     ```
-   - Silme yerine geçici olarak tutmak istersen `git branch -m android-test-release arsiv/android-test-release-2026-12-16` gibi yerel arşiv yap; remote silmeyi acele etme.
-   - APK/CI akışının hâlâ `android-test-build` üzerinden çalıştığını ve `android-test-v*` etiketinin doğru commit’e verildiğini kontrol et.
-
-9. **Sorun anında geri dönüş**
-   - Merge öncesi hale dönmek için: `git reset --hard backup/android-test-build-2026-12-16` (yalnızca merge commit’lerini geri almak istediğinden eminsen; önce `git status` ile kontrol et).
-   - Daha güvenli geri dönüş: `git switch android-test-build` sonrası `git reset --hard backup/android-test-build-2026-12-16` yerine `git revert -m 1 HEAD` kullanmak geçmişi bozmaz. Emin değilsen hiçbir şey silme; yedek branch ve tag’ler duruyor.
+Arşive bakmak için `git fetch --tags` ve `git show <arşiv-etiketi>` kullan. Bir arşivden yeniden dal oluşturmak gerekirse `git branch <yeni-dal> <arşiv-etiketi>` komutu o dalın son commit’ini geri getirir.
 
 ## 0. Sabit kararlar ve sınırlar
 

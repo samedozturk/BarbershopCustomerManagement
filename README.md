@@ -406,7 +406,7 @@ Kod isteme IP başına dakikada 3, sıfırlamayı doğrulama IP başına dakikad
 
 ### Android test APK'sı
 
-Kanonik geliştirme dalı `android-test-build`. Bu dala gönderilen değişiklikler GitHub Actions'ta imzalı `android-test-apk` test çıktısı üretir. **Actions → Artifacts** bölümündeki ZIP'i indirip içindeki APK'yı kur. `android-test-v*` etiketiyle başlatılan derleme ayrıca GitHub Releases'te ön sürüm yayınlar.
+Geliştirme dalı `main`. Bu dala gönderilen değişiklikler GitHub Actions'ta imzalı `android-test-apk` test çıktısı üretir. **Actions → Artifacts** bölümündeki ZIP'i indirip içindeki APK'yı kur. `android-test-v*` etiketiyle başlatılan derleme ayrıca GitHub Releases'te ön sürüm yayınlar.
 
 Bilgisayarında Go API'yi aynı daldan çalıştır ve telefonu aynı Wi-Fi ağına bağla. Uygulamadaki **Sunucu adresi** alanına bilgisayarının yerel IP adresini ve API portunu yaz. Örnek adres `http://192.168.1.42:8080`. Adresi girişte veya **Yönetim → Ayarlar** üzerinden güncelleyebilirsin.
 
