@@ -7,7 +7,9 @@ import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Button, Screen, Theme, Title } from './ui';
 import { CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
-import { Dashboard, Reports } from './reports';
+import { Dashboard } from './dashboard';
+import { Reports } from './reports';
+import { WeeklyAlerts } from './alerts';
 import { Management } from './management';
 import { recordDiagnostic } from './diagnostics';
 
@@ -23,7 +25,7 @@ const tabs = [
   ['management', 'Yönetim', 'settings-outline'],
 ];
 
-const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-form', 'form', 'sessions', 'services', 'team', 'account'];
+const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-form', 'form', 'sessions', 'alerts', 'services', 'team', 'account'];
 
 export function Workspace({ business, changeBusiness, signOut, openSettings, dark }) {
   const palette = useContext(Theme);
@@ -79,8 +81,8 @@ function WorkspaceScreen({ route, navigation }) {
   const { notice } = params;
 
   function go(target, details = {}) {
-    if (target === 'reports') {
-      navigation.getParent('WorkspaceTabs').navigate('reports');
+    if (target === 'reports' || target === 'visits-tab') {
+      navigation.getParent('WorkspaceTabs').navigate(target === 'visits-tab' ? 'visits' : 'reports');
       return;
     }
     const destination = target === 'customers' ? (details.customerID ? 'customer-detail' : 'customers-list')
@@ -120,6 +122,8 @@ function WorkspaceScreen({ route, navigation }) {
       return <VisitForm {...props} {...params} done={complete} />;
     case 'sessions':
       return <Sessions key={revision} {...props} conflict={notice?.conflict} />;
+    case 'alerts':
+      return workspace.owner ? <WeeklyAlerts {...props} /> : null;
     case 'reports':
       return <Reports {...props} />;
     case 'management':

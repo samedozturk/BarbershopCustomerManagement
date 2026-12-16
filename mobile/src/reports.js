@@ -1,41 +1,8 @@
 import React, { useEffect, useState } from 'react';
 import { recordDiagnostic } from './diagnostics';
 import { addDays, istanbulDateTime, money, query, time, today, validDay, validDayRange, weekStart } from './api';
-import { Banner, Box, Button, Divider, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, StatCard, Title, useLoad } from './ui';
+import { Banner, Box, Button, Divider, Feedback, Field, Label, Pagination, Result, Row, Screen, Section, Stack, Title, useLoad } from './ui';
 import { ReturnCandidates } from './visits';
-
-export function Dashboard({ prefix, business, go, message, shortcut, dataVersion }) {
-  const day = today();
-  const revenue = useLoad(prefix + '/revenue-summary?' + query({
-    from: istanbulDateTime(day), to: istanbulDateTime(addDays(day, 1)),
-  }), dataVersion);
-  const visits = useLoad(prefix + '/visits?page_size=3', dataVersion);
-  const sessions = useLoad(prefix + '/service-sessions', dataVersion);
-  const pending = sessions.data?.length;
-  useEffect(() => {
-    if (revenue.data && visits.data) recordDiagnostic('summary_ready');
-  }, [revenue.data, visits.data]);
-  return <Screen shortcut={shortcut} refresh={[revenue, visits, sessions]}>
-    <Title>{business.name}</Title>
-    <Banner message={message} />
-    <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan'}</Label>
-    <Section title="Bugün">
-      <Result load={revenue}>{data => <StatCard
-        label={business.role === 'owner' ? 'Günlük işletme geliri' : 'Kendi ziyaretlerimden günlük gelir'}
-        value={money(data.total_amount)} detail={data.visit_count + ' ziyaret'} />}</Result>
-    </Section>
-    <Row>
-      <Button title={business.role === 'owner' ? 'İşletme istatistikleri' : 'İstatistiklerim'} onPress={() => go('reports')} />
-      <Button title={pending ? 'Bekleyen oturumlar · ' + pending : 'Bekleyen oturumlar'} onPress={() => go('sessions')} />
-    </Row>
-    <Section title="Son ziyaretler">
-      <Result load={visits} empty="Henüz ziyaret kaydı yok.">{data => data.items?.map(visit => <Box key={visit.visit_id}>
-        <Label bold>{visit.customer_name}</Label>
-        <Label muted>{time(visit.visited_at)} · {money(visit.total_amount)}</Label>
-      </Box>)}</Result>
-    </Section>
-  </Screen>;
-}
 
 function DateField({ label, value, onChangeText }) {
   return <Field {...{ label, value, onChangeText }} placeholder="YYYY-AA-GG" autoCapitalize="none" autoCorrect={false} />;

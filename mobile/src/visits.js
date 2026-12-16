@@ -371,9 +371,9 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   </Screen>;
 }
 
-export function Sessions({ prefix, go, conflict, message }) {
+export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWorkspace }) {
   const api = useContext(Api);
-  const list = useLoad(prefix + '/service-sessions');
+  const list = useLoad(prefix + '/service-sessions', dataVersion);
   const action = useAction();
   return <Screen refresh={[list]}>
     <Title>Bekleyen oturumlar</Title>
@@ -388,8 +388,11 @@ export function Sessions({ prefix, go, conflict, message }) {
       <Row>
         <Button title="İncele" onPress={() => go('form', { session })} />
         <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
-          try { await api(prefix + '/service-sessions/' + session.session_id + '/dismiss', { method: 'POST' }); }
-          finally { list.reload(); }
+          try {
+            await api(prefix + '/service-sessions/' + session.session_id + '/dismiss', { method: 'POST' });
+          } finally {
+            refreshWorkspace();
+          }
         }))} />
       </Row>
     </Box>) : <Label muted>Onay bekleyen oturum yok.</Label>}</Result>
