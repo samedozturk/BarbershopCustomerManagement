@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { CommonActions, DarkTheme, DefaultTheme, NavigationContainer, getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Button, Screen, Theme, Title } from './ui';
+import { Theme } from './ui';
 import { CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
 import { Dashboard } from './dashboard';
 import { Reports } from './reports';
@@ -130,15 +130,6 @@ function WorkspaceScreen({ route, navigation }) {
       return workspace.owner ? <WeeklyAlerts {...props} /> : null;
     case 'reports':
       return <Reports {...props} />;
-    case 'management':
-      return <Screen>
-        <Title>Yönetim</Title>
-        <Button title="Hizmetler" onPress={() => go('services')} />
-        {workspace.owner && <Button title="Ekip ve davetler" onPress={() => go('team')} />}
-        <Button title="Hesap" onPress={() => go('account')} />
-        <Button title="Ayarlar" onPress={workspace.openSettings} />
-        <Button title="İşletme değiştir" onPress={workspace.changeBusiness} />
-      </Screen>;
     default:
       return <Management {...props} section={page} />;
   }

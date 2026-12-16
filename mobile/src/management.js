@@ -1,13 +1,28 @@
-import React, { useContext, useState } from 'react';
-import { Share } from 'react-native';
+import React, { useContext, useEffect, useState } from 'react';
+import { Pressable, Share, StyleSheet, View } from 'react-native';
 import { Account } from './account';
 import { useDraftGuard } from './navigation';
-import { money, time } from './api';
-import { ActionFeedback, Api, Box, Button, DangerAction, Field, Label, Result, Row, Screen, Section, Stack, Title, confirm, useAction, useLoad } from './ui';
+import { money, parseApiTime, time } from './api';
+import { ActionFeedback, Api, Box, Button, DangerAction, Divider, Feedback, Field, Label, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { radius, space, type } from './theme';
 
-export function Management({ prefix, owner, business, changeBusiness, signOut, openSettings, section }) {
+export function Management({ prefix, owner, business, changeBusiness, signOut, openSettings, section, go }) {
   const api = useContext(Api);
   const deletion = useAction();
+  if (section === 'management') return <Screen>
+    <Title>Yönetim</Title>
+    <Box>
+      <Label bold size={type.section}>{business.name}</Label>
+      <StatusBadge>{owner ? 'İşletme sahibi' : 'Çalışan'}</StatusBadge>
+      <Row><Button title="İşletme değiştir" variant="ghost" onPress={changeBusiness} /></Row>
+    </Box>
+    <View>
+      <ManagementLink title="Hizmetler" onPress={() => go('services')} />
+      {owner && <ManagementLink title="Ekip ve davetler" onPress={() => go('team')} />}
+      <ManagementLink title="Hesap" onPress={() => go('account')} />
+      <ManagementLink title="Ayarlar" onPress={openSettings} />
+    </View>
+  </Screen>;
   if (section === 'services') return <Services prefix={prefix} owner={owner} />;
   if (section === 'team' && owner) return <Team prefix={prefix} />;
 
@@ -25,6 +40,22 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
   </Screen>;
 }
 
+function ManagementLink({ title, onPress }) {
+  return <>
+    <Divider />
+    <Pressable accessibilityRole="button" onPress={onPress} style={({ pressed }) => [styles.link, pressed && styles.pressed]}>
+      <Label bold>{title}</Label>
+    </Pressable>
+  </>;
+}
+
+function StatusBadge({ children, active }) {
+  const palette = useContext(Theme);
+  return <View style={[styles.badge, { backgroundColor: active ? palette.accentSurface : palette.elevated }]}>
+    <Label size={type.caption} bold style={{ color: active ? palette.accentText : palette.muted }}>{children}</Label>
+  </View>;
+}
+
 function Services({ prefix, owner }) {
   const [editing, setEditing] = useState(null);
   const path = prefix + '/services';
@@ -32,14 +63,17 @@ function Services({ prefix, owner }) {
   return <Screen refresh={editing ? [] : [list]}>
     <Title>Hizmetler</Title>
     <Section title="Hizmet kataloğu">
-    {editing ? <ServiceForm key={editing.service_id ?? 'new'} service={editing} path={path}
-      close={() => setEditing(null)} saved={() => { list.reload(); setEditing(null); }} />
-      : owner && <Row><Button title="Hizmet ekle" primary disabled={list.refreshing} onPress={() => setEditing({})} /></Row>}
-    <Result load={list} empty="Hizmet bulunmuyor.">{data => data.map(service => <Box key={service.service_id}>
-      <Label bold>{service.name}</Label>
-      <Label muted>{money(service.current_price)}{service.active ? '' : ' · Pasif'}</Label>
-      {owner && !editing && <Row><Button title="Düzenle" disabled={list.loading} onPress={() => setEditing(service)} /></Row>}
-    </Box>)}</Result>
+      {editing ? <ServiceForm key={editing.service_id ?? 'new'} service={editing} path={path}
+        close={() => setEditing(null)} saved={() => { list.reload(); setEditing(null); }} />
+        : owner && <Row><Button title="Hizmet ekle" primary disabled={list.refreshing} onPress={() => setEditing({})} /></Row>}
+      <Result load={list} empty="Hizmet bulunmuyor.">{data => data.map(service => <Box key={service.service_id}>
+        <View style={styles.cardHeader}>
+          <Label bold style={styles.cardTitle}>{service.name}</Label>
+          <StatusBadge active={service.active}>{service.active ? 'Aktif' : 'Pasif'}</StatusBadge>
+        </View>
+        <Label muted numeric>{money(service.current_price)}</Label>
+        {owner && !editing && <Row><Button title="Düzenle" disabled={list.loading} onPress={() => setEditing(service)} /></Row>}
+      </Box>)}</Result>
     </Section>
   </Screen>;
 }
@@ -50,12 +84,14 @@ function ServiceForm({ service, path, close, saved }) {
   const [name, setName] = useState(service.name ?? '');
   const [price, setPrice] = useState(String(service.current_price ?? '').replace('.', ','));
   const [active, setActive] = useState(service.active ?? true);
+  const validPrice = /^\d{1,8}([.,]\d{1,2})?$/.test(price.trim());
   const dirty = name !== (service.name ?? '') || price !== String(service.current_price ?? '').replace('.', ',') || active !== (service.active ?? true);
   const draft = useDraftGuard(dirty && !action.uncertain, action.busy);
 
   return <Stack>
     <Field label="Hizmet adı" value={name} onChangeText={setName} />
-    <Field label="Fiyat (TL)" value={price} onChangeText={setPrice} keyboardType="decimal-pad" />
+    <Field label="Fiyat (TL)" value={price} onChangeText={setPrice} keyboardType="decimal-pad"
+      error={price.trim() && !validPrice ? 'En fazla iki ondalık basamaklı geçerli bir fiyat girin.' : undefined} />
     {service.service_id && <Row>
       <Button title="Aktif" selected={active} onPress={() => setActive(true)} />
       <Button title="Pasif" selected={!active} onPress={() => setActive(false)} />
@@ -64,9 +100,8 @@ function ServiceForm({ service, path, close, saved }) {
     <Row>
       {!action.uncertain && <Button title="Vazgeç" disabled={action.busy} onPress={() => draft.discard(close)} />}
       <Button title={action.pending ? 'Kaydediliyor…' : 'Kaydet'} primary
-        disabled={action.busy || !name.trim() || !price.trim() || action.uncertain} onPress={() => action.run(async () => {
+        disabled={action.busy || !name.trim() || !validPrice || action.uncertain} onPress={() => action.run(async () => {
         const current_price = Number(price.trim().replace(',', '.'));
-        if (!/^\d{1,8}([.,]\d{1,2})?$/.test(price.trim())) throw new Error('En fazla iki ondalık basamaklı geçerli bir fiyat girin.');
         const body = { name: name.trim(), current_price };
         if (service.service_id) await api(path + '/' + service.service_id, { method: 'PUT', body: { ...body, active } });
         else await api(path, { method: 'POST', body });
@@ -84,20 +119,45 @@ function Team({ prefix }) {
   const invitations = useLoad(prefix + '/invitations');
   const employeeAction = useAction();
   const inviteAction = useAction();
-  const [created, setCreated] = useState(null);
+  const shareAction = useAction();
+  const [issued, setIssued] = useState({});
+  const [latestCreated, setLatestCreated] = useState(null);
+
+  useEffect(() => {
+    if (invitations.loading || !invitations.data) return;
+    const pendingIds = new Set(invitations.data.filter(invite => invite.status === 'pending').map(invite => String(invite.invitation_id)));
+    setIssued(previous => {
+      const entries = Object.entries(previous);
+      const pending = entries.filter(([id]) => pendingIds.has(id));
+      return pending.length === entries.length ? previous : Object.fromEntries(pending);
+    });
+    setLatestCreated(null);
+  }, [invitations.loading, invitations.data]);
+
   function renderInvitation(invite) {
-    const token = invite.status === 'pending' && created?.invitation_id === invite.invitation_id ? created.token : null;
+    const expiresAt = parseApiTime(invite.expires_at);
+    const status = invite.status === 'pending' && expiresAt && expiresAt.getTime() <= Date.now() ? 'expired' : invite.status;
+    const token = status === 'pending' ? issued[invite.invitation_id]?.token : null;
     return <Box key={invite.invitation_id}>
-      <Label bold>{invitationStatuses[invite.status] ?? invite.status}</Label>
+      <View style={styles.cardHeader}>
+        <Label style={styles.cardTitle} bold>{token ? 'Davet kodu' : 'Davet'}</Label>
+        <StatusBadge active={status === 'pending'}>{invitationStatuses[status] ?? status}</StatusBadge>
+      </View>
+      {token && <Label bold numeric selectable>{token}</Label>}
       <Label muted>Geçerlilik · {time(invite.expires_at)}</Label>
-      {token && <Label selectable>{token}</Label>}
-      {invite.status === 'pending' && <Row>
-        {token && <Button title="Kodu paylaş" onPress={() => inviteAction.run(() => Share.share({ message: token }))} />}
+      {status === 'pending' && <Row>
+        {token && <Button title="Kodu paylaş" disabled={shareAction.busy || inviteAction.busy || inviteAction.uncertain}
+          onPress={() => shareAction.run(() => Share.share({ message: token }))} />}
         <Button title="Daveti iptal et" danger disabled={inviteAction.busy || inviteAction.uncertain || invitations.loading} onPress={() => confirm(
           'Daveti iptal et', 'Bu davet koduyla işletmeye katılmak artık mümkün olmayacak.',
           () => inviteAction.run(async () => {
             await api(prefix + '/invitations/' + invite.invitation_id, { method: 'DELETE' });
-            if (created?.invitation_id === invite.invitation_id) setCreated(null);
+            setIssued(previous => {
+              const remaining = { ...previous };
+              delete remaining[invite.invitation_id];
+              return remaining;
+            });
+            setLatestCreated(previous => previous?.invitation_id === invite.invitation_id ? null : previous);
             invitations.reload();
           }),
         )} />
@@ -105,8 +165,10 @@ function Team({ prefix }) {
     </Box>;
   }
 
+  const newInvite = (invitations.loading || invitations.error) && latestCreated
+    && !invitations.data?.some(item => item.invitation_id === latestCreated.invitation_id) ? latestCreated : null;
   return <Screen refresh={[employees, invitations]}>
-    <Title>Çalışanlar</Title>
+    <Title>Ekip ve davetler</Title>
     <Section title="Ekip">
       <ActionFeedback action={employeeAction} checkTitle="Çalışan listesini kontrol et" onCheck={() => {
         employees.reload();
@@ -124,19 +186,30 @@ function Team({ prefix }) {
       </Box>)}</Result>
     </Section>
     <Section title="Davetler">
+      <Feedback error={shareAction.error} />
       <ActionFeedback action={inviteAction} checkTitle="Davet listesini kontrol et" onCheck={() => {
         invitations.reload();
         inviteAction.clearError();
       }} />
-      <Row><Button title="Davet oluştur" primary disabled={inviteAction.busy || inviteAction.uncertain || invitations.loading || Boolean(invitations.error)} onPress={() => inviteAction.run(async () => {
-        setCreated(null);
-        try { setCreated(await api(prefix + '/invitations', { method: 'POST' })); }
+      <Row><Button title={inviteAction.pending ? 'İşleniyor…' : 'Davet oluştur'}
+        primary disabled={inviteAction.busy || inviteAction.uncertain || invitations.loading || Boolean(invitations.error)} onPress={() => inviteAction.run(async () => {
+        try {
+          const invite = await api(prefix + '/invitations', { method: 'POST' });
+          setIssued(previous => ({ ...previous, [invite.invitation_id]: invite }));
+          setLatestCreated({ ...invite, status: 'pending' });
+        }
         finally { invitations.reload(); }
       })} /></Row>
-      {created && (invitations.loading || invitations.error) &&
-        !invitations.data?.some(invitation => invitation.invitation_id === created.invitation_id) &&
-        renderInvitation({ ...created, status: 'pending' })}
-      <Result load={invitations} empty={created ? undefined : 'Davet kaydı yok.'}>{data => data.map(renderInvitation)}</Result>
+      {newInvite && renderInvitation(newInvite)}
+      <Result load={invitations} empty={newInvite ? undefined : 'Davet kaydı yok.'}>{data => data.map(renderInvitation)}</Result>
     </Section>
   </Screen>;
 }
+
+const styles = StyleSheet.create({
+  link: { minHeight: 48, justifyContent: 'center', paddingHorizontal: space.sm },
+  pressed: { opacity: 0.65 },
+  cardHeader: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm },
+  cardTitle: { flex: 1 },
+  badge: { alignSelf: 'flex-start', borderRadius: radius.control, paddingHorizontal: space.sm, paddingVertical: space.xs },
+});

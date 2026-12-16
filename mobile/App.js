@@ -3,7 +3,7 @@ import { Modal, Pressable, ScrollView, StatusBar, StyleSheet, View, useColorSche
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import * as SecureStore from 'expo-secure-store';
 import { defaultServer, normalizeServer, request } from './src/api';
-import { Api, Button, Feedback, Field, IconButton, Label, Loading, Row, Screen, ScreenHeader, Theme, useAction } from './src/ui';
+import { Api, Button, Feedback, Field, IconButton, Label, Loading, Row, Screen, ScreenHeader, Section, Theme, useAction } from './src/ui';
 import { palettes } from './src/theme';
 import { Account, BusinessPicker, SignIn } from './src/account';
 import { Workspace } from './src/workspace';
@@ -214,9 +214,14 @@ function Application() {
                 : editingServer ? <ServerSettings current={server} save={saveServer} close={closeOverlay} />
                 : settings ? <Screen>
                   <ScreenHeader title="Ayarlar" onBack={closeOverlay} />
-                  <Button title={themeLabel} onPress={changeTheme} />
-                  {serverButton}
-                  {diagnosticsButton}
+                  <Section title="Görünüm">
+                    <Label muted>{activeTheme === 'dark' ? 'Koyu tema etkin' : 'Açık tema etkin'}</Label>
+                    <Row><Button title={themeLabel} onPress={changeTheme} /></Row>
+                  </Section>
+                  <Section title="Bağlantı">
+                    <Label muted>{server || 'Sunucu adresi ayarlanmadı.'}</Label>
+                    <Row>{serverButton}{diagnosticsButton}</Row>
+                  </Section>
                 </Screen>
                 : pickerAccount ? <Screen><ScreenHeader title="Hesap" onBack={closeOverlay} />{account}</Screen> : null}
             </SafeAreaView>
