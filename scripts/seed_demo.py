@@ -149,11 +149,14 @@ def cleanup_demo_data(delete_accounts=True) -> dict:
             f"DELETE FROM services WHERE business_id = ANY({business_array});",
             f"DELETE FROM businesses WHERE id = ANY({business_array});",
         ])
+    demo_user_count = 0
     if delete_accounts:
+        raw_count = run_sql(f"SELECT count(*) FROM users WHERE email IN ({emails_literal});")
+        demo_user_count = int(raw_count or 0)
         statements.append(f"DELETE FROM users WHERE email IN ({emails_literal});")
     statements.append("COMMIT;")
     run_sql("\n".join(statements))
-    return {"businesses": len(business_ids), "users": len(DEMO_EMAILS) if delete_accounts else 0}
+    return {"businesses": len(business_ids), "users": demo_user_count}
 
 
 def register_or_login(base_url: str, email: str, password: str) -> str:
@@ -426,7 +429,8 @@ def seed(api_url: str):
         raise RuntimeError("API sağlık kontrolü başarısız.")
 
     cleanup = cleanup_demo_data(delete_accounts=False)
-    print(f"Eski demo işletme verileri temizlendi: {cleanup['businesses']} işletme")
+    if cleanup["businesses"]:
+        print("Eski demo verileri temizlendi.")
 
     owner_token = register_or_login(api_url, OWNER_EMAIL, OWNER_PASSWORD)
     business_id = create_business(api_url, owner_token)
@@ -440,22 +444,14 @@ def seed(api_url: str):
     visit_sql, visit_count = create_visits_sql(business_id, customers, memberships, services, history_from, today)
     run_sql(visit_sql)
 
-    face_customers = create_face_embeddings(business_id, customers, memberships)
-    sessions = create_pending_sessions(api_url, owner_token, business_id, customers)
-    analytics = run_analytics(business_id, history_from)
+    create_face_embeddings(business_id, customers, memberships)
+    create_pending_sessions(api_url, owner_token, business_id, customers)
+    run_analytics(business_id, history_from)
 
-    print("Demo veri oluşturuldu.")
-    print(f"İşletme: {DEMO_BUSINESS} (ID: {business_id})")
+    print("Demo veri hazır.")
     print(f"Patron: {OWNER_EMAIL} / {OWNER_PASSWORD}")
-    for index, (email, password, camera) in enumerate(EMPLOYEES, 1):
-        print(f"Çalışan {index}: {email} / {password} (kamera: {camera})")
-    print(f"Müşteri: {len(customers)}, ziyaret: {visit_count}, hizmet: {len(services)}")
-    print(f"Bekleyen AI oturumu: {len(sessions)}")
-    print(f"Haftalık tahmin: {analytics['weekly_forecast']}")
-    print(f"Haftalık uyarı finalize: {analytics['alert_finalize']}")
-    print(f"Tahmin yayını: {analytics['predictions']}")
-    if face_customers:
-        print("Yüz eşleştirme testi: model_version=demo-face-v1, embedding=[1,0,0,0] -> " + face_customers[0]["name"])
+    for index, (email, password, _) in enumerate(EMPLOYEES, 1):
+        print(f"Çalışan {index}: {email} / {password}")
 
 
 def main():
@@ -466,7 +462,7 @@ def main():
     try:
         if args.clean:
             result = cleanup_demo_data()
-            print(f"Demo verileri temizlendi: {result['businesses']} işletme, {result['users']} hesap.")
+            print("Demo verileri temizlendi." if result["businesses"] or result["users"] else "Temizlenecek demo verisi yok.")
             return
         seed(args.api_url)
     except (ApiError, RuntimeError, subprocess.SubprocessError) as error:
