@@ -68,6 +68,8 @@ export function SignIn({ signIn, themeButton, serverButton, notice }) {
 function Credentials({ mode, title, email, setEmail, password, setPassword, code, setCode, submit, onCheck }) {
   const action = useAction();
   const valid = email.trim() && (mode === 'request' || (password.length >= (mode === 'login' ? 1 : 12) && (mode !== 'reset' || code.trim())));
+  const pendingTitle = { login: 'Giriş yapılıyor…', register: 'Hesap oluşturuluyor…',
+    request: 'Kod isteniyor…', reset: 'Parola güncelleniyor…' }[mode];
   return <View style={pickerStyles.form}>
     <Field label="E-posta" keyboardType="email-address" autoCapitalize="none" autoComplete="email" value={email} onChangeText={setEmail} />
     {mode === 'reset' && <Field label="Doğrulama kodu" autoCapitalize="none" autoCorrect={false} autoComplete="one-time-code" value={code} onChangeText={setCode} />}
@@ -75,7 +77,7 @@ function Credentials({ mode, title, email, setEmail, password, setPassword, code
       autoComplete={mode === 'login' ? 'current-password' : 'new-password'} value={password} onChangeText={setPassword}
       help={mode !== 'login' ? 'En az 12 karakter kullanın.' : undefined} />}
     <ActionFeedback action={action} checkTitle={mode === 'request' ? 'Doğrulama kodu gir' : 'Giriş ekranına dön'} onCheck={onCheck} />
-    <Button primary title={mode === 'request' ? 'Kod iste' : title}
+    <Button primary title={action.pending ? pendingTitle : mode === 'request' ? 'Kod iste' : title}
       disabled={!valid || action.busy || (action.uncertain && Boolean(onCheck))} onPress={() => action.run(submit)} />
   </View>;
 }

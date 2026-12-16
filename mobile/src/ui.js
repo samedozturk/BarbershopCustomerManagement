@@ -252,7 +252,7 @@ export function useAction() {
       if (active.current) setBusy(false);
     }
   }
-  return { run, busy: busy || blocked, error, uncertain: Boolean(error?.uncertain), clearError: () => setError(null) };
+  return { run, pending: busy, busy: busy || blocked, error, uncertain: Boolean(error?.uncertain), clearError: () => setError(null) };
 }
 
 export function confirm(title, message, action) {
