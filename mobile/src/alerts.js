@@ -2,6 +2,7 @@ import React, { useContext } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { addDays, money } from './api';
+import { useAutoRefresh } from './navigation';
 import { ActionFeedback, Api, Box, Button, EmptyState, Label, Result, Row, Screen, Stack, Theme, Title, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
@@ -35,6 +36,7 @@ export function AlertBell({ count, onPress }) {
 export function WeeklyAlerts({ prefix, dataVersion, refreshWorkspace }) {
   const api = useContext(Api);
   const list = useLoad(prefix + '/alerts', dataVersion);
+  useAutoRefresh(list);
   const action = useAction();
   return <Screen refresh={[list]}>
     <Title>Haftalık uyarılar</Title>

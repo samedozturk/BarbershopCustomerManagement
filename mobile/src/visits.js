@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useDraftGuard } from './navigation';
+import { useAutoRefresh, useDraftGuard } from './navigation';
 import { addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
 import { ProbabilityChart } from './charts';
 import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
@@ -62,6 +62,7 @@ function ReturnProbabilities({ probabilities }) {
 export function ReturnCandidates({ prefix, go, dataVersion }) {
   const [horizon, setHorizon] = useState(30);
   const candidates = useLoad(prefix + '/customers/return-candidates?' + query({ horizon }), dataVersion);
+  useAutoRefresh(candidates);
   return <Section title="Geri gelmesi beklenenler">
     <Label muted>Son ziyaretten itibaren</Label>
     <Row>{returnHorizons.map(days => <Button key={days} title={days + ' gün'}
@@ -100,6 +101,7 @@ function CustomerSearch({ prefix, select, header, disabled, dataVersion }) {
     return () => clearTimeout(timer);
   }, [input]);
   const list = useLoad(prefix + '/customers?' + query({ q: search, segment, page }), dataVersion);
+  useAutoRefresh(list);
   const contents = <>
     <Field label="Müşteri ara" placeholder="Ad veya telefon" editable={!disabled} value={input} onChangeText={setInput} />
     {header && <Row>
@@ -127,10 +129,11 @@ function CustomerSearch({ prefix, select, header, disabled, dataVersion }) {
 }
 
 export function Customers({ prefix, owner, go, customerID, message, done, dataVersion, refreshWorkspace, allowCreate = true }) {
-  const detail = useLoad(customerID ? prefix + '/customers/' + customerID : null);
-  if (customerID) return <Screen>
+  const detail = useLoad(customerID ? prefix + '/customers/' + customerID : null, dataVersion);
+  useAutoRefresh(customerID ? detail : null);
+  if (customerID) return <Screen refresh={[detail]} onRefresh={refreshWorkspace}>
     <Result load={detail}>{customer => <CustomerDetail key={customer.customer_id}
-      {...{ prefix, owner, go, customer, message, done, refreshWorkspace }} reload={detail.reload} refreshing={detail.loading} />}</Result>
+      {...{ prefix, owner, go, customer, message, done, refreshWorkspace, dataVersion }} reload={detail.reload} refreshing={detail.loading} />}</Result>
   </Screen>;
   return <CustomerSearch prefix={prefix} dataVersion={dataVersion} header={<>
     <Title>Müşteriler</Title>
@@ -167,7 +170,7 @@ const returnStates = {
   unavailable: 'Dönüş tahmini henüz hazır değil.',
 };
 
-function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, refreshing, done, refreshWorkspace }) {
+function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, refreshing, done, refreshWorkspace, dataVersion }) {
   const api = useContext(Api);
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(profile.name);
@@ -176,7 +179,8 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
   const path = prefix + '/customers/' + profile.customer_id;
   const dirty = editing && (name !== profile.name || phone !== (profile.phone ?? ''));
   const draft = useDraftGuard(dirty && !action.uncertain, action.busy);
-  const forecast = useLoad(owner ? path + '/forecasts/return' : null);
+  const forecast = useLoad(owner ? path + '/forecasts/return' : null, dataVersion);
+  useAutoRefresh(forecast);
   const feedback = <ActionFeedback action={action} checkTitle="Profili yeniden yükle" onCheck={() => {
     setEditing(false);
     action.clearError();
@@ -223,7 +227,8 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
         <ReturnProbabilities probabilities={data.forecast.probabilities} />
       </Box> : <Label muted>{returnStates[data.status] ?? returnStates.unavailable}</Label>}</Result>
     </Section>}
-    <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile} refreshWorkspace={refreshWorkspace} /></Section>
+    <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile}
+      refreshWorkspace={refreshWorkspace} dataVersion={dataVersion} /></Section>
     {owner && <Button title="Müşteri profilini sil" danger disabled={action.busy || action.uncertain || refreshing} onPress={() => confirm(
       'Müşteri profilini sil', 'Ad ve telefon bilgileri silinecek. Ziyaret ve gelir kayıtları korunacak.',
       () => action.run(async () => {
@@ -247,16 +252,17 @@ export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWork
 }
 
 function VisitList({ dataVersion, ...props }) {
-  return <PaginatedVisitList key={dataVersion} {...props} />;
+  return <PaginatedVisitList refreshKey={dataVersion} {...props} />;
 }
 
 const visitDayLabel = new Intl.DateTimeFormat('tr-TR', {
   timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric',
 });
 
-function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut }) {
+function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut, refreshKey = 0 }) {
   const [pagination, setPagination] = useState({ page: 1, previous: [] });
-  const list = useLoad(path + '?' + query({ page: pagination.page, page_size: 20 }));
+  const list = useLoad(path + '?' + query({ page: pagination.page, page_size: 20 }), refreshKey);
+  useAutoRefresh(list);
   const visits = [...new Map([...pagination.previous, ...(list.data?.items ?? [])]
     .map(visit => [visit.visit_id, visit])).values()];
   const currentDay = today();
@@ -267,7 +273,6 @@ function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, heade
   }
 
   const contents = <>
-    {!header && <Row><Button title="Listeyi yenile" onPress={refresh} /></Row>}
     {visits.map((visit, index) => {
       const day = visitTime(visit.visited_at).slice(0, 10);
       const previousDay = index ? visitTime(visits[index - 1].visited_at).slice(0, 10) : null;
@@ -442,6 +447,7 @@ const visitFormStyles = StyleSheet.create({
 export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWorkspace }) {
   const api = useContext(Api);
   const list = useLoad(prefix + '/service-sessions', dataVersion);
+  useAutoRefresh(list);
   const action = useAction();
   return <Screen refresh={[list]}>
     <Title>Bekleyen oturumlar</Title>

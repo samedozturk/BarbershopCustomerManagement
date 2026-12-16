@@ -4,6 +4,7 @@ import { AlertBell, alertReasons, alertWeek } from './alerts';
 import { addDays, istanbulDateTime, money, query, time, today } from './api';
 import { TrendChart } from './charts';
 import { recordDiagnostic } from './diagnostics';
+import { useAutoRefresh } from './navigation';
 import { Banner, Box, Button, Chip, Divider, EmptyState, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
@@ -22,6 +23,7 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
   const alerts = useLoad(owner ? prefix + '/alerts?unseen=true' : null, dataVersion);
   const pending = sessions.data?.length;
   const latest = alerts.data?.items?.[0];
+  useAutoRefresh(revenue, statistics, visits, sessions, alerts);
 
   useEffect(() => {
     if (revenue.data && visits.data) recordDiagnostic('summary_ready');

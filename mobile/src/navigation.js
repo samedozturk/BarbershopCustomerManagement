@@ -1,6 +1,6 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef } from 'react';
-import { Alert, BackHandler } from 'react-native';
-import { useNavigation, usePreventRemove } from '@react-navigation/native';
+import { Alert, AppState, BackHandler } from 'react-native';
+import { useFocusEffect, useNavigation, usePreventRemove } from '@react-navigation/native';
 
 const BackActions = createContext(null);
 
@@ -33,6 +33,39 @@ export function useBackAction(callback, enabled, priority = 10) {
   useEffect(() => {
     if (enabled) return navigation?.register(priority, () => latest.current());
   }, [navigation, enabled, priority]);
+}
+
+export function useRefreshOnFocus(...loads) {
+  const latest = useRef(loads);
+  latest.current = loads;
+  const firstFocus = useRef(true);
+  useFocusEffect(useCallback(() => {
+    if (firstFocus.current) {
+      firstFocus.current = false;
+      return;
+    }
+    latest.current.forEach(load => load?.refresh?.());
+  }, []));
+}
+
+export function useRefreshOnForeground(...loads) {
+  const latest = useRef(loads);
+  latest.current = loads;
+  useEffect(() => {
+    let previous = AppState.currentState;
+    const subscription = AppState.addEventListener('change', next => {
+      if (previous.match(/inactive|background/) && next === 'active') {
+        latest.current.forEach(load => load?.refresh?.());
+      }
+      previous = next;
+    });
+    return () => subscription.remove();
+  }, []);
+}
+
+export function useAutoRefresh(...loads) {
+  useRefreshOnFocus(...loads);
+  useRefreshOnForeground(...loads);
 }
 
 export function useDraftGuard(dirty, busy) {

@@ -2,7 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { BrandMark, SoftEntrance } from './chrome';
-import { useBackAction } from './navigation';
+import { useBackAction, useRefreshOnForeground } from './navigation';
 import { ActionFeedback, Api, Banner, Box, Button, DangerAction, DangerList, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space } from './theme';
 
@@ -90,6 +90,7 @@ function Credentials({ mode, title, email, setEmail, password, setPassword, code
 export function BusinessPicker({ choose, autoSelect }) {
   const api = useContext(Api);
   const businesses = useLoad('/businesses');
+  useRefreshOnForeground(businesses);
   const create = useAction();
   const join = useAction();
   const [name, setName] = useState('');

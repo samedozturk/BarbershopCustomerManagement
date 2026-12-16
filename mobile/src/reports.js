@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useState } from 'react';
 import { Platform, StyleSheet, View } from 'react-native';
 import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
 import { recordDiagnostic } from './diagnostics';
+import { useAutoRefresh } from './navigation';
 import { addDays, istanbulDateTime, money, query, time, today, validDayRange, weekStart } from './api';
 import { BarChart, ForecastBand, TrendChart } from './charts';
 import { Banner, Box, Button, Chip, Divider, EmptyState, Feedback, Label, Pagination, Result, Row, Screen, Section, Stack, StatCard, Theme, Title, useLoad } from './ui';
@@ -60,6 +61,7 @@ function Statistics({ prefix, owner, dataVersion, header }) {
   const [error, setError] = useState(null);
   const statistics = useLoad(prefix + '/visit-statistics?' + query({ ...filter, page }), dataVersion);
   const segments = useLoad(prefix + '/customers/segment-counts', dataVersion);
+  useAutoRefresh(statistics, segments);
   useEffect(() => {
     if (statistics.data) recordDiagnostic('summary_ready');
   }, [statistics.data]);
@@ -195,6 +197,7 @@ function Forecasts({ prefix, go, dataVersion, header }) {
   const daily = useLoad(prefix + '/forecasts/intraday?' + query({ date: day }), dataVersion);
   const weekly = useLoad(prefix + '/forecasts/weekly?' + query({ week_start: weekStart(day) }), dataVersion);
   const business = useLoad(prefix + '/forecasts/business?' + query({ start_date: day, days }), dataVersion);
+  useAutoRefresh(daily, weekly, business);
 
   return <Screen refresh={[daily, weekly, business]}>
     {header}

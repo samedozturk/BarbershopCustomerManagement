@@ -1,7 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Share, StyleSheet, View } from 'react-native';
 import { Account } from './account';
-import { useDraftGuard } from './navigation';
+import { useAutoRefresh, useDraftGuard } from './navigation';
 import { money, parseApiTime, time } from './api';
 import { ActionFeedback, Api, Box, Button, DangerAction, Divider, Feedback, Field, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
@@ -54,6 +54,7 @@ function Services({ prefix, owner }) {
   const [editing, setEditing] = useState(null);
   const path = prefix + '/services';
   const list = useLoad(path);
+  useAutoRefresh(editing ? null : list);
   return <Screen refresh={editing ? [] : [list]}>
     <Title>Hizmetler</Title>
     <Section title="Hizmet kataloğu">
@@ -113,6 +114,7 @@ function Team({ prefix }) {
   const api = useContext(Api);
   const employees = useLoad(prefix + '/employees');
   const invitations = useLoad(prefix + '/invitations');
+  useAutoRefresh(employees, invitations);
   const employeeAction = useAction();
   const inviteAction = useAction();
   const shareAction = useAction();

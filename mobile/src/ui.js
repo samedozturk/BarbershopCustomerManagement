@@ -29,10 +29,12 @@ export function Section({ title, children }) {
   return <Stack><Label size={type.section} bold accessibilityRole="header">{title}</Label>{children}</Stack>;
 }
 
-export function Screen({ children, shortcut, footer, contentStyle, refresh = [] }) {
+export function Screen({ children, shortcut, footer, contentStyle, refresh = [], onRefresh }) {
   const p = useContext(Theme);
-  const control = refresh.length ? <RefreshControl tintColor={p.accentText} colors={[p.accentText]}
-    refreshing={refresh.some(load => load.refreshing)} onRefresh={() => refresh.forEach(load => load.reload())} /> : undefined;
+  const canRefresh = refresh.length > 0 || Boolean(onRefresh);
+  const control = canRefresh ? <RefreshControl tintColor={p.accentText} colors={[p.accentText]}
+    refreshing={refresh.some(load => load.refreshing)}
+    onRefresh={() => { refresh.forEach(load => load.reload()); onRefresh?.(); }} /> : undefined;
   return <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled" refreshControl={control}
       contentContainerStyle={[styles.screen, shortcut && styles.withShortcut, contentStyle]}>{children}</ScrollView>
@@ -185,26 +187,29 @@ export function Loading() {
 
 export function useLoad(path, refreshKey = 0) {
   const api = useContext(Api);
-  const [version, setVersion] = useState(0);
+  const [request, setRequest] = useState({ version: 0, silent: false });
   const [state, setState] = useState({});
   useEffect(() => {
     if (!path) return;
     const controller = new AbortController();
     api(path, { signal: controller.signal }).then(
-      data => { if (!controller.signal.aborted) setState({ api, path, version, refreshKey, data }); },
-      error => { if (!controller.signal.aborted) setState({ api, path, version, refreshKey, error }); },
+      data => { if (!controller.signal.aborted) setState({ api, path, version: request.version, refreshKey, data }); },
+      error => { if (!controller.signal.aborted) setState({ api, path, version: request.version, refreshKey, error }); },
     );
     return () => controller.abort();
-  }, [api, path, version, refreshKey]);
+  }, [api, path, request.version, refreshKey]);
   const sameResource = Boolean(path) && state.path === path && state.api === api;
-  const current = sameResource && state.version === version && state.refreshKey === refreshKey;
-  const refreshing = sameResource && !current && state.version !== version;
+  const current = sameResource && state.version === request.version && state.refreshKey === refreshKey;
+  const refreshing = sameResource && !current && state.version !== request.version && !request.silent;
+  const reload = () => setRequest(previous => ({ version: previous.version + 1, silent: false }));
+  const refresh = () => setRequest(previous => ({ version: previous.version + 1, silent: true }));
   return {
     data: sameResource ? state.data : undefined,
     error: current ? state.error : undefined,
     loading: Boolean(path) && !current,
     refreshing,
-    reload: () => setVersion(value => value + 1),
+    reload,
+    refresh,
   };
 }
 
