@@ -28,13 +28,14 @@ export function Section({ title, children }) {
   return <Stack><Label size={type.section} bold accessibilityRole="header">{title}</Label>{children}</Stack>;
 }
 
-export function Screen({ children, shortcut, refresh = [] }) {
+export function Screen({ children, shortcut, footer, refresh = [] }) {
   const p = useContext(Theme);
   const control = refresh.length ? <RefreshControl tintColor={p.accentText} colors={[p.accentText]}
     refreshing={refresh.some(load => load.refreshing)} onRefresh={() => refresh.forEach(load => load.reload())} /> : undefined;
   return <KeyboardAvoidingView style={styles.fill} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
     <ScrollView style={styles.fill} keyboardShouldPersistTaps="handled" refreshControl={control}
       contentContainerStyle={[styles.screen, shortcut && styles.withShortcut]}>{children}</ScrollView>
+    {footer}
   </KeyboardAvoidingView>;
 }
 
@@ -61,8 +62,8 @@ export function ListItem({ title, onPress, children }) {
   </Pressable>;
 }
 
-export function Chip({ title, selected, onPress }) {
-  return <Button title={title} selected={selected} onPress={onPress} variant="ghost" compact />;
+export function Chip({ title, selected, onPress, disabled }) {
+  return <Button title={title} selected={selected} onPress={onPress} disabled={disabled} variant="ghost" compact />;
 }
 
 export function DangerList({ children }) {

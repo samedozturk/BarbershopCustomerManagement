@@ -129,9 +129,12 @@ function WorkspaceScreen({ route, navigation }) {
     case 'customer-form':
       return <CustomerForm {...props} done={complete} />;
     case 'form':
-      return <VisitForm {...props} {...params} done={complete} onCheckSession={() => {
+      return <VisitForm {...props} {...params} done={complete} onCheck={() => {
+        const state = navigation.getState();
+        const parent = state.routes[state.index - 1];
         workspace.refreshWorkspace();
-        navigation.goBack();
+        if (params.session || parent?.name === 'visits-list' || parent?.params?.tab === 'visits') navigation.goBack();
+        else navigation.replace('visits-list');
       }} />;
     case 'sessions':
       return <Sessions key={revision} {...props} conflict={notice?.conflict} />;

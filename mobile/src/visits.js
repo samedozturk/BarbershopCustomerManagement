@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
+import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDraftGuard } from './navigation';
 import { addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
 import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
@@ -13,7 +14,7 @@ function phoneDigits(input) {
   return digits;
 }
 
-function PhoneField({ value, onChangeText, original = '' }) {
+function PhoneField({ value, onChangeText, original = '', editable }) {
   const normalized = phoneDigits(value);
   const legacy = value === original && !!value && (normalized.length > 10 || !/^(?:\+90|0)?[\d ()-]+$/.test(value));
   const groups = [normalized.slice(0, 3), normalized.slice(3, 6), normalized.slice(6, 8), normalized.slice(8)];
@@ -21,9 +22,14 @@ function PhoneField({ value, onChangeText, original = '' }) {
   const invalid = value !== original && value.length > 0 && !validPhone(value);
   return <>
     <Field label="Telefon (isteğe bağlı)" prefix={legacy ? undefined : '+90'} placeholder="5XX XXX XX XX" keyboardType="phone-pad"
-      autoComplete="tel-national" value={display} onChangeText={text => onChangeText(phoneDigits(text).slice(0, 10))}
+      autoComplete="tel-national" editable={editable} value={display} onChangeText={text => onChangeText(phoneDigits(text).slice(0, 10))}
       error={invalid ? 'Başında 0 olmadan 10 hane gir.' : undefined} />
   </>;
+}
+
+function CustomerNameField({ value, onChangeText, editable }) {
+  return <Field label="Müşteri adı" value={value} onChangeText={onChangeText} editable={editable}
+    error={value && !value.trim() ? 'Müşteri adı boş olamaz.' : undefined} />;
 }
 
 function validPhone(value) {
@@ -86,7 +92,7 @@ function CustomerSegment({ customer }) {
   </Stack>;
 }
 
-function CustomerSearch({ prefix, select, header, shortcut, dataVersion }) {
+function CustomerSearch({ prefix, select, header, shortcut, disabled, dataVersion }) {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
@@ -97,7 +103,7 @@ function CustomerSearch({ prefix, select, header, shortcut, dataVersion }) {
   }, [input]);
   const list = useLoad(prefix + '/customers?' + query({ q: search, segment, page }), dataVersion);
   const contents = <>
-    <Field label="Müşteri ara" placeholder="Ad veya telefon" value={input} onChangeText={setInput} />
+    <Field label="Müşteri ara" placeholder="Ad veya telefon" editable={!disabled} value={input} onChangeText={setInput} />
     {header && <Row>
       {[['', 'Tümü'], ...Object.entries(segmentLabels)].map(([key, label]) => (
         <Chip key={key} title={label} selected={segment === key} onPress={() => {
@@ -114,7 +120,7 @@ function CustomerSearch({ prefix, select, header, shortcut, dataVersion }) {
           </ListItem>
         : <Button key={customer.customer_id}
             title={customer.phone ? customer.name + ' · ' + customer.phone : customer.name}
-            onPress={() => select(customer)} />)}
+            disabled={disabled} onPress={() => select(customer)} />)}
       <Pagination data={data} setPage={setPage} />
     </>}</Result>
   </>;
@@ -147,8 +153,8 @@ export function CustomerForm({ prefix, go, done }) {
   const draft = useDraftGuard(Boolean(name || phone) && !uncertain, action.busy);
   return <Screen>
     <Title>Müşteri ekle</Title>
-    <Field label="Müşteri adı" value={name} onChangeText={setName} />
-    <PhoneField value={phone} onChangeText={setPhone} />
+    <CustomerNameField value={name} onChangeText={setName} editable={!action.busy && !uncertain} />
+    <PhoneField value={phone} onChangeText={setPhone} editable={!action.busy && !uncertain} />
     <ActionFeedback action={action} checkTitle="Müşteri listesini kontrol et" onCheck={() => go('customers')} />
     <Button primary title={action.pending ? 'Kaydediliyor…' : 'Kaydet'}
       disabled={!name.trim() || !validPhone(phone) || action.busy || uncertain}
@@ -176,6 +182,11 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
   const dirty = editing && (name !== profile.name || phone !== (profile.phone ?? ''));
   const draft = useDraftGuard(dirty && !action.uncertain, action.busy);
   const forecast = useLoad(owner ? path + '/forecasts/return' : null);
+  const feedback = <ActionFeedback action={action} checkTitle="Profili yeniden yükle" onCheck={() => {
+    setEditing(false);
+    action.clearError();
+    reload();
+  }} />;
   return <>
     <Banner message={message} />
     <Box>
@@ -196,8 +207,9 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
       </Row>
     </Box>
     {editing && <Stack>
-      <Field label="Ad" value={name} onChangeText={setName} />
-      <PhoneField value={phone} onChangeText={setPhone} original={profile.phone ?? ''} />
+      <CustomerNameField value={name} onChangeText={setName} editable={!action.busy && !action.uncertain} />
+      <PhoneField value={phone} onChangeText={setPhone} original={profile.phone ?? ''} editable={!action.busy && !action.uncertain} />
+      {feedback}
       <Button title={action.pending ? 'Kaydediliyor…' : 'Değişiklikleri kaydet'} primary
         disabled={!name.trim() || (phone !== (profile.phone ?? '') && !validPhone(phone)) || action.busy || action.uncertain} onPress={() => action.run(async () => {
         const values = { name: name.trim(), phone: phone === (profile.phone ?? '') ? profile.phone ?? null : phone || null };
@@ -207,11 +219,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
         refreshWorkspace();
       })} />
     </Stack>}
-    <ActionFeedback action={action} checkTitle="Profili yeniden yükle" onCheck={() => {
-      setEditing(false);
-      action.clearError();
-      reload();
-    }} />
+    {!editing && feedback}
     {owner && <Section title="Dönüş tahmini">
       <Result load={forecast}>{data => data.forecast ? <Box>
         {data.forecast.estimated_date && <Label>Tahmini tarih · {data.forecast.estimated_date}</Label>}
@@ -338,8 +346,9 @@ const visitCardStyles = StyleSheet.create({
   name: { flex: 1, minWidth: 0 },
 });
 
-export function VisitForm({ prefix, go, customer, visit, session, startNew, done, onCheckSession }) {
+export function VisitForm({ prefix, customer, visit, session, startNew, done, onCheck }) {
   const api = useContext(Api);
+  const palette = useContext(Theme);
   const services = useLoad(prefix + '/services');
   const action = useAction();
   const initialCustomer = customer ?? (visit ? { customer_id: visit.customer_id, name: visit.customer_name } : session?.suggested_customer_id && session?.suggested_customer_name
@@ -359,12 +368,14 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
   const changedTime = date !== originalTime;
   const [day, clock] = date.split(' ');
   const updatedTime = clock ? istanbulDateTime(day, clock) : null;
-  const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) &&
-    (!changedTime || updatedTime) && ids.length && !services.loading && !services.error;
   const uncertain = action.uncertain;
+  const locked = action.busy || uncertain;
   const changedServices = ids.length !== existing.length || ids.some(id => !existing.some(s => s.service_id === id));
-  const dirty = name || phone || selected?.customer_id !== initialCustomer?.customer_id ||
-    changedTime || changedServices;
+  const changedCustomer = Boolean(selected && selected.customer_id !== initialCustomer?.customer_id);
+  const changedVisit = changedCustomer || changedTime || changedServices;
+  const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) &&
+    (!visit || changedVisit) && (!changedTime || updatedTime) && ids.length && !services.loading && !services.error;
+  const dirty = name || phone || isNew !== Boolean(startNew) || selected?.customer_id !== initialCustomer?.customer_id || changedVisit;
   const draft = useDraftGuard(Boolean(dirty) && !uncertain, action.busy);
 
   function submit() {
@@ -374,7 +385,6 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
         if (selected && selected.customer_id !== visit.customer_id) body.customer_id = selected.customer_id;
         if (changedTime) body.visited_at = updatedTime;
         if (changedServices) body.service_ids = ids;
-        if (!Object.keys(body).length) throw new Error('Kaydedilecek bir değişiklik yok.');
         await api(prefix + '/visits/' + visit.visit_id, { method: 'PATCH', body });
         draft.finish(() => done('Ziyaret güncellendi.'));
       } else {
@@ -391,42 +401,49 @@ export function VisitForm({ prefix, go, customer, visit, session, startNew, done
     });
   }
 
-  return <Screen>
+  const footer = <SafeAreaView edges={['bottom']} style={{ backgroundColor: palette.surface, borderTopColor: palette.border, borderTopWidth: StyleSheet.hairlineWidth }}>
+    <View style={visitFormStyles.footer}>
+      <Label bold numeric>Toplam · {money(total / 100)}</Label>
+      <ActionFeedback action={action} checkTitle={session ? 'Bekleyen oturumları kontrol et' : 'Ziyaret listesini kontrol et'}
+        onCheck={() => draft.finish(onCheck)} />
+      <Button primary title={action.pending ? 'Kaydediliyor…' : 'Kaydet'} disabled={!canSave || locked} onPress={submit} />
+    </View>
+  </SafeAreaView>;
+
+  return <Screen footer={footer}>
     <Title>{visit ? 'Ziyareti düzenle' : session ? 'Oturumu onayla' : 'Yeni ziyaret'}</Title>
     <Section title="Müşteri">
       {!visit && <Row>
-        <Button title="Mevcut müşteri" selected={!isNew} onPress={() => setIsNew(false)} />
-        <Button title="Yeni müşteri" selected={isNew} onPress={() => setIsNew(true)} />
+        <Chip title="Mevcut müşteri" selected={!isNew} disabled={locked} onPress={() => setIsNew(false)} />
+        <Chip title="Yeni müşteri" selected={isNew} disabled={locked} onPress={() => setIsNew(true)} />
       </Row>}
       {isNew ? <>
-        <Field label="Müşteri adı" value={name} onChangeText={setName} />
-        <PhoneField value={phone} onChangeText={setPhone} />
+        <CustomerNameField value={name} onChangeText={setName} editable={!locked} />
+        <PhoneField value={phone} onChangeText={setPhone} editable={!locked} />
       </> : selected ? <Box>
         <Label bold>{selected.name}</Label>
-        <Row><Button title="Müşteriyi değiştir" onPress={() => setSelected(null)} /></Row>
-      </Box> : <CustomerSearch prefix={prefix} select={setSelected} />}
+        <Row><Button title="Müşteriyi değiştir" disabled={locked} onPress={() => setSelected(null)} /></Row>
+      </Box> : <CustomerSearch prefix={prefix} select={setSelected} disabled={locked} />}
     </Section>
-    {visit && <VisitDateTime value={date} onChange={setDate} disabled={action.busy || uncertain}
+    {visit && <VisitDateTime value={date} onChange={setDate} disabled={locked}
       error={changedTime && !updatedTime ? 'İstanbul için geçerli bir tarih ve saat seçin.' : undefined} />}
     {session && <Label muted>Oturum bitişi · {time(session.ended_at)}</Label>}
     <Section title="Hizmetler">
-      <Result load={services}>{() => options.length ? options.map(service => {
+      <Result load={services}>{() => options.length ? <Row>{options.map(service => {
         const id = service.service_id;
         const selected = ids.includes(id);
         const previous = existing.find(item => item.service_id === id);
-        return <Button key={id} selected={selected} disabled={!service.active && !selected && !previous}
+        return <Chip key={id} selected={selected} disabled={locked || (!service.active && !selected && !previous)}
           title={service.name + ' · ' + money(previous?.price ?? service.current_price) + (service.active ? '' : ' · Pasif')}
           onPress={() => setIds(ids => selected ? ids.filter(value => value !== id) : [...ids, id])} />;
-      }) : <Label muted>Aktif hizmet yok. İşletme sahibi Yönetim bölümünden hizmet ekleyebilir.</Label>}</Result>
+      })}</Row> : <Label muted>Aktif hizmet yok. İşletme sahibi Yönetim bölümünden hizmet ekleyebilir.</Label>}</Result>
     </Section>
-    <Box>
-      <Label bold numeric>Toplam · {money(total / 100)}</Label>
-      <ActionFeedback action={action} checkTitle={session ? 'Bekleyen oturumları kontrol et' : 'Ziyaret listesini kontrol et'}
-        onCheck={session ? onCheckSession : () => go('visits')} />
-      <Button primary title={action.pending ? 'Kaydediliyor…' : 'Kaydet'} disabled={!canSave || action.busy || uncertain} onPress={submit} />
-    </Box>
   </Screen>;
 }
+
+const visitFormStyles = StyleSheet.create({
+  footer: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm },
+});
 
 export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWorkspace }) {
   const api = useContext(Api);

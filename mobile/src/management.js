@@ -85,22 +85,24 @@ function ServiceForm({ service, path, close, saved }) {
   const [price, setPrice] = useState(String(service.current_price ?? '').replace('.', ','));
   const [active, setActive] = useState(service.active ?? true);
   const validPrice = /^\d{1,8}([.,]\d{1,2})?$/.test(price.trim());
+  const locked = action.busy || action.uncertain;
   const dirty = name !== (service.name ?? '') || price !== String(service.current_price ?? '').replace('.', ',') || active !== (service.active ?? true);
   const draft = useDraftGuard(dirty && !action.uncertain, action.busy);
 
   return <Stack>
-    <Field label="Hizmet adı" value={name} onChangeText={setName} />
-    <Field label="Fiyat (TL)" value={price} onChangeText={setPrice} keyboardType="decimal-pad"
+    <Field label="Hizmet adı" value={name} onChangeText={setName} editable={!locked}
+      error={name && !name.trim() ? 'Hizmet adı boş olamaz.' : undefined} />
+    <Field label="Fiyat (TL)" value={price} onChangeText={setPrice} keyboardType="decimal-pad" editable={!locked}
       error={price.trim() && !validPrice ? 'En fazla iki ondalık basamaklı geçerli bir fiyat girin.' : undefined} />
     {service.service_id && <Row>
-      <Button title="Aktif" selected={active} onPress={() => setActive(true)} />
-      <Button title="Pasif" selected={!active} onPress={() => setActive(false)} />
+      <Button title="Aktif" selected={active} disabled={locked} onPress={() => setActive(true)} />
+      <Button title="Pasif" selected={!active} disabled={locked} onPress={() => setActive(false)} />
     </Row>}
     <ActionFeedback action={action} checkTitle="Kataloğu kontrol et" onCheck={saved} />
     <Row>
       {!action.uncertain && <Button title="Vazgeç" disabled={action.busy} onPress={() => draft.discard(close)} />}
       <Button title={action.pending ? 'Kaydediliyor…' : 'Kaydet'} primary
-        disabled={action.busy || !name.trim() || !validPrice || action.uncertain} onPress={() => action.run(async () => {
+        disabled={locked || !name.trim() || !validPrice} onPress={() => action.run(async () => {
         const current_price = Number(price.trim().replace(',', '.'));
         const body = { name: name.trim(), current_price };
         if (service.service_id) await api(path + '/' + service.service_id, { method: 'PUT', body: { ...body, active } });

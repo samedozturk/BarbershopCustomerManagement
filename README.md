@@ -99,7 +99,7 @@ Mobilde **Özet**, **Ziyaretler**, **Müşteriler**, **Raporlar** ve **Yönetim*
 
 Bekleyen oturumlarda yalnızca giriş yapan üyeye atanmış kayıtlar vardır. Onaylanan oturum ziyaret olarak kaydedilir ve uygulama Özet'e döner. Başka bir işlemde sonuçlanmış oturum için bekleyen liste yenilenir. Bir uyarı görüldü olarak işaretlendiğinde Özet'teki zil rozeti de yenilenir.
 
-Ziyaretler İstanbul takvimine göre gruplanır ve yirmişer kayıt yüklenir. Ziyaret düzenlerken tarih ve saat cihazın seçicileriyle İstanbul saatine göre girilir.
+Ziyaretler İstanbul takvimine göre gruplanır ve yirmişer kayıt yüklenir. Ziyaret formunda birden fazla hizmet seçilebilir. Toplam tutar ve kaydetme düğmesi altta sabit kalır. Ziyaret düzenlerken tarih ve saat cihazın seçicileriyle İstanbul saatine göre girilir.
 
 Tek işletmeye bağlı hesaplar girişte doğrudan o işletmeye açılır. Birden fazla üyelik varsa işletme seçici gösterilir. İşletmesi olmayan kullanıcı aynı ekrandan işletme oluşturabilir veya davetle katılabilir. Uygulama ikonu ve tema uyumlu sistem açılış ekranı yerel Android ve iOS derlemelerinde yer alır.
 
