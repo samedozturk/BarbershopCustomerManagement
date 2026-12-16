@@ -90,16 +90,19 @@ function WorkspaceScreen({ route, navigation }) {
     navigation.push(destination, details);
   }
 
-  function complete(message) {
+  function complete(message, { returnToCustomers = false } = {}) {
     const state = navigation.getState();
     const parent = state.routes[state.index - 1];
     if (!parent || !navigation.isFocused()) return;
-    navigation.dispatch({
-      ...CommonActions.setParams({ notice: { message, conflict: message == null, revision: route.key } }),
-      source: parent.key, target: state.key,
-    });
+    const notice = { message, conflict: message == null, revision: route.key };
+    const fromCustomerList = parent.name === 'customers-list' || parent.name === 'Root' && parent.params?.tab === 'customers';
+    const customerTab = returnToCustomers && !fromCustomerList ? navigation.getParent('WorkspaceTabs') : null;
+    if (!customerTab) {
+      navigation.dispatch({ ...CommonActions.setParams({ notice }), source: parent.key, target: state.key });
+    }
     if (message) workspace.refreshWorkspace();
     navigation.goBack();
+    customerTab?.navigate('customers', { screen: 'Root', params: { tab: 'customers', notice } });
   }
 
   const props = { ...workspace, go, message: notice?.message };
@@ -114,6 +117,7 @@ function WorkspaceScreen({ route, navigation }) {
     case 'customers':
       return <Customers {...props} done={complete} />;
     case 'customers-list':
+      return <Customers key={revision} {...props} done={complete} allowCreate={false} />;
     case 'customer-detail':
       return <Customers key={revision} {...props} customerID={params.customerID} done={complete} />;
     case 'customer-form':
