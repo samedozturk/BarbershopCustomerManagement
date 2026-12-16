@@ -1,6 +1,6 @@
 # Mobil arayüz için API entegrasyon listesi
 
-Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği göndermiyor. Aşağıdaki liste backend'de kayıtlı yolları kapsıyor. `[x]` işareti ilgili uç için mobil istemcide bir çağrı olduğunu gösterir. İstek ve yanıt şemaları [OpenAPI sözleşmesinde](../backend/internal/swagger/openapi.yaml) yer alıyor.
+Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir. `[x]` işareti ilgili uç için mobil istemcide bir çağrı olduğunu gösterir. İstek ve yanıt şemaları [OpenAPI sözleşmesinde](../backend/internal/swagger/openapi.yaml) yer alır.
 
 ## Oturum ve hesap
 
@@ -30,6 +30,8 @@ Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği gö
 | [x] | `POST /api/businesses/{businessID}/services` | Sahip `name` ve TL cinsinden sayısal `current_price` ile hizmet ekler. |
 | [x] | `PUT /api/businesses/{businessID}/services/{serviceID}` | Sahip `name`, `current_price` ve `active` alanlarıyla hizmeti günceller veya pasifleştirir. |
 
+İşletmeye katılım mevcut davet koduyla yapılır. `join_requests` kapsam dışıdır. Paylaşılabilir davet kodu yalnızca oluşturma yanıtında gelir ve açık olan Ekip ve davetler ekranının belleğinde tutulur.
+
 ## Müşteri, ziyaret ve onay
 
 | Bağlandı | Uç | Ekran ve davranış |
@@ -50,7 +52,7 @@ Mevcut React arayüzü bir başlangıç ekranından oluşuyor ve API isteği gö
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Atanmış üye müşteriyi ve hizmetleri seçer. Ziyaret ve gelir aynı üyeye yazılır. |
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Atanmış üye yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
 
-Müşteri oluşturma ziyaret girerken veya oturum onaylanırken yapılır. Müşteriyi bağımsız oluşturan bir uç ve tekil müşteri profilini okuyan bir uç henüz yok. Profil ekranına arama sonucundan gelen veriyi taşı ve ziyaret geçmişini ayrıca al. Oturum onayında `409` gelirse listeyi yenile. Görüntü işleme oturumunda ziyaret zamanı mevcut backend'de oturumun bitiş saatinden gelir. Gün içi yoğunluk tahmini kayıtlı `visited_at` saatini kullanır.
+Müşteri bağımsız olarak, ziyaret oluştururken veya oturum onaylanırken eklenebilir. Profil ekranı müşteriyi kimliğiyle alır ve ziyaret geçmişini ayrıca yükler. Başarılı oturum onayı Özet’e döner. Onayda `409` gelirse bekleyen liste yenilenir. Görüntü işleme oturumunda ziyaret zamanı oturumun bitiş saatinden gelir. Gün içi yoğunluk tahmini kayıtlı `visited_at` saatini kullanır.
 
 ## Özet ve tahmin ekranları
 

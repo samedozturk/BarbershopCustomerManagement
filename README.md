@@ -89,7 +89,7 @@ npm ci
 npm start
 ```
 
-Expo SDK 58 ile uyumlu Expo Go kullan. Android emülatöründe API aynı bilgisayarda çalışıyorsa `EXPO_PUBLIC_API_URL=http://10.0.2.2:8080` kullan. iOS simülatöründe `http://localhost:8080`, fiziksel cihazda aynı ağdaki API bilgisayarının IP adresini ve portunu kullan. Üretimde HTTPS adresi kullan. API adresini değiştirdiğinde Expo'yu yeniden başlat.
+Expo SDK 58 ile uyumlu Expo Go kullan. Android emülatöründe API aynı bilgisayarda çalışıyorsa `EXPO_PUBLIC_API_URL=http://10.0.2.2:8080` kullan. iOS simülatöründe `http://localhost:8080`, fiziksel cihazda aynı ağdaki API bilgisayarının IP adresini ve portunu kullan. Üretimde HTTPS adresi kullan. `.env` dosyasını değiştirdiğinde Expo'yu yeniden başlat. Uygulama içinde sunucu adresini **Yönetim → Ayarlar** üzerinden de değiştirebilirsin.
 
 İlk akış giriş, işletme seçimi, özet ve manuel ziyaret kaydıdır. Hizmet kataloğu, müşteri ve ziyaret geçmişi, ekip, davetler, hesap, istatistikler ve tahminler uygulama içinde bulunur. Açık ve koyu tema arasında giriş veya hesap ekranından geçiş yapabilirsin. Kamera entegrasyonu sonraki aşamada geliştirilecek.
 
@@ -106,6 +106,18 @@ Tek işletmeye bağlı hesaplar girişte doğrudan o işletmeye açılır. Birde
 Özet, ziyaretler, müşteri listesi, raporlar, işletme seçimi ve yönetim listeleri aşağı çekilerek yenilenebilir. Kayıt sırasında bağlantı kesilirse uygulama işlem sonucunu kontrol etmek için ilgili listeye veya profile yönlendirir.
 
 **Tanılama** ekranı **Yönetim → Ayarlar** bölümünden açılır. Ekran hatası yakalanırsa doğrudan açma seçeneği de gösterilir. Son olaylar cihazda tutulur. **Paylaş** ile tanılama metni gönderilebilir. Android işlemi doğrudan kapanırsa son kaydedilen olaylar bir sonraki açılışta görülebilir ve yerel Android hata günlüğü `adb logcat` üzerinden alınabilir.
+
+### Testler
+
+Proje kökünde çalıştır:
+
+```bash
+(cd backend && go test ./...)
+analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.py'
+(cd mobile && npm test && npx expo-doctor && npx expo export --platform android --platform ios)
+```
+
+Backend entegrasyon testleri için migration’ları ayrı bir PostgreSQL/pgvector test veritabanına uygula ve `BARBERSHOP_TEST_DATABASE_URL` değişkenini bu veritabanına ayarla. Mobil API örnekleri yerel `postman/MobileVisits.postman_collection.json` dosyasındadır. Cihazda deneme için [mobil doğrulama listesini](docs/mobile-verification.md) kullan.
 
 ### Gelir özeti
 
@@ -234,7 +246,7 @@ Eksiksiz takip senaryosu için veri üretirken `--complete-records-from 2025-07-
 
 Rapor sık gelen müşterileri ayrıca gösterir. Eldeki son üç veya dört gözlenmiş aralığın medyanı en çok 21 günse müşteri sık gelen gruba girer. Bu aralıkların en uzunu ile en kısası arasındaki fark en çok 7 günse düzenli, daha fazlaysa değişken sayılır. Düzenli grup için ayrı tarih modeli, test başlamadan dönüşü tamamlanmış örneklerle ortalama mutlak hatayı azaltacak şekilde eğitilir. Bu model, günlük olasılık modeli ve medyan aynı gözlenen dönüşler üzerinde gün hatası ve ±4 gün içinde kalan tahmin oranıyla karşılaştırılır.
 
-Yerel komuta `--customer-id` ve `--as-of` ekleyerek tek müşteri için tahmin alabilirsin. Medyan için müşterinin en az iki gözlenmiş ziyaret aralığı gerekir. Düzenli müşterilerde, işletmenin en az 40 eğitim dönüşü ve tarih aralığını hesaplamak için 40 ayrı değerlendirme dönüşü varsa AI tahmini tercih edilir. AI ile medyanın tarih tahminleri 7 günden fazla ayrışırsa medyan kullanılır. Veri azsa medyan devrede kalır. Bunlar ilk sürümün çalışma eşikleridir. Bu akış henüz uygulama API'sine veya hatırlatmalara bağlı değildir.
+Yerel komuta `--customer-id` ve `--as-of` ekleyerek tek müşteri için tahmin alabilirsin. Medyan için müşterinin en az iki gözlenmiş ziyaret aralığı gerekir. Düzenli müşterilerde, işletmenin en az 40 eğitim dönüşü ve tarih aralığını hesaplamak için 40 ayrı değerlendirme dönüşü varsa AI tahmini tercih edilir. AI ile medyanın tarih tahminleri 7 günden fazla ayrışırsa medyan kullanılır. Veri azsa medyan devrede kalır. Yayınlanan sonuçlar [tahmin API’sinden](docs/decisions/0005-prediction-api.md) okunur. Mobil müşteri detayında son ziyaretten itibaren 30, 60 ve 120 günlük dönüş olasılıkları gösterilir. Raporlar ekranında üyenin erişebildiği geri dönüş adayları seçilen süreye göre sıralanır.
 
 Yapay geçmişin etkisini ölçmek için aynı test komutunu `--synthetic-training` ile ve bu seçenek olmadan çalıştır. Yapay geçmişi test başlangıcından önceki kayıtlara uyarlamak için üreteçte `--fit-before` ile `--test-from` için aynı tarihi kullan. Yapay müşteriler ayrı okunur ve test kümesine girmez. Raporda tarih hatası ve ±4 gün isabeti aynı dönüşlerde karşılaştırılır.
 
