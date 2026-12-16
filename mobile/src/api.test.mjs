@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addDays, istanbulDateTime, normalizeServer, parseApiTime, query, request, time,
+import { addDays, istanbulDateTime, money, normalizeServer, parseApiTime, query, request, time,
   today, validDay, validDayRange, visitTime, weekStart } from './api.js';
 
 test('PostgreSQL timestamps work in visit history', () => {
@@ -40,6 +40,12 @@ test('report periods follow real calendar days and an exclusive end', () => {
   assert.ok(validDayRange('2024-01-01', '2025-01-01'));
   assert.equal(validDayRange('2024-01-01', '2025-01-02'), false);
   assert.equal(validDayRange('2026-12-15', '2026-12-15'), false);
+});
+
+test('visit and forecast amounts use Turkish currency formatting', () => {
+  assert.equal(money('1234.50'), '₺1.234,50');
+  assert.equal(money(0), '₺0,00');
+  assert.equal(money(null), '—');
 });
 
 test('server addresses and optional query parameters retain validation', () => {
