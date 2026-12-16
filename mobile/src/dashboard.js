@@ -1,13 +1,14 @@
-import React, { useEffect, useState } from 'react';
+import React, { useContext, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { AlertBell, alertReasons, alertWeek } from './alerts';
 import { addDays, istanbulDateTime, money, query, time, today } from './api';
 import { TrendChart } from './charts';
 import { recordDiagnostic } from './diagnostics';
-import { Banner, Box, Button, Chip, EmptyState, Label, Result, Row, Screen, Section, Stack, StatCard, Title, useLoad } from './ui';
-import { space } from './theme';
+import { Banner, Box, Button, Chip, EmptyState, Label, Result, Row, Screen, Section, Stack, StatCard, Theme, Title, useLoad } from './ui';
+import { radius, space, type } from './theme';
 
 export function Dashboard({ prefix, business, owner, go, message, shortcut, dataVersion }) {
+  const palette = useContext(Theme);
   const day = today();
   const tomorrow = addDays(day, 1);
   const revenue = useLoad(prefix + '/revenue-summary?' + query({
@@ -30,7 +31,9 @@ export function Dashboard({ prefix, business, owner, go, message, shortcut, data
     <View style={styles.header}>
       <View style={styles.identity}>
         <Title>{business.name}</Title>
-        <Label muted>{owner ? 'İşletme sahibi' : 'Çalışan'}</Label>
+        <View style={[styles.role, { backgroundColor: palette.elevated }]}>
+          <Label muted size={type.caption}>{owner ? 'İşletme sahibi' : 'Çalışan'}</Label>
+        </View>
       </View>
       {owner && <AlertBell count={alerts.data?.unseen_count} onPress={() => go('alerts')} />}
     </View>
@@ -89,4 +92,5 @@ function WeeklyTrend({ daily }) {
 const styles = StyleSheet.create({
   header: { flexDirection: 'row', alignItems: 'flex-start', gap: space.lg },
   identity: { flex: 1, gap: space.xs },
+  role: { alignSelf: 'flex-start', borderRadius: radius.control, paddingHorizontal: space.sm, paddingVertical: space.xs },
 });
