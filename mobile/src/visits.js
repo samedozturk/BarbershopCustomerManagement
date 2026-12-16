@@ -3,6 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useDraftGuard } from './navigation';
 import { addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
+import { ProbabilityChart } from './charts';
 import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 import { VisitDateTime } from './visit-date-time';
@@ -48,16 +49,12 @@ const returnHorizons = [30, 60, 120];
 const formatProbability = value => Number(value).toLocaleString('tr-TR', { style: 'percent', maximumFractionDigits: 1 });
 
 function ReturnProbabilities({ probabilities }) {
-  const colors = useContext(Theme);
   if (!probabilities) return <Label muted>Geri dönüş olasılığı için yeterli veri yok.</Label>;
   return <Stack>
     <Label muted>Son ziyaretten itibaren geri dönüş olasılığı</Label>
-    {returnHorizons.map(days => <Stack key={days}>
-      <Label size={14}>{days} gün · {formatProbability(probabilities[days])}</Label>
-      <View accessible={false} style={{ height: 5, borderRadius: 3, backgroundColor: colors.border }}>
-        <View style={{ height: 5, borderRadius: 3, width: (probabilities[days] * 100) + '%', backgroundColor: colors.accent }} />
-      </View>
-    </Stack>)}
+    <ProbabilityChart rows={returnHorizons.map(days => ({
+      label: days + ' gün', value: probabilities[days], detail: formatProbability(probabilities[days]),
+    }))} />
   </Stack>;
 }
 

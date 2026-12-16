@@ -9,22 +9,26 @@ const shortDate = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'nume
 
 export function TrendChart({ days, metric, format }) {
   const palette = useContext(Theme);
-  if (!days.length) return null;
-  const maximum = Math.max(1, ...days.map(item => item.value));
+  if (!days.length) return <EmptyState>Grafik için günlük veri yok.</EmptyState>;
+  const values = days.map(item => item.value);
+  const minimum = Math.min(...values);
+  const maximum = Math.max(...values);
+  const scale = Math.max(1, maximum);
   const width = 280;
   const step = width / days.length;
   const bottom = 102;
   const points = days.map(({ value }, index) => {
     const x = (index + 0.5) * step;
-    return [x, bottom - value / maximum * 90];
+    return [x, bottom - value / scale * 90];
   });
   const line = points.map(([x, y], index) => (index ? 'L' : 'M') + x + ',' + y).join(' ');
   const area = line + ' L' + points.at(-1)[0] + ',' + bottom + ' L' + points[0][0] + ',' + bottom + ' Z';
   const dates = days.map(({ date }) => new Date(date + 'T00:00:00Z'));
-  const datesToLabel = Math.min(dates.length, 7);
+  const datesToLabel = Math.min(dates.length, dates.length <= 7 ? 4 : 3);
   const labelIndexes = Array.from({ length: datesToLabel }, (_, index) =>
     datesToLabel === 1 ? 0 : Math.round(index * (dates.length - 1) / (datesToLabel - 1)));
-  const description = [metric, ...labelIndexes.map(index => shortDate.format(dates[index]) + ' ' + format(days[index].value))].join(', ');
+  const summary = 'Günlük en düşük ' + format(minimum) + ' · En yüksek ' + format(maximum);
+  const description = [metric, summary, ...labelIndexes.map(index => shortDate.format(dates[index]) + ' ' + format(days[index].value))].join(', ');
 
   return <View accessible accessibilityRole="image" accessibilityLabel={description}>
     <Svg width="100%" height={112} viewBox={'0 0 ' + width + ' 112'} preserveAspectRatio="none">
@@ -38,20 +42,32 @@ export function TrendChart({ days, metric, format }) {
         {days.length <= 7 ? weekday.format(dates[index]) : shortDate.format(dates[index])}
       </Label>)}
     </View>
+    <Label muted numeric style={styles.summary}>{summary}</Label>
   </View>;
 }
 
 export function BarChart({ rows, empty }) {
-  const palette = useContext(Theme);
   const maximum = Math.max(0, ...rows.map(row => row.value));
   if (!rows.length) return <EmptyState>{empty}</EmptyState>;
   return <Stack>{rows.map(row => <Stack key={row.id ?? row.label}>
     <Label bold>{row.label}</Label>
     <Label muted numeric>{row.detail}</Label>
-    {maximum > 0 && <Svg width="100%" height={7} viewBox="0 0 100 7" preserveAspectRatio="none" accessible={false}>
-      <Rect x={0} y={0} width={100} height={7} rx={2} fill={palette.border} />
-      <Rect x={0} y={0} width={row.value / maximum * 100} height={7} rx={2} fill={palette.accentText} />
-    </Svg>}
+    {maximum > 0 && <BarTrack fraction={row.value / maximum} />}
+  </Stack>)}</Stack>;
+}
+
+function BarTrack({ fraction }) {
+  const palette = useContext(Theme);
+  return <Svg width="100%" height={7} viewBox="0 0 100 7" preserveAspectRatio="none" accessible={false}>
+    <Rect x={0} y={0} width={100} height={7} rx={2} fill={palette.border} />
+    <Rect x={0} y={0} width={fraction * 100} height={7} rx={2} fill={palette.accentText} />
+  </Svg>;
+}
+
+export function ProbabilityChart({ rows }) {
+  return <Stack>{rows.map(({ label, value, detail }) => <Stack key={label}>
+    <Label numeric>{label} · {detail}</Label>
+    <BarTrack fraction={value} />
   </Stack>)}</Stack>;
 }
 
@@ -78,4 +94,5 @@ export function ForecastBand({ label, data, actual, format }) {
 const styles = StyleSheet.create({
   days: { flexDirection: 'row', marginTop: space.xs },
   day: { flex: 1, textAlign: 'center' },
+  summary: { marginTop: space.sm },
 });

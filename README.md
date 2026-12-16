@@ -115,6 +115,8 @@ Tek işletmeye bağlı hesaplar girişte doğrudan o işletmeye açılır. Birde
 
 Mobil **Raporlar** ekranında İstanbul saatine göre dönem seçilebilir. Gelir, ziyaret, hizmet ve çalışan dağılımları seçilen döneme aittir. Müşteri segment grafiği güncel dağılımı gösterir.
 
+Grafiklerde günlük en düşük ve en yüksek değerler, dağılım payları ve tahmin aralıkları sayı olarak da gösterilir. Müşteri dönüş olasılıkları 30, 60 ve 120 gün için aynı yüzde ölçeğini kullanır.
+
 `GET /api/businesses/{businessID}/visit-statistics?from=2026-03-01&to=2026-04-01` işletme üyelerine günlük gelir ve ziyaret sayısını, dönem karşılaştırmasını, hizmet kullanımını ve müşteri davranışını döndürür. Tarihler İstanbul saatine göre hesaplanır. Başlangıç dahil, bitiş hariçtir. Bir dönem en fazla 366 gündür ve boş günler sıfır gösterilir.
 
 Karşılaştırma varsayılan olarak hemen önceki eşit uzunluktaki dönemdir. Takvim ayları için örneğin `compare_from=2026-02-01&compare_to=2026-03-01` gönderilebilir. İptal edilen ziyaretler ve katalogdaki sonraki fiyat değişiklikleri hesapları etkilemez.
