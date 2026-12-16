@@ -131,7 +131,7 @@ jobs:
             --title "Berber Yönetimi Android Test · $RELEASE_TAG" --notes-file - <<'NOTES'
           APK'yı Android telefona indirip kur. Expo Go gerekmez.
 
-          Bilgisayarda android-test-release dalını güncelle ve Go API'yi yeniden başlat. Telefonu aynı Wi-Fi ağına bağla.
+          Bilgisayarda android-test-build dalını güncelle ve Go API'yi yeniden başlat. Telefonu aynı Wi-Fi ağına bağla.
           Uygulamada Sunucu adresi alanına bilgisayarının yerel IP adresini port 8080 ile gir.
           Örnek adres: http://192.168.1.42:8080
 

@@ -78,6 +78,8 @@ Kayıt IP başına dakikada 5, giriş dakikada 10, davet kabulü dakikada 10 ist
 
 Müşteri listesi ve detayında `segment`, `last_visit_at` ve `days_since_last_visit` döner. Listeyi `?segment=at_risk` gibi bir parametreyle filtreleyebilirsin. Hesaplama kuralları [müşteri kayıtları kararında](docs/decisions/0002-record-lifecycle.md) yer alır.
 
+`GET /api/businesses/{businessID}/customers/segment-counts` üyenin görebildiği müşterilerin güncel segment sayılarını, `GET /api/businesses/{businessID}/customers/return-candidates?horizon=30` ise erişebildiği güncel tahminleri seçilen 30, 60 veya 120 günlük dönüş olasılığına göre sıralı döndürür. İşletme sahibi `GET /api/businesses/{businessID}/alerts` ile haftalık uyarıları ve görülmemiş sayısını alabilir. `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` uyarıyı görüldü olarak işaretler.
+
 ### Mobil uygulamayı çalıştırma
 
 Go API'yi başlat, ardından mobil projenin yapılandırmasını oluştur:
@@ -379,7 +381,7 @@ Kullanıcı oturum açmadan görevlerin çalışması için sunucu yöneticisi i
 
 `009_service_chairs.sql` işletme içinde sabit koltuk atamasını tanımlar. Bir üyeliğin tek koltuğu, her koltuğun tek kamerası vardır. `012_service_session_assignment.sql` gelen kamera olayını alındığı anda üyeye bağlar. Üye kendi oturumunu onaylayınca ziyaret ve gelir kaydı bu üyeye yazılır. Geliştirme testinde önce `service_chairs` tablosuna aynı işletmenin aktif üyesi için bir kamera anahtarı ekleyin ve olayda `camera_key` olarak gönderin. Fiziksel kamera entegrasyonu ve atamaları mobilde yönetme ayrı adımlardır.
 
-`PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` ziyareti kaydeden aktif üyenin müşterinin sonraki 30 gün içinde geri dönme olasılığına ilişkin isteğe bağlı görüşünü saklar. İstek gövdesi örneği `{"likelihood":"high"}`. Seçenekler `low`, `medium`, `high` ve `unsure`. Ziyaret başına son yanıt ve zamanı saklanır. Tahmin eğitiminde bu görüş ancak değerlendirme zamanından sonra girdi olabilir. Gerçek hedef, müşterinin sonraki 30 günde tamamlanmış bir ziyareti olup olmadığıdır.
+`PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` yalnızca API üzerinden kullanılabilir. Mobil ziyaret kartındaki değerlendirme kaldırıldı ve alan ileride başka bir akışta değerlendirilecek. Uç, ziyareti kaydeden aktif üyenin sonraki 30 güne ilişkin isteğe bağlı görüşünü saklar. Örnek gövde `{"likelihood":"high"}`. Seçenekler `low`, `medium`, `high` ve `unsure`. Ziyaret başına son yanıt ve zamanı saklanır. Tahmin eğitiminde bu görüş ancak değerlendirme zamanından sonra girdi olabilir.
 
 - `PATCH /api/businesses/{businessID}/visits/{visitID}` müşteri, tarih veya hizmet listesini düzeltir. `DELETE` ziyareti iptal eder. Sahip tüm işletme ziyaretlerini, çalışan kendi kayıtlarını değiştirebilir. İptaller aktif geçmişte görünmez.
 - `GET /api/businesses/{businessID}/employees` aktif çalışanları listeler. Sahip `DELETE /api/businesses/{businessID}/employees/{membershipID}` ile çalışanın erişimini kapatır. Önceki ziyaret ve onaylar korunur.
@@ -402,7 +404,9 @@ Kod isteme IP başına dakikada 3, sıfırlamayı doğrulama IP başına dakikad
 
 ### Android test APK'sı
 
-`android-test-v*` biçimindeki bir Git etiketi GitHub Actions'ta Android test APK'sını oluşturup ön sürüm olarak yayınlar. APK'yı GitHub Releases'den Android telefona indirip kur. Bilgisayarında Go API çalışırken telefonu aynı Wi-Fi ağına bağla. Uygulamayı açıp **Sunucu adresi** alanına bilgisayarının yerel IP adresini ve API portunu yaz. Örnek adres `http://192.168.1.42:8080`. IP adresi değişirse aynı ayarı giriş veya hesap ekranından güncelleyebilirsin.
+Kanonik geliştirme dalı `android-test-build`. Bu dala gönderilen değişiklikler GitHub Actions'ta imzalı `android-test-apk` test çıktısı üretir. **Actions → Artifacts** bölümündeki ZIP'i indirip içindeki APK'yı kur. `android-test-v*` etiketiyle başlatılan derleme ayrıca GitHub Releases'te ön sürüm yayınlar.
+
+Bilgisayarında Go API'yi aynı daldan çalıştır ve telefonu aynı Wi-Fi ağına bağla. Uygulamadaki **Sunucu adresi** alanına bilgisayarının yerel IP adresini ve API portunu yaz. Örnek adres `http://192.168.1.42:8080`. Adresi girişte veya **Yönetim → Ayarlar** üzerinden güncelleyebilirsin.
 
 APK yerel ağda HTTP bağlantısına izin veren, ayrı paket kimliğine sahip bir test sürümüdür. HTTPS adresleri de kabul edilir. Geliştirme imzalı eski APK’dan sabit imzaya geçerken uygulamayı bir kez kaldırıp yeniden kur. Sonraki APK'ları aynı anahtarla ve artan Android sürüm koduyla mevcut kurulumun üzerine yükleyebilirsin. Android her kurulum için onay ister.
 

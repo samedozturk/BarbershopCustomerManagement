@@ -47,7 +47,7 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 | [x] | `POST /api/businesses/{businessID}/visits` | Manuel ziyaret ekle. `customer_id` veya `new_customer: {name, phone}` seçeneklerinden birini ve benzersiz `service_ids` listesi gönder. |
 | [x] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |
 | [x] | `DELETE /api/businesses/{businessID}/visits/{visitID}` | Sahip veya kaydı giren çalışan ziyareti iptal eder. Başarılı iptalden sonra geçmişi ve özeti yenile. |
-| [ ] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Mobil ziyaret kartında kullanılmaz. Ziyareti kaydeden üye isteğe bağlı `likelihood` gönderebilir. Değerler `low`, `medium`, `high`, `unsure`. |
+| [ ] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Yalnızca API. Değerlendirme alanı başka bir akış için ayrıldı. Ziyareti kaydeden üye isteğe bağlı `likelihood` olarak `low`, `medium`, `high` veya `unsure` gönderebilir. |
 | [x] | `GET /api/businesses/{businessID}/service-sessions` | Giriş yapan üyeye atanmış ve onay bekleyen hizmet oturumları. |
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Atanmış üye müşteriyi ve hizmetleri seçer. Ziyaret ve gelir aynı üyeye yazılır. |
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Atanmış üye yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
@@ -106,4 +106,4 @@ Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanların
 
 Python tahmin komutları PostgreSQL'e sonuç yazar. Mobil uygulama yalnız Go API'sine bağlanır. Otomatik üretim için günlük yayın ve haftalık üretim/kapanış komutları sunucuda zamanlanır. İşletme kayıtlarının tamamlandığı saate göre kapanış ayarlanır. Yerel komutlar için [README'ye](../README.md) bak.
 
-Bildirim listeleme, görüldü işaretleme ve cihaz bildirim kaydı için API henüz yok. Tahmin kartı hazır olduğunda push bildirim ekranının da tamamlandığını varsayma. Kamera ve koltuk yönetimi arayüzü de sonraki aşamada.
+Uygulama içi haftalık uyarılar `GET /api/businesses/{businessID}/alerts` ile listelenir ve `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` ile görüldü olarak işaretlenir. APNs/FCM cihaz kaydı ve push gönderimi sonraki aşamadadır.
