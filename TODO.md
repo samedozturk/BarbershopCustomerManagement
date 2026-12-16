@@ -2,6 +2,130 @@
 
 Bu dosya, projeyi devralacak bir yapay zeka ajanı için uygulama rehberidir. Bir maddeyi bitirmeden sonraki maddeye geçme; her değişiklikten sonra ilgili testleri çalıştır ve davranış değiştiyse dokümanı güncelle.
 
+> **Güncel durum (16 Aralık 2026):** Asıl geliştirmeler `origin/android-test-build` branch’inde büyük ölçüde tamamlandı; yerel `android-test-release` branch’i şu an sadece `TODO.md` commit’ini taşıyor. Aşağıdaki **“Güncel kalan işler”** ve **“Tek branch’e geçiş”** bölümleri güncel önceliği belirler. Eski bölümler referans/ilk plan taslağı olarak kalır; tamamlananları tekrar yapma.
+
+## Güncel kalan işler
+
+### A. Tek doğru branch ve birleştirme
+
+- [ ] Kanonik branch olarak **`android-test-build`** kullanılacak; CI iş akışı (`.github/workflows/android-test-release.yml`) yalnızca bu branch push’unda ve `android-test-v*` etiketlerinde çalışıyor. `android-test-release` adı kanonik olacaksa önce workflow tetikleyicisi değiştirilmeli; aksi halde APK üretilmez.
+- [ ] `origin/android-test-build` içeriği ile `android-test-release` üzerindeki güncel `TODO.md` commit’i kayıp yaşanmadan birleştirilecek. Aşağıdaki “Tek branch’e geçiş talimatı” adımlarını harfiyen uygula.
+- [ ] `origin/android-test-build-20261215` gibi eski/çatal branch’leri yanlışlıkla merge etme; içeriklerini incelemeden silme.
+- [ ] Birleştirme sonrası `git diff --stat` ile iki branch arasında kod farkı kalmadığını doğrula; `TODO.md` dahil tüm çalışma tek branch’te olsun.
+
+### B. Backend ve analytics doğrulaması
+
+- [ ] Yeni migration’ları (`012_service_session_assignment.sql`, `013_customer_creator.sql`) ayrı test veritabanına sırayla uygula; mevcut migration’ları değiştirme.
+- [ ] `cd backend && BARBERSHOP_TEST_DATABASE_URL=... go test ./...` çalıştır. `BARBERSHOP_TEST_DATABASE_URL` boşken DB testleri skip olur; sadece bu komutun “ok” vermesi yeterli değildir.
+- [ ] Yeni entegrasyon testlerini özellikle doğrula:
+  - `cmd/api/customer_profiles_test.go`: müşteri `POST/GET`, segmentler, `segment-counts`, `return-candidates`, rol/tenant kapsamı.
+  - `cmd/api/weekly_forecast_api_test.go`: alert listeleme, `unseen` filtresi, `seen` idempotentliği.
+  - `cmd/api/statistics_test.go`: çalışan bazlı `employees` kırılımı.
+- [ ] `analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.py'` çalıştır; olasılık, çalışan payı ve finalize receipt testleri geçmeli.
+
+### C. Mobil doğrulama ve kalan küçük işler
+
+- [ ] `cd mobile && npm test && npx expo-doctor && npx expo export --platform android --platform ios` komutlarını çalıştır; hata/uyarıları gider.
+- [ ] `docs/mobile-verification.md` tablosundaki tüm **“Bekliyor”** satırlarını gerçek Android cihaz ve iOS simülatör/cihazda çalıştırıp doldur. Özellikle tarih/saat seçici, koyu/açık tema, küçük ekran, büyük yazı, Android geri tuşu, iOS geri jesti, kaydedilmemiş form uyarısı, uçak modu/bağlantı kopması, müşteri filtreleri, dönüş olasılıkları ve uyarı zili akışlarını kontrol et.
+- [ ] Manuel testte bulunan hataları düzelt; mümkünse ilgili saf yardımcı için `mobile/src/api.test.mjs` dosyasına küçük test ekle.
+- [ ] `docs/mobile-api.md` sonundaki eski “Bildirim listeleme, görüldü işaretleme ... için API henüz yok” ifadesini düzelt: uygulama içi uyarı listeleme ve `seen` var; eksik olan yalnızca cihaz push kaydı/gönderimi.
+- [ ] `README.md` ana API paragrafını yeni uçlarla (`POST/GET /customers`, `return-candidates`, `segment-counts`, `alerts`, `seen`) uyumlu hale getir.
+- [ ] `PUT /visits/{visitID}/return-rating` mobilde kullanılmıyor görünüyor; bu bilinçli kaldırıldıysa README/docs içinde API-only olduğunu belirt, isteniyorsa ziyaret kartına kaydı giren üye için seçimi geri ekle. Kararı dokümante et.
+- [ ] `docs/mobile-verification.md` sonundaki önizleme notunu gerçek cihaz sonuçlarıyla güncelle; teslim için kişisel veri içermeyen ekran görüntüleri ekle.
+
+### D. `origin/android-test-build` içinde görülen ve doğrulanması gereken tamamlanmış işler
+
+Aşağıdakiler ilgili branch’te uygulanmış görünüyor; yeniden yazma, sadece doğrula ve gerekirse küçük düzeltme yap:
+
+- [x] Müşteri `POST /customers`, `GET /customers/{id}`, `segment-counts`, `return-candidates` uçları ve mobil bağlantıları.
+- [x] Müşteri segmentasyonu (`insufficient`, `frequent`, `regular`, `at_risk`, `lost`), `last_visit_at`, `days_since_last_visit`, segment filtresi.
+- [x] `visit-statistics` yanıtında çalışan bazlı `employees` kırılımı.
+- [x] İşletme tahmininde son 28 günün gelir payına göre `employee_revenue` dağıtımı ve mobil gösterimi.
+- [x] Müşteri dönüş olasılıkları (`30/60/120`) ve geri dönüş adayları listesi.
+- [x] Haftalık uyarı listeleme, `unseen_count`, `seen` işaretleme ve finalize sırasında sahip receipt kaydı.
+- [x] Mobilde 5 alt sekme + Yeni ziyaret FAB, React Navigation, native tarih/saat seçici, tema token’ları, ikon/splash, grafikler, uyarı ekranı, pull-to-refresh, form taslak koruması ve bağlantı kopması akışı.
+- [x] Yeni Go/analytics/mobil testleri ve doküman güncellemeleri büyük ölçüde eklenmiş.
+
+### E. Bilinçli kapsam dışı (sonraki faz)
+
+- Kamera/gerçek zamanlı görüntü işleme, yüz embedding kaydı/izni ve koltuk-kamera yönetim arayüzü.
+- Cihaz push bildirimi altyapısı (APNs/FCM) ve token yenileme.
+- React web arayüzü ve `join_requests` akışı.
+
+## Tek branch’e geçiş talimatı (kayıp yaşamadan)
+
+> Amaç: `origin/android-test-build` üzerindeki kod ile `TODO.md` commit’ini kaybetmeden tek doğru branch’te birleştirmek. **`git push --force`, `git reset --hard` veya `git clean -fd` kullanma.** Her adımdan sonra `git status` ve `git log` ile kontrol et. Şüphen varsa dur ve `git merge --abort` / `git rebase --abort` ile geri dön.
+
+1. **Çalışma alanını temizle ve mevcut `TODO.md` değişikliğini kaydet**
+   ```bash
+   git status --short
+   git add TODO.md
+   git commit -m "Update remaining development TODO"
+   ```
+   Çalışma alanında başka değişiklik varsa commit etme; önce ne olduğunu incele veya geçici olarak ayrı bir yere kopyala.
+
+2. **Her iki branch için yerel yedek referans oluştur**
+   ```bash
+   git fetch origin --prune
+   git branch backup/android-test-release-2026-12-16 android-test-release
+   git branch backup/android-test-build-2026-12-16 origin/android-test-build
+   git tag backup-release-before-merge android-test-release
+   git tag backup-build-before-merge origin/android-test-build
+   git log --oneline --decorate --graph --all -30
+   ```
+   İstersen yedekleri uzak sunucuya da gönder: `git push origin backup/android-test-release-2026-12-16 backup/android-test-build-2026-12-16`. Bunlar sadece yedek ref’lerdir; çalışma branch’lerini değiştirmez.
+
+3. **Kanonik branch’e geç ve remote ile eşitle**
+   ```bash
+   git switch -c android-test-build --track origin/android-test-build
+   # Branch zaten varsa:
+   # git switch android-test-build && git pull --ff-only origin android-test-build
+   ```
+   `android-test-build` üzerinde iş yapmadan önce `git log --oneline -5` ve `git status` ile doğru yerde olduğunu doğrula.
+
+4. **`TODO.md` commit’ini kayıp yaşanmadan getir**
+   ```bash
+   git merge --no-ff android-test-release -m "Merge TODO into android-test-build"
+   ```
+   Beklenen: yeni merge commit’i oluşur, `android-test-build` kodu korunur, `TODO.md` eklenir. Çakışma olursa önce `git status` ve `git diff` ile incele; `TODO.md` çakışırsa iki tarafın içeriğini birleştirip `git add TODO.md && git commit`. Emin değilsen `git merge --abort` ile hiçbir şeyi bozmadan geri dön.
+
+5. **Birleşmeyi doğrula**
+   ```bash
+   git log --oneline --decorate --graph -15
+   git show --stat --oneline HEAD
+   git diff --stat origin/android-test-build..HEAD
+   git status --short
+   ```
+   `HEAD`, `android-test-build`’in eski commit’ini ve `android-test-release` commit’ini içermeli; `TODO.md` ve kod aynı ağaçta olmalı.
+
+6. **Testleri çalıştır**
+   ```bash
+   (cd backend && go test ./...)
+   analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.py'
+   (cd mobile && npm test)
+   ```
+   DB entegrasyon testlerini ayrıca `BARBERSHOP_TEST_DATABASE_URL` ile çalıştır. Testler geçmeden push etme.
+
+7. **Normal şekilde push et (force yok)**
+   ```bash
+   git push origin android-test-build
+   ```
+   Reddedilirse `git fetch origin` yapıp yeni commit’leri incele; `git push --force` kullanma. Gerekirse `origin/android-test-build` üzerine rebase/merge için ayrıca dur ve kontrol et.
+
+8. **Diğer branch’i aynı commit’e getir veya arşivle**
+   - Tek branch hedefi için `android-test-build` kanonik kalacaksa, doğrulama ve APK testinden sonra eski branch’i kaldırmayı ayrıca onayla:
+     ```bash
+     # Sadece android-test-build'in tüm içeriği aldığı doğrulandıktan sonra:
+     git push origin --delete android-test-release
+     git push origin --delete android-test-build-20261215
+     ```
+   - Silme yerine geçici olarak tutmak istersen `git branch -m android-test-release arsiv/android-test-release-2026-12-16` gibi yerel arşiv yap; remote silmeyi acele etme.
+   - APK/CI akışının hâlâ `android-test-build` üzerinden çalıştığını ve `android-test-v*` etiketinin doğru commit’e verildiğini kontrol et.
+
+9. **Sorun anında geri dönüş**
+   - Merge öncesi hale dönmek için: `git reset --hard backup/android-test-build-2026-12-16` (yalnızca merge commit’lerini geri almak istediğinden eminsen; önce `git status` ile kontrol et).
+   - Daha güvenli geri dönüş: `git switch android-test-build` sonrası `git reset --hard backup/android-test-build-2026-12-16` yerine `git revert -m 1 HEAD` kullanmak geçmişi bozmaz. Emin değilsen hiçbir şey silme; yedek branch ve tag’ler duruyor.
+
 ## 0. Sabit kararlar ve sınırlar
 
 - **Ürün hedefi:** Küçük berber işletmeleri için çok işletmeli müşteri, ziyaret, gelir takibi ve tahmin sistemi. Ana istemci **mobil uygulamadır**.
