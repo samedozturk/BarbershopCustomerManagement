@@ -4,7 +4,7 @@
 
 ## Açık işler
 
-1. **Rapor başlığını geri ekle.** `11ede5c` commit’inde yanlışlıkla kaldırılan “Çalışanlara göre tahmini gelir” başlığı `mobile/src/reports.js` içindeki çalışan geliri bölümüne geri eklenecek. Başlık aslında tekildi; yanlışlıkla tekrar sanılarak silindi. Açıklama satırı kalacak, başlık tekrar eklenecek.
+Bu listede açık iş yok.
 
 ## Tasarım koruma kuralı
 
