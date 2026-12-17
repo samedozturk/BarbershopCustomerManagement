@@ -11,10 +11,12 @@ import (
 type invitationRepository struct{ db store }
 
 type invitationSummary struct {
-	ID        int64     `json:"invitation_id"`
-	CreatedAt time.Time `json:"created_at"`
-	ExpiresAt time.Time `json:"expires_at"`
-	Status    string    `json:"status"`
+	ID         int64      `json:"invitation_id"`
+	CreatedAt  time.Time  `json:"created_at"`
+	ExpiresAt  time.Time  `json:"expires_at"`
+	Status     string     `json:"status"`
+	AcceptedAt *time.Time `json:"accepted_at,omitempty"`
+	Employee   *employee  `json:"employee,omitempty"`
 }
 
 func (r invitationRepository) list(ctx context.Context, businessID, userID int64) ([]invitationSummary, error) {
@@ -26,13 +28,17 @@ func (r invitationRepository) list(ctx context.Context, businessID, userID int64
 		return nil, errNotBusinessOwner
 	}
 	rows, err := r.db.Query(ctx, `
-		SELECT id, created_at, expires_at,
-		       CASE WHEN revoked_at IS NOT NULL THEN 'revoked'
-		            WHEN expires_at <= clock_timestamp() THEN 'expired'
-		            ELSE 'pending' END
-		FROM business_invitations
-		WHERE business_id = $1 AND accepted_at IS NULL
-		ORDER BY created_at DESC, id DESC`, businessID)
+		SELECT i.id, i.created_at, i.expires_at,
+		       CASE WHEN i.accepted_at IS NOT NULL THEN 'accepted'
+		            WHEN i.expires_at <= clock_timestamp() THEN 'expired'
+		            ELSE 'pending' END,
+		       i.accepted_at, m.id, u.email
+		FROM business_invitations i
+		LEFT JOIN business_memberships m ON m.business_id = i.business_id
+			AND m.user_id = i.accepted_by_user_id AND m.role = 'employee'
+		LEFT JOIN users u ON u.id = m.user_id AND u.deleted_at IS NULL
+		WHERE i.business_id = $1 AND i.revoked_at IS NULL
+		ORDER BY i.created_at DESC, i.id DESC`, businessID)
 	if err != nil {
 		return nil, err
 	}
@@ -40,8 +46,13 @@ func (r invitationRepository) list(ctx context.Context, businessID, userID int64
 	items := make([]invitationSummary, 0)
 	for rows.Next() {
 		var item invitationSummary
-		if err := rows.Scan(&item.ID, &item.CreatedAt, &item.ExpiresAt, &item.Status); err != nil {
+		var membershipID *int64
+		var email *string
+		if err := rows.Scan(&item.ID, &item.CreatedAt, &item.ExpiresAt, &item.Status, &item.AcceptedAt, &membershipID, &email); err != nil {
 			return nil, err
+		}
+		if membershipID != nil && email != nil {
+			item.Employee = &employee{MembershipID: *membershipID, Email: *email}
 		}
 		items = append(items, item)
 	}

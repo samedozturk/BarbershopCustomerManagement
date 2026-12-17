@@ -1,15 +1,15 @@
 # BarbershopCustomerManagement — Güncel TODO
 
-> Güncel çalışma dalı `main`. Aşağıda yalnızca açık işler var; tamamlanan maddeler incelendikten sonra listeden kaldırılır.
+> Güncel çalışma dalı `main`. Bu güncellemenin uygulama planı aşağıda. Maddeler kodda tamamlandı ve otomatik testler geçti. Telefonda doğrulama bekliyor.
 
-## Açık işler
+## Ziyaret, müşteri ve davet güncellemesi
 
-1. **Ziyaret kartı işlemleri.** Genişletilen kartta yetki varsa Düzenle ve Ziyareti iptal et düğmelerini doğrudan göster. Ara İşlemler düğmesini kaldır.
-2. **Dönüş tahmini geri bildirimi.** 404 nedenini API ve mobil akışta incele. İsteğe bağlı tahmin uç noktası 404 verirse nötr bir boş durum göster. Diğer hatalarda geri bildirim ve otomatik yenileme kalsın. Tahmin bölümündeki Tekrar yükle düğmesini kaldır.
-3. **Ziyaret günü seçimi.** Filtre uygulanmadan günlere göre listelenen ziyaretleri aç. Mevcut tarih seçicisini koru, ayrı Bugün ve Tüm günler düğmelerini kaldır. Seçili tarihi bir temizleme simgesiyle kaldır.
-4. **Müşteri silme konumu.** Mevcut sahip yetkisini ve silme onayını koruyarak düğmeyi profil düzenleme düğmesinin altına taşı.
-5. **Müşteri ziyaret geçmişi filtresi.** Müşteri detayında ay/yıl seçimi ekle. API müşteri geçmişini İstanbul takviminde seçilen ay veya yılla sınırlasın; seçim değişince sayfalama sıfırlansın. Üye kapsamını ve filtrelenmiş toplamı test et.
-6. **Davet ve çalışan kartları.** İptal edilen davetleri listeden çıkar. Kabul edilen davetleri kullanım zamanı ve ilgili çalışanın bilgileriyle yeni tarihten eskiye sırala. Aynı çalışan için ayrı kart çıkarmadan mevcut ekip işlemlerini koru. API, Swagger, Postman ve entegrasyon testlerini güncelle.
+- [x] **Ziyaret kartı işlemleri.** Genişletilen kartta yetki varsa Düzenle ve Ziyareti iptal et düğmelerini doğrudan göster. Ara İşlemler düğmesini kaldır.
+- [x] **Dönüş tahmini geri bildirimi.** 404 nedenini API ve mobil akışta incele. İsteğe bağlı tahmin uç noktası 404 verirse nötr bir boş durum göster. Diğer hatalarda geri bildirim ve otomatik yenileme kalsın. Tahmin bölümündeki Tekrar yükle düğmesini kaldır.
+- [x] **Ziyaret günü seçimi.** Filtre uygulanmadan günlere göre listelenen ziyaretleri aç. Mevcut tarih seçicisini koru, ayrı Bugün ve Tüm günler düğmelerini kaldır. Seçili tarihi bir temizleme simgesiyle kaldır.
+- [x] **Müşteri silme konumu.** Mevcut sahip yetkisini ve silme onayını koruyarak düğmeyi profil düzenleme düğmesinin altına taşı.
+- [x] **Müşteri ziyaret geçmişi filtresi.** Müşteri detayında ay/yıl seçimi ekle. API müşteri geçmişini İstanbul takviminde seçilen ay veya yılla sınırlasın; seçim değişince sayfalama sıfırlansın. Üye kapsamını ve filtrelenmiş toplamı test et.
+- [x] **Davet ve çalışan kartları.** İptal edilen davetleri listeden çıkar. Kabul edilen davetleri kullanım zamanı ve ilgili çalışanın bilgileriyle yeni tarihten eskiye sırala. Aynı çalışan için ayrı kart çıkarmadan mevcut ekip işlemlerini koru. API, Swagger, Postman ve entegrasyon testlerini güncelle.
 
 ## Tasarım koruma kuralı
 

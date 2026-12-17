@@ -80,6 +80,38 @@ func TestRecordLifecycle(t *testing.T) {
 	request("GET", shop+"/employees", clerk, "", 404)
 	request("DELETE", "/auth/me", owner, password, 409)
 
+	revoked := request("POST", shop+"/invitations", owner, "", 201)
+	request("DELETE", fmt.Sprintf("%s/invitations/%v", shop, revoked["invitation_id"]), owner, "", 204)
+	accept(clerk, revoked["token"].(string), 410)
+	pending := request("POST", shop+"/invitations", owner, "", 201)
+	request("GET", shop+"/invitations", clerk, "", 403)
+	req := httptest.NewRequest("GET", "/api"+shop+"/invitations", nil)
+	req.Header.Set("Authorization", "Bearer "+owner)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var invitations []struct {
+		ID         int64      `json:"invitation_id"`
+		Status     string     `json:"status"`
+		AcceptedAt *time.Time `json:"accepted_at"`
+		Employee   *struct {
+			MembershipID int64  `json:"membership_id"`
+			Email        string `json:"email"`
+		} `json:"employee"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &invitations); rec.Code != 200 || err != nil || len(invitations) != 3 {
+		t.Fatalf("expected one pending and two accepted invitations, HTTP %d, count %d, %v", rec.Code, len(invitations), err)
+	}
+	if invitations[0].ID != int64(pending["invitation_id"].(float64)) || invitations[0].Status != "pending" ||
+		invitations[0].Employee != nil || invitations[0].AcceptedAt != nil ||
+		invitations[1].Status != "accepted" || invitations[2].Status != "accepted" ||
+		invitations[2].AcceptedAt == nil || invitations[2].Employee == nil ||
+		invitations[2].Employee.MembershipID < 1 || invitations[2].Employee.Email != email {
+		t.Fatal("invitation order or accepted employee details are incorrect")
+	}
+	if strings.Contains(rec.Body.String(), pending["token"].(string)) {
+		t.Fatal("invitation list exposed the invitation token")
+	}
+
 	service := request("POST", shop+"/services", owner, `{"name":"Cut","current_price":100.50}`, 201)["service_id"]
 	addedService := request("POST", shop+"/services", owner, `{"name":"Wash","current_price":40.25}`, 201)["service_id"]
 	foreignService := request("POST", otherShop+"/services", other, `{"name":"Foreign","current_price":1}`, 201)["service_id"]

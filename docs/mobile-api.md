@@ -22,7 +22,7 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 | [x] | `DELETE /api/businesses/{businessID}` | Sahip için işletme silme onayı. İşletmenin ilişkili verileri kalıcı silinir. |
 | [x] | `GET /api/businesses/{businessID}/employees` | Sahip için ekip listesi. Erişim kapatırken `membership_id` kullan. |
 | [x] | `DELETE /api/businesses/{businessID}/employees/{membershipID}` | Sahip çalışan erişimini kapatır. Geçmiş ziyaretler korunur. |
-| [x] | `GET /api/businesses/{businessID}/invitations` | Sahip bekleyen, süresi dolmuş veya iptal edilmiş davetleri görür. |
+| [x] | `GET /api/businesses/{businessID}/invitations` | Sahip bekleyen, süresi dolmuş ve kullanılmış davetleri en yeniden eskiye görür. Kullanılmış davet `accepted_at` ve erişilebilir çalışan için `employee` alanı taşır. İptal edilen davet listede yer almaz. |
 | [x] | `POST /api/businesses/{businessID}/invitations` | Sahip, 72 saat geçerli tek kullanımlık davet çıkarır. `token` oluşturma yanıtında gelir. |
 | [x] | `DELETE /api/businesses/{businessID}/invitations/{invitationID}` | Sahip kullanılmamış daveti iptal eder. |
 | [x] | `POST /api/invitations/accept` | Giriş yapmış kişi davet `token`ını gönderir. Başarıda işletme listesini yenile. |
@@ -42,7 +42,7 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 | [x] | `GET /api/businesses/{businessID}/customers/{customerID}` | Müşteri detayını, segmenti ve son ziyaret bilgisini güncel veriden yükler. Silinmiş veya erişilemeyen profiller için `404` döner. |
 | [x] | `PUT /api/businesses/{businessID}/customers/{customerID}` | Üye müşterinin `name` ve `phone` bilgilerini günceller. Boş veya `null` telefon numarayı temizler. |
 | [x] | `DELETE /api/businesses/{businessID}/customers/{customerID}` | Sahip müşteri profilini anonimleştirir. Ziyaret ve gelir geçmişi korunur. |
-| [x] | `GET /api/businesses/{businessID}/customers/{customerID}/visits` | Müşteri detayında ziyaret geçmişi. Sayfalıdır. |
+| [x] | `GET /api/businesses/{businessID}/customers/{customerID}/visits` | Müşteri detayında sayfalı ziyaret geçmişi. `period=YYYY` veya `period=YYYY-MM` İstanbul takviminde yıl veya ay seçer ve `total` değerini filtreler. |
 | [x] | `GET /api/businesses/{businessID}/visits` | İşletme ziyaret geçmişi. `date=YYYY-MM-DD`, İstanbul’da gün başlangıcı dahil ertesi gün hariç tek günü seçer. Geçersiz tarih `400` döndürür. `total` ve sayfalama seçili güne ve üye kapsamına göre hesaplanır. |
 | [x] | `POST /api/businesses/{businessID}/visits` | Manuel ziyaret ekle. `customer_id` veya `new_customer: {name, phone}` seçeneklerinden birini ve benzersiz `service_ids` listesi gönder. |
 | [x] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |

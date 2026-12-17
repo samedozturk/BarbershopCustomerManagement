@@ -121,7 +121,7 @@ function ServiceForm({ service, path, close, saved, onCheck = saved }) {
   </Stack>;
 }
 
-const invitationStatuses = { pending: 'Bekliyor', expired: 'Süresi doldu', revoked: 'İptal edildi' };
+const invitationStatuses = { pending: 'Bekliyor', expired: 'Süresi doldu', accepted: 'Kullanıldı' };
 
 function Team({ prefix }) {
   const confirm = useConfirm();
@@ -134,6 +134,26 @@ function Team({ prefix }) {
   const shareAction = useAction();
   const [issued, setIssued] = useState({});
   const [latestCreated, setLatestCreated] = useState(null);
+  const [revoked, setRevoked] = useState(new Set());
+  const visibleInvites = (invitations.data ?? []).filter(invite => invite.status !== 'revoked' && !revoked.has(invite.invitation_id));
+  const latestAccepted = new Map();
+  for (const invite of visibleInvites) {
+    const id = invite.employee?.membership_id;
+    const previous = latestAccepted.get(id);
+    if (invite.status === 'accepted' && id != null && (!previous || parseApiTime(invite.accepted_at) > parseApiTime(previous.accepted_at))) {
+      latestAccepted.set(id, invite);
+    }
+  }
+
+  function removeEmployee(membershipID) {
+    return <Row><Button title="Ekipten çıkar" danger disabled={employeeAction.busy || employeeAction.uncertain || employees.loading}
+      onPress={() => confirm('Çalışanı ekipten çıkar', 'Çalışan bu işletmeye erişemeyecek. Geçmiş ziyaretleri korunacak.',
+        () => employeeAction.run(async () => {
+          await api(prefix + '/employees/' + membershipID, { method: 'DELETE' });
+          employees.reload();
+        }),
+      )} /></Row>;
+  }
 
   useEffect(() => {
     if (invitations.loading || !invitations.data) return;
@@ -150,13 +170,20 @@ function Team({ prefix }) {
     const expiresAt = parseApiTime(invite.expires_at);
     const status = invite.status === 'pending' && expiresAt && expiresAt.getTime() <= Date.now() ? 'expired' : invite.status;
     const token = status === 'pending' ? issued[invite.invitation_id]?.token : null;
+    const memberID = invite.employee?.membership_id;
+    const canRemove = memberID != null && latestAccepted.get(memberID)?.invitation_id === invite.invitation_id
+      && employees.data?.some(employee => employee.membership_id === memberID);
     return <Box key={invite.invitation_id}>
       <View style={styles.cardHeader}>
         <Label style={styles.cardTitle} bold>{token ? 'Davet kodu' : 'Davet'}</Label>
-        <StatusBadge active={status === 'pending'}>{invitationStatuses[status] ?? status}</StatusBadge>
+        <StatusBadge active={status === 'pending' || status === 'accepted'}>{invitationStatuses[status] ?? status}</StatusBadge>
       </View>
       {token && <Label bold numeric selectable>{token}</Label>}
-      <Label muted>Geçerlilik · {time(invite.expires_at)}</Label>
+      {status === 'accepted' ? <>
+        <Label bold>{invite.employee?.email ?? 'Hesap bilgisi mevcut değil'}</Label>
+        <Label muted>Kullanım zamanı · {time(invite.accepted_at)}</Label>
+        {canRemove && removeEmployee(memberID)}
+      </> : <Label muted>Geçerlilik · {time(invite.expires_at)}</Label>}
       {status === 'pending' && <Row>
         {token && <Button title="Kodu paylaş" disabled={shareAction.busy || inviteAction.busy || inviteAction.uncertain}
           onPress={() => shareAction.run(() => Share.share({ message: token }))} />}
@@ -164,6 +191,7 @@ function Team({ prefix }) {
           'Daveti iptal et', 'Bu davet koduyla işletmeye katılmak artık mümkün olmayacak.',
           () => inviteAction.run(async () => {
             await api(prefix + '/invitations/' + invite.invitation_id, { method: 'DELETE' });
+            setRevoked(previous => new Set([...previous, invite.invitation_id]));
             setIssued(previous => {
               const remaining = { ...previous };
               delete remaining[invite.invitation_id];
@@ -179,28 +207,24 @@ function Team({ prefix }) {
 
   const newInvite = (invitations.loading || invitations.error) && latestCreated
     && !invitations.data?.some(item => item.invitation_id === latestCreated.invitation_id) ? latestCreated : null;
+  const standaloneEmployees = (employees.data ?? []).filter(employee => !latestAccepted.has(employee.membership_id));
   return <Screen refresh={[employees, invitations]}>
     <Title>Ekip ve davetler</Title>
-    <Section title="Ekip">
-      <ActionFeedback action={employeeAction} checkTitle="Çalışan listesini kontrol et" onCheck={() => {
-        employees.reload();
-        employeeAction.clearError();
-      }} />
-      <Result load={employees} empty="Aktif çalışan yok.">{data => data.map(employee => <Box key={employee.membership_id}>
+    <ActionFeedback action={employeeAction} checkTitle="Çalışan listesini kontrol et" onCheck={() => {
+      employees.reload();
+      employeeAction.clearError();
+    }} />
+    {(employees.loading || employees.error || standaloneEmployees.length > 0) && <Section title="Ekip">
+      <Result load={employees}>{() => standaloneEmployees.map(employee => <Box key={employee.membership_id}>
         <Label bold>{employee.email}</Label>
-        <Row><Button title="Ekipten çıkar" danger disabled={employeeAction.busy || employeeAction.uncertain || employees.loading} onPress={() => confirm(
-          'Çalışanı ekipten çıkar', 'Çalışan bu işletmeye erişemeyecek. Geçmiş ziyaretleri korunacak.',
-          () => employeeAction.run(async () => {
-            await api(prefix + '/employees/' + employee.membership_id, { method: 'DELETE' });
-            employees.reload();
-          }),
-        )} /></Row>
+        {removeEmployee(employee.membership_id)}
       </Box>)}</Result>
-    </Section>
+    </Section>}
     <Section title="Davetler">
       <Feedback error={shareAction.error} />
       <ActionFeedback action={inviteAction} checkTitle="Davet listesini kontrol et" onCheck={() => {
         invitations.reload();
+        employees.reload();
         inviteAction.clearError();
       }} />
       <Row><Button title={inviteAction.pending ? 'İşleniyor…' : 'Davet oluştur'}
@@ -213,7 +237,8 @@ function Team({ prefix }) {
         finally { invitations.reload(); }
       })} /></Row>
       {newInvite && renderInvitation(newInvite)}
-      <Result load={invitations} empty={newInvite ? undefined : 'Davet kaydı yok.'}>{data => data.map(renderInvitation)}</Result>
+      <Result load={invitations} empty={newInvite ? undefined : 'Davet kaydı yok.'}>{() => visibleInvites.length
+        ? visibleInvites.map(renderInvitation) : !newInvite && <Label muted>Davet kaydı yok.</Label>}</Result>
     </Section>
   </Screen>;
 }
