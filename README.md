@@ -62,6 +62,17 @@ Günlük müşteri tahmininin referans ölçümü şimdilik `analytics/` içinde
 
 API isteklerini Postman'de denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Önce `Authentication / Register` isteğini çalıştır; yeni test hesabı ve token oluşturur. `Businesses / Create business (owner)` ile işletme oluşturup kullanıcıyı owner olarak ekle; ardından `List my businesses` isteğiyle üyeliklerini gör. Davet akışını `Create employee invitation`, `Register invited employee` ve `Accept invitation` istekleriyle dene. En sondaki `Cleanup (destructive)` grubu işletmeyi ve ilişkili verileri kalıcı olarak siler. Test parolasını Postman koleksiyon değişkenlerinden ayarla.
 
+### Haftalık push bildirimleri
+
+- Mobil geliştirme derlemesi veya imzalı Android APK, bir EAS projesine ve platform gönderim kimlik bilgilerine (Android FCM v1 ve `expo.android.googleServicesFile`, iOS APNs) bağlı olmalı. Proje kimliğini `mobile/.env` içinde `EXPO_PUBLIC_EAS_PROJECT_ID` ile veya Expo yapılandırmasında `extra.eas.projectId` ile tanımla. Kimlik tanımsızsa cihaz kaydı devre dışı kalır.
+- Uygulamayı gerçek cihazda işletme sahibi hesabıyla aç ve bildirim izni ver. Bir haftalık tahmin kapanışında uyarı oluşursa, kayıtlı cihazlara bildirim gönderilir. Bildirime dokununca işletmenin Haftalık uyarılar ekranı açılır.
+- API runner'ının Expo Push API'sine (`https://exp.host/--/api/v2/push`) HTTPS erişimi gerekir. Expo projesinde ek push güvenliği etkinse backend `.env` dosyasına `EXPO_ACCESS_TOKEN` ekle; diğer kurulumlarda bu değer isteğe bağlıdır.
+- Başarısız gönderimler gecikmeli olarak tekrar denenir. Expo yanıtlama makbuzları, platform sağlayıcısının teslimat durumunu izlemek ve artık kayıtlı olmayan cihazları temizlemek için sorgulanır.
+
+### Telefon tekilliği migration'ı
+
+`015_unique_customer_phone.sql`, aynı işletmede aktif profillerin haneye indirgenmiş telefonlarının son 10 rakamını karşılaştırır. Çakışma varsa migration etkilenen işletme kimliklerini bildirir ve işlem geri alınır. Operatör çakışan profilleri gözden geçirip düzeltince migration yeniden çalıştırılabilir. Telefonu boş ve silinmiş profiller tekillik kısıtı dışındadır.
+
 API uçlarını Swagger UI ile inceleyip denemek için backend çalışırken `http://localhost:8080/swagger/` adresini aç. OpenAPI tanımı `backend/internal/swagger/openapi.yaml` dosyasındadır. Swagger UI arayüzü CDN'den yüklendiği için sayfanın arayüzü internet bağlantısı gerektirir.
 
 Mobil arayüz için [API entegrasyon listesi](docs/mobile-api.md) ekranları, erişim rollerini ve ele alınacak yanıt durumlarını içerir.

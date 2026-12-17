@@ -8,6 +8,7 @@
     "plugins": [
       "expo-secure-store",
       "expo-font",
+      ["expo-notifications", { "defaultChannel": "alerts" }],
       "@react-native-community/datetimepicker",
       ["expo-splash-screen", {
         "image": "./assets/splash-light.png",

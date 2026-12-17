@@ -8,6 +8,7 @@ import { Api, Button, Feedback, Field, IconButton, Label, Loading, NavigationRow
 import { DrawerMenu, GlassOverlay, SoftEntrance, WorkspaceBar, useReduceMotion } from './src/chrome';
 import { palettes } from './src/theme';
 import { Account, BusinessPicker, SignIn } from './src/account';
+import { resetPushRegistration, unregisterPush, usePushAlert, usePushRegistration } from './src/push';
 import { Workspace } from './src/workspace';
 import { DiagnosticsScreen, ScreenBoundary } from './src/diagnostic-screen';
 import { BackProvider } from './src/navigation';
@@ -36,6 +37,9 @@ function Application() {
   const [forcePicker, setForcePicker] = useState(false);
   const [showDiagnostics, setShowDiagnostics] = useState(false);
   const choosing = useRef(false);
+  const credentials = useRef({ server, token });
+  const signingOut = useRef(Promise.resolve());
+  credentials.current = { server, token };
   const menuAction = useRef(null);
   const blurTarget = useRef(null);
   const reduced = useReduceMotion();
@@ -46,13 +50,20 @@ function Application() {
   const colors = palettes[activeTheme];
 
   const signOut = useCallback(async () => {
+    const current = credentials.current;
+    credentials.current = { server: current.server, token: null };
     setToken(null);
     setBusiness(null);
     setForcePicker(false);
     setPickerAccount(false);
     setMenu(null);
     menuAction.current = null;
-    await SecureStore.deleteItemAsync(sessionKey).catch(setError);
+    signingOut.current = signingOut.current.then(async () => {
+      await SecureStore.deleteItemAsync(sessionKey).catch(setError);
+      await unregisterPush(current.server, current.token);
+      await resetPushRegistration();
+    });
+    await signingOut.current;
   }, []);
 
   const restore = useCallback(async (checkPreviousLaunch = false) => {
@@ -123,6 +134,8 @@ function Application() {
   }), [token, server, signOut]);
 
   async function signIn(nextToken) {
+    await signingOut.current;
+    await resetPushRegistration();
     await SecureStore.setItemAsync(sessionKey, nextToken);
     setNotice(null);
     setForcePicker(false);
@@ -137,9 +150,7 @@ function Application() {
 
   async function saveServer(nextServer) {
     if (nextServer !== server) {
-      await SecureStore.deleteItemAsync(sessionKey);
-      setToken(null);
-      setBusiness(null);
+      await signOut();
       await SecureStore.setItemAsync(serverKey, nextServer);
       setServer(nextServer);
       setNotice(null);
@@ -161,6 +172,20 @@ function Application() {
       choosing.current = false;
     }
   }, []);
+
+  const [memberships, setMemberships] = useState(null);
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    api('/businesses', { signal: controller.signal }).then(items => {
+      if (!controller.signal.aborted) setMemberships({ token, items });
+    }).catch(() => {});
+    return () => controller.abort();
+  }, [api, token]);
+  const owner = business?.role === 'owner' ||
+    (memberships?.token === token && memberships?.items.some(item => item.role === 'owner'));
+  usePushRegistration({ api, server, owner: Boolean(owner), sessionToken: token });
+  const [pushAlert, consumePushAlert] = usePushAlert(api, token, chooseBusiness);
 
   function openDiagnostics() {
     setShowDiagnostics(true);
@@ -217,7 +242,7 @@ function Application() {
               </>
               : <ScreenBoundary key={business.business_id} onDiagnostics={recoverToDiagnostics} onRecover={changeBusiness}>
                 <Workspace business={business} changeBusiness={changeBusiness} signOut={signOut} openSettings={() => setSettings(true)}
-                  openMenu={setMenu} reduced={reduced} dark={activeTheme === 'dark'} />
+                  openMenu={setMenu} pushAlert={pushAlert} consumePushAlert={consumePushAlert} reduced={reduced} dark={activeTheme === 'dark'} />
               </ScreenBoundary>}
           </SafeAreaView>
         </BlurTargetView>

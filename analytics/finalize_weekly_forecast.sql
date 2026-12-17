@@ -42,6 +42,15 @@ WITH period AS (
     FROM alerts a JOIN business_memberships m ON m.business_id = a.business_id
     WHERE m.role = 'owner' AND m.removed_at IS NULL
     ON CONFLICT (business_id, week_start, membership_id) DO NOTHING
+    RETURNING business_id, week_start, membership_id
+), queued AS (
+    INSERT INTO push_outbox (business_id, week_start, membership_id, token)
+    SELECT r.business_id, r.week_start, r.membership_id, t.token
+    FROM receipts r
+    JOIN business_memberships m ON m.id = r.membership_id
+    JOIN push_tokens t ON t.user_id = m.user_id
+    FOR SHARE OF t
+    ON CONFLICT (business_id, week_start, membership_id, token) DO NOTHING
 )
 SELECT c.business_id, c.week_start, c.actual_visits, c.actual_revenue_cents,
        CASE WHEN c.visits_below_expected THEN 'below'

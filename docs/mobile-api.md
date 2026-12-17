@@ -111,3 +111,9 @@ Uygulama içi haftalık uyarılar `GET /api/businesses/{businessID}/alerts` ile 
 ### Müşteri telefonu çakışması
 
 Aktif müşterilerde telefon, işletme içinde rakam dışı karakterler çıkarıldıktan sonra son 10 haneye göre tekildir. Boş telefonlar ve silinen profiller kısıta girmez. Profil oluşturma, profil güncelleme, manuel ziyaret ve oturum onayında yeni müşteri oluşturma çakışırsa API `409` ve `Bu telefon numarası bu işletmede zaten kayıtlı` mesajını döndürür. Mobil form açık kalır ve girilen değerler korunur. Oturumun artık beklemede olmaması ayrı bir `409` durumudur.
+
+### Haftalık uyarı bildirimleri
+
+- `POST /push-tokens` Bearer oturumuyla `{"token":"ExponentPushToken[...]","platform":"ios"}` alır ve `204` döndürür. Platform `ios` veya `android` olmalıdır. Aynı token yeni hesapla kaydedilirse cihaz yeni hesaba bağlanır.
+- `DELETE /push-tokens` Bearer oturumuyla `{"token":"ExponentPushToken[...]"}` alır. Yalnızca oturum hesabının kaydını kaldırır ve kayıt olmasa da `204` döndürür.
+- En az bir işletmede sahip rolü olan kullanıcıya izin sorulur. Bildirim tıklamasında işletme için sahip erişimi doğrulanır, ardından Haftalık uyarılar açılır. İzin reddedildiğinde uygulama içi uyarılar kullanılabilir.

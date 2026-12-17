@@ -155,6 +155,45 @@ paths:
         '401': { description: Kod geçersiz veya süresi dolmuş }
         '429': { $ref: '#/components/responses/RateLimited' }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/push-tokens:
+    post:
+      tags: [Forecasts]
+      summary: Expo cihaz token'ını giriş yapan hesaba kaydeder
+      description: Aynı cihaz token'ı daha önce başka bir hesaba bağlandıysa yeni hesaba taşınır.
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token, platform]
+              properties:
+                token: { type: string, example: 'ExponentPushToken[example]' }
+                platform: { type: string, enum: [ios, android] }
+      responses:
+        '204': { description: Token kaydedildi }
+        '400': { description: Geçersiz token veya platform }
+        '401': { description: Kimlik doğrulanamadı }
+        '500': { $ref: '#/components/responses/ServerError' }
+    delete:
+      tags: [Forecasts]
+      summary: Yalnızca giriş yapan hesabın cihaz token'ını kaldırır
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [token]
+              properties:
+                token: { type: string, example: 'ExponentPushToken[example]' }
+      responses:
+        '204': { description: Kayıt kaldırıldı veya bu hesaba ait kayıt yok }
+        '400': { description: Geçersiz token }
+        '401': { description: Kimlik doğrulanamadı }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses:
     get:
       tags: [Businesses]

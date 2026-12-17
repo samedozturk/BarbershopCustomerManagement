@@ -2,16 +2,20 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"net/http"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"barbershop/internal/auth"
 	"barbershop/internal/business"
 	"barbershop/internal/customers"
 	"barbershop/internal/health"
+	"barbershop/internal/notifications"
 	"barbershop/internal/platform/database"
 	"barbershop/internal/platform/ratelimit"
 	"barbershop/internal/prediction"
@@ -44,10 +48,30 @@ func run() error {
 	}
 	defer db.Close()
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
+	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	workerDone := make(chan struct{})
+	go func() {
+		defer close(workerDone)
+		notifications.Run(ctx, db, os.Getenv("EXPO_ACCESS_TOKEN"))
+	}()
+	defer func() {
+		cancel()
+		<-workerDone
+	}()
 	slog.Info("api started", "address", "http://localhost:8080")
-	return http.ListenAndServe(":8080", logRequests(newMux(ctx, db, secret, sendResetMail)))
+	server := &http.Server{Addr: ":8080", Handler: logRequests(newMux(ctx, db, secret, sendResetMail))}
+	shutdownDone := make(chan error, 1)
+	go func() {
+		<-ctx.Done()
+		shutdown, stop := context.WithTimeout(context.Background(), 15*time.Second)
+		defer stop()
+		shutdownDone <- server.Shutdown(shutdown)
+	}()
+	err = server.ListenAndServe()
+	if errors.Is(err, http.ErrServerClosed) {
+		return <-shutdownDone
+	}
+	return err
 }
 
 func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail func(context.Context, string, string) error) *http.ServeMux {
@@ -65,6 +89,8 @@ func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail f
 	mux.Handle("POST /api/auth/password/reset/request", ratelimit.New(3, time.Minute).Wrap(authHandler.RequestPasswordReset(ctx, sendResetMail)))
 	mux.Handle("POST /api/auth/password/reset", ratelimit.New(5, time.Minute).Wrap(authHandler.ResetPassword()))
 	mux.Handle("DELETE /api/auth/me", ratelimit.New(5, time.Minute).Wrap(authHandler.RequireAuth(authHandler.DeleteAccount())))
+	mux.Handle("POST /api/push-tokens", authHandler.RequireAuth(notifications.Tokens(db)))
+	mux.Handle("DELETE /api/push-tokens", authHandler.RequireAuth(notifications.Tokens(db)))
 	mux.Handle("GET /api/businesses", authHandler.RequireAuth(businessHandler.List()))
 	mux.Handle("POST /api/businesses", authHandler.RequireAuth(businessHandler.Create()))
 	mux.Handle("DELETE /api/businesses/{businessID}", authHandler.RequireAuth(businessHandler.Delete()))

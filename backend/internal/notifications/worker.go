@@ -1,0 +1,191 @@
+package notifications
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"time"
+
+	"barbershop/internal/platform/database"
+	"github.com/jackc/pgx/v5"
+)
+
+const (
+	expoEndpoint = "https://exp.host/--/api/v2/push"
+	maxAttempts  = 5
+)
+
+type delivery struct {
+	id, businessID int64
+	token, week    string
+	receiptID      string
+	receiptChecks  int
+	attempts       int
+}
+
+type expoClient struct {
+	client      *http.Client
+	endpoint    string
+	accessToken string
+}
+
+type expoResult struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Details struct {
+		Error string `json:"error"`
+	} `json:"details"`
+}
+
+func Run(ctx context.Context, db *database.DB, accessToken string) {
+	expo := expoClient{client: &http.Client{Timeout: 10 * time.Second}, endpoint: expoEndpoint, accessToken: accessToken}
+	for ctx.Err() == nil {
+		found, err := deliverNext(ctx, db, expo)
+		if err != nil && ctx.Err() == nil {
+			slog.ErrorContext(ctx, "push outbox processing failed")
+		}
+		if found && err == nil {
+			continue
+		}
+		timer := time.NewTimer(5 * time.Second)
+		select {
+		case <-ctx.Done():
+			timer.Stop()
+		case <-timer.C:
+		}
+	}
+}
+
+func deliverNext(ctx context.Context, db *database.DB, expo expoClient) (bool, error) {
+	tx, err := db.Begin(ctx)
+	if err != nil {
+		return false, err
+	}
+	defer tx.Rollback(context.Background())
+
+	var d delivery
+	// Lock the token while sending so it cannot be deleted or reassigned to another account.
+	err = tx.QueryRow(ctx, `
+		SELECT o.id, o.business_id, o.week_start::text, t.token, o.attempts, COALESCE(o.receipt_id, ''), o.receipt_attempts
+		FROM push_outbox o
+		JOIN push_tokens t ON t.token = o.token
+		JOIN business_memberships m ON m.id = o.membership_id AND m.user_id = t.user_id
+		WHERE m.removed_at IS NULL AND m.role = 'owner'
+		  AND o.next_attempt_at <= now()
+		  AND ((o.status <> 'sent' AND o.attempts < $1) OR o.receipt_id IS NOT NULL)
+		ORDER BY o.next_attempt_at, o.id
+		LIMIT 1 FOR UPDATE OF t, o SKIP LOCKED`, maxAttempts).
+		Scan(&d.id, &d.businessID, &d.week, &d.token, &d.attempts, &d.receiptID, &d.receiptChecks)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+
+	if d.receiptID != "" {
+		err = checkReceipt(ctx, tx, expo, d)
+	} else {
+		receiptID, failure := expo.send(ctx, d)
+		switch failure {
+		case "":
+			_, err = tx.Exec(ctx, `UPDATE push_outbox SET status = 'sent', sent_at = now(), last_error = NULL,
+				attempts = attempts + 1, receipt_id = $2, next_attempt_at = now() + interval '15 minutes' WHERE id = $1`, d.id, receiptID)
+		case "DeviceNotRegistered":
+			_, err = tx.Exec(ctx, `DELETE FROM push_tokens WHERE token = $1`, d.token)
+		default:
+			delaySeconds := 30 << d.attempts
+			_, err = tx.Exec(ctx, `UPDATE push_outbox SET status = 'failed', last_error = $2, attempts = attempts + 1,
+				next_attempt_at = now() + make_interval(secs => $3::double precision) WHERE id = $1`, d.id, failure, float64(delaySeconds))
+		}
+	}
+	if err != nil {
+		return true, err
+	}
+	return true, tx.Commit(ctx)
+}
+
+func checkReceipt(ctx context.Context, tx pgx.Tx, expo expoClient, d delivery) error {
+	var response struct {
+		Data map[string]expoResult `json:"data"`
+	}
+	failure := expo.post(ctx, "/getReceipts", map[string][]string{"ids": {d.receiptID}}, &response)
+	if result, exists := response.Data[d.receiptID]; exists && failure == "" {
+		switch {
+		case result.Status == "ok":
+			_, err := tx.Exec(ctx, `UPDATE push_outbox SET receipt_id = NULL WHERE id = $1`, d.id)
+			return err
+		case result.Details.Error == "DeviceNotRegistered":
+			_, err := tx.Exec(ctx, `DELETE FROM push_tokens WHERE token = $1`, d.token)
+			return err
+		default:
+			_, err := tx.Exec(ctx, `UPDATE push_outbox SET status = 'failed', last_error = 'expo_receipt',
+				receipt_id = NULL, attempts = $2 WHERE id = $1`, d.id, maxAttempts)
+			return err
+		}
+	}
+	if d.receiptChecks+1 >= maxAttempts {
+		_, err := tx.Exec(ctx, `UPDATE push_outbox SET receipt_id = NULL, last_error = 'receipt_unavailable' WHERE id = $1`, d.id)
+		return err
+	}
+	_, err := tx.Exec(ctx, `UPDATE push_outbox SET receipt_attempts = receipt_attempts + 1,
+		next_attempt_at = now() + interval '15 minutes' WHERE id = $1`, d.id)
+	return err
+}
+
+func (e expoClient) send(ctx context.Context, d delivery) (string, string) {
+	payload := struct {
+		To        string         `json:"to"`
+		Title     string         `json:"title"`
+		Body      string         `json:"body"`
+		ChannelID string         `json:"channelId"`
+		Data      map[string]any `json:"data"`
+	}{
+		To: d.token, Title: "Haftalık uyarı", Body: "İşletmen için yeni bir haftalık uyarı var.",
+		ChannelID: "alerts", Data: map[string]any{"business_id": d.businessID, "week_start": d.week},
+	}
+	var ticket struct {
+		Data expoResult `json:"data"`
+	}
+	if failure := e.post(ctx, "/send", payload, &ticket); failure != "" {
+		return "", failure
+	}
+	if ticket.Data.Status == "ok" && ticket.Data.ID != "" {
+		return ticket.Data.ID, ""
+	}
+	if ticket.Data.Details.Error == "DeviceNotRegistered" {
+		return "", "DeviceNotRegistered"
+	}
+	return "", "expo_ticket"
+}
+
+func (e expoClient) post(ctx context.Context, path string, payload, result any) string {
+	body, err := json.Marshal(payload)
+	if err != nil {
+		return "payload"
+	}
+	request, err := http.NewRequestWithContext(ctx, http.MethodPost, e.endpoint+path, bytes.NewReader(body))
+	if err != nil {
+		return "request"
+	}
+	request.Header.Set("Content-Type", "application/json")
+	if e.accessToken != "" {
+		request.Header.Set("Authorization", "Bearer "+e.accessToken)
+	}
+	response, err := e.client.Do(request)
+	if err != nil {
+		return "transport"
+	}
+	defer response.Body.Close()
+	if response.StatusCode != http.StatusOK {
+		return "expo_http"
+	}
+	if err := json.NewDecoder(io.LimitReader(response.Body, 64<<10)).Decode(result); err != nil {
+		return "expo_response"
+	}
+	return ""
+}

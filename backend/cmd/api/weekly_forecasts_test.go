@@ -55,6 +55,9 @@ func TestWeeklyForecastStorage(t *testing.T) {
 		CASE WHEN email = 'weekly-alert-employee@example.test' THEN 'employee' ELSE 'owner' END,
 		CASE WHEN email = 'weekly-alert-revoked@example.test' THEN now() END
 	FROM recipients`, shop)
+	exec(`INSERT INTO push_tokens (user_id, token, platform)
+		SELECT user_id, 'ExpoPushToken[' || role || id || ']', 'android'
+		FROM business_memberships WHERE business_id = $1`, shop)
 	report := func(filename string, id int64, week string, visitLow int) string {
 		t.Helper()
 		sql, err := os.ReadFile("../../../analytics/" + filename)
@@ -129,6 +132,17 @@ func TestWeeklyForecastStorage(t *testing.T) {
 			receiptCount, onlyActiveOwner, err)
 	}
 
+	var queued int
+	var queuedOwner bool
+	err = tx.QueryRow(ctx, `SELECT count(*), COALESCE(bool_and(m.role = 'owner' AND m.removed_at IS NULL
+		AND t.user_id = m.user_id AND o.status = 'pending'), false)
+		FROM push_outbox o JOIN business_memberships m ON m.id = o.membership_id
+		JOIN push_tokens t ON t.token = o.token
+		WHERE o.business_id IN ($1, $2) AND o.week_start = '2025-01-06'`, shop, other).Scan(&queued, &queuedOwner)
+	if err != nil || queued != 1 || !queuedOwner {
+		t.Fatalf("expected one queued push for the active owner after repeated finalize: %d, %v, %v", queued, queuedOwner, err)
+	}
+
 	exec(`INSERT INTO weekly_forecasts
 		(business_id, week_start, visit_low, visit_high, revenue_low_cents, revenue_high_cents, created_at)
 		VALUES ($1, '2025-01-13', 0, 1, 0, 2000, '2025-01-12T12:00:00Z')`, shop)
@@ -177,6 +191,7 @@ func TestWeeklyForecastStorage(t *testing.T) {
 	err = tx.QueryRow(ctx, `SELECT NOT EXISTS (SELECT 1 FROM weekly_forecasts WHERE business_id = $1)
 		AND NOT EXISTS (SELECT 1 FROM weekly_forecast_alerts WHERE business_id = $1)
 		AND NOT EXISTS (SELECT 1 FROM weekly_forecast_alert_receipts WHERE business_id = $1)
+		AND NOT EXISTS (SELECT 1 FROM push_outbox WHERE business_id = $1)
 		AND EXISTS (SELECT 1 FROM weekly_forecasts WHERE business_id = $2)`, shop, other).Scan(&deleted)
 	if err != nil || !deleted {
 		t.Fatalf("business deletion did not scope forecast cleanup: %v", err)

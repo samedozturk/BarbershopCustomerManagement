@@ -87,6 +87,9 @@ func (r repository) deleteAccount(ctx context.Context, userID int64, password st
 	if _, err := tx.Exec(ctx, `DELETE FROM join_requests WHERE user_id = $1 AND status = 'pending'`, userID); err != nil {
 		return err
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM push_tokens WHERE user_id = $1`, userID); err != nil {
+		return err
+	}
 	if _, err := tx.Exec(ctx, `DELETE FROM platform_admins WHERE user_id = $1`, userID); err != nil {
 		return err
 	}

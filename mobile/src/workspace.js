@@ -1,8 +1,8 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
-import { CommonActions, DarkTheme, DefaultTheme, NavigationContainer, StackActions, getFocusedRouteNameFromRoute } from '@react-navigation/native';
+import { CommonActions, DarkTheme, DefaultTheme, NavigationContainer, StackActions, useNavigationContainerRef, getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Label, Theme } from './ui';
@@ -29,10 +29,20 @@ const tabs = [
 
 const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-edit', 'customer-form', 'form', 'sessions', 'alerts', 'services', 'team', 'account'];
 
-export function Workspace({ business, changeBusiness, signOut, openSettings, openMenu, reduced, dark }) {
+export function Workspace({ business, changeBusiness, signOut, openSettings, openMenu, pushAlert, consumePushAlert, reduced, dark }) {
   const palette = useContext(Theme);
   const { bottom } = useSafeAreaInsets();
   const theme = dark ? DarkTheme : DefaultTheme;
+  const notificationNavigation = useNavigationContainerRef();
+  const openedAlert = useRef(null);
+  const openPushAlert = useCallback(() => {
+    if (!notificationNavigation.isReady() || !pushAlert || openedAlert.current === pushAlert ||
+        pushAlert.businessId !== business.business_id || business.role !== 'owner') return;
+    openedAlert.current = pushAlert;
+    notificationNavigation.navigate('home', { screen: 'alerts', initial: false });
+    consumePushAlert(pushAlert);
+  }, [notificationNavigation, pushAlert, business.business_id, business.role, consumePushAlert]);
+  useEffect(() => { openPushAlert(); }, [openPushAlert]);
   const [dataVersion, setDataVersion] = useState(0);
   const refreshWorkspace = useCallback(() => setDataVersion(version => version + 1), []);
   const workspace = useMemo(() => ({
@@ -42,7 +52,7 @@ export function Workspace({ business, changeBusiness, signOut, openSettings, ope
 
   useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
   return <BusinessWorkspace.Provider value={workspace}>
-    <NavigationContainer theme={{
+    <NavigationContainer ref={notificationNavigation} onReady={openPushAlert} theme={{
       ...theme, colors: { ...theme.colors, background: palette.background, card: palette.surface,
         primary: palette.accentText, text: palette.text, border: palette.border },
     }}>
