@@ -2,7 +2,7 @@
 
 > Güncel çalışma dalı `main`. Aşağıda yalnızca açık işler var; tamamlanan maddeler incelendikten sonra listeden kaldırılır.
 
-## Açık işler
+## Uygulanan işler ve kabul ölçütleri
 
 1. **Rapor modülünü sıfırdan, mevcut uygulamayla uyumlu ve bağımsız bir yapı olarak kur.** Bu iş mevcut `mobile/src/reports.js` ekranında küçük bir düzeltme değildir; rapor alanı temelden yeniden tasarlanıp uygulanacak. **Yeni rapor modülü eski rapor ekranının/modülünün tamamen yerini alacak; eski rapor bileşenleri, rotaları ve kullanılmayan artıkları kaldırılacak.** Mevcut ekranın parçalarını yerinde yamalamak yerine; navigasyon, tema, işletme/rol değişimi, oturum, hata/boş durumlar ve diğer ekranlarla ilişkileri baştan doğru kurulacak. Mevcut API sözleşmeleri ve çalışan/patron veri kapsamı korunacak; yalnızca rapor için gerçekten gerekliyse backend ucu eklenecek/güncellenecek ve ilgili testler, Swagger ve mobil API dokümanı güncellenecek. `Workspace` Raporlar sekmesi, Özet’teki istatistik bağlantısı, haftalık rapor ve bildirim akışı yeni modülle sorunsuz çalışmaya devam edecek.
 
@@ -38,6 +38,11 @@
 2. **Müşteri ziyaretlerinde tarih seçimi.** `Tarih seç` düğmesi, biri yıl biri ay için iki seçim alanı açacak. Ay seçimi `Yılın tamamı` ile başlayacak ve aylar yalnızca açılan listede görünecek. Onaylanan dönem mevcut `period` parametresini kullanacak.
 3. **Ziyaretlerde gün filtresi.** Seçilen gün İstanbul takvimine çevrilerek `date=YYYY-MM-DD` parametresiyle ilk sayfa yüklenecek. Seçilen tarih ve filtreyi temizleme yolu belirgin olacak. Bugünün seçilmesi, boş sonuç ve İstanbul gün sınırı doğrulanacak.
 4. **Müşteri segment seçimi.** Segment düğmeleri yerine varsayılanı `Tümü` olan tek seçim alanı kullanılacak. Seçim mevcut `segment` sorgu parametresini ve ilk sayfayı kullanacak.
+
+## Doğrulama durumu
+
+- Rapor modülü yeniden kuruldu ve üç filtre güncellendi. Go/PostgreSQL entegrasyon testleri, mobil sözleşme testleri ve Android/iOS paketleme kontrolü tamamlandı.
+- Açık/koyu tema, küçük ekran, büyük yazı ve dokunma davranışının fiziksel cihazda manuel doğrulaması bekliyor.
 
 ## Tasarım koruma kuralı
 

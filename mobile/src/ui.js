@@ -1,6 +1,7 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { resultStatus, selectLoadState } from './load-state';
 import { palettes, radius, space, type } from './theme';
 
 export const Theme = createContext(palettes.light);
@@ -193,31 +194,25 @@ export function useLoad(path, refreshKey = 0) {
     );
     return () => controller.abort();
   }, [api, path, request.version, refreshKey]);
-  const sameResource = Boolean(path) && state.path === path && state.api === api;
-  const current = sameResource && state.version === request.version && state.refreshKey === refreshKey;
-  const refreshing = sameResource && !current && state.version !== request.version && !request.silent;
-  const reload = () => setRequest(previous => ({ version: previous.version + 1, silent: false }));
-  const refresh = () => setRequest(previous => ({ version: previous.version + 1, silent: true }));
   return {
-    data: sameResource ? state.data : undefined,
-    error: current ? state.error : undefined,
-    loading: Boolean(path) && !current,
-    refreshing,
-    reload,
-    refresh,
+    ...selectLoadState(state, { api, path, refreshKey, ...request }),
+    reload: () => setRequest(previous => ({ version: previous.version + 1, silent: false })),
+    refresh: () => setRequest(previous => ({ version: previous.version + 1, silent: true })),
   };
 }
 
 export function Result({ load, children, empty, retry = true }) {
-  if (load.error) return <Stack>
-    <Feedback error={load.error} />
-    {retry && <Row><Button title="Tekrar yükle" onPress={load.reload} /></Row>}
-  </Stack>;
-  if (load.loading && load.data === undefined) return <Skeleton />;
-  if (empty && (Array.isArray(load.data) ? !load.data.length : load.data?.total === 0)) {
-    return <EmptyState>{empty}</EmptyState>;
+  switch (resultStatus(load, empty)) {
+    case 'error':
+      return <Stack>
+        <Feedback error={load.error} />
+        {retry && <Row><Button title="Tekrar yükle" onPress={load.reload} /></Row>}
+      </Stack>;
+    case 'loading': return <Skeleton />;
+    case 'empty': return <EmptyState>{empty}</EmptyState>;
+    case 'ready': return children(load.data);
+    default: return null;
   }
-  return load.data === undefined ? null : children(load.data);
 }
 
 export function useAction() {

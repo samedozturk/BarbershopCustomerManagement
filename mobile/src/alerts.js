@@ -1,15 +1,11 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { addDays, money, query } from './api';
-import { ForecastBand } from './charts';
+import { addDays, query } from './api';
+import { alertWeek, WeeklyForecastResult } from './reporting/weekly-summary';
 import { useAutoRefresh } from './navigation';
-import { Api, Box, Button, EmptyState, Feedback, Label, NavigationRow, Result, Screen, Section, Theme, Title, useLoad } from './ui';
+import { Api, Button, EmptyState, Feedback, Label, NavigationRow, Result, Screen, Section, Theme, Title, useLoad } from './ui';
 import { radius, space } from './theme';
-
-const weekDate = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'short', year: 'numeric' });
-const formatDate = day => weekDate.format(new Date(day + 'T00:00:00Z'));
-export const alertWeek = start => formatDate(start) + ' – ' + formatDate(addDays(start, 6));
 
 const shortWeekDay = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric' });
 const weekMonth = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric', month: 'long' });
@@ -51,10 +47,6 @@ export function WeeklyAlerts({ alerts, go }) {
   </Screen>;
 }
 
-const comparisons = { below: 'Aralığın altında', within: 'Aralık içinde', above: 'Aralığın üstünde' };
-const count = new Intl.NumberFormat('tr-TR');
-const cents = value => money(value / 100);
-
 export function WeeklyReport({ prefix, weekStart, notified, alerts, dataVersion, refreshWorkspace }) {
   const api = useContext(Api);
   const weekly = useLoad(prefix + '/forecasts/weekly?' + query({ week_start: weekStart }), dataVersion);
@@ -84,18 +76,6 @@ export function WeeklyReport({ prefix, weekStart, notified, alerts, dataVersion,
       <Result load={weekly}>{data => <WeeklyForecastResult data={data} />}</Result>
     </Section>
   </Screen>;
-}
-
-export function WeeklyForecastResult({ data }) {
-  if (!data.forecast) return <EmptyState>Bu hafta için tahmin bulunmuyor.</EmptyState>;
-  return <Box>
-    <ForecastBand label="Ziyaret" data={{ low: data.forecast.visit_low, high: data.forecast.visit_high }}
-      actual={data.actual?.visit_count} format={value => count.format(value)} />
-    {data.actual && <Label muted>{comparisons[data.actual.visits_vs_forecast]}</Label>}
-    <ForecastBand label="Gelir" data={{ low: data.forecast.revenue_low_cents, high: data.forecast.revenue_high_cents }}
-      actual={data.actual?.revenue_cents} format={cents} />
-    <Label muted>{data.actual ? comparisons[data.actual.revenue_vs_forecast] : 'Hafta kapanışı bekleniyor.'}</Label>
-  </Box>;
 }
 
 const styles = StyleSheet.create({

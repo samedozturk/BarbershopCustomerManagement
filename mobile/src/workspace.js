@@ -12,7 +12,7 @@ import { WorkspaceBar } from './chrome';
 import { radius } from './theme';
 import { CustomerEdit, CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
 import { Dashboard } from './dashboard';
-import { Reports } from './reports';
+import { Reports } from './reporting';
 import { AlertBell, WeeklyAlerts, WeeklyReport } from './alerts';
 import { Management, ServiceEdit } from './management';
 import { recordDiagnostic } from './diagnostics';

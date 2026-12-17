@@ -96,6 +96,10 @@ export function query(values) {
 }
 
 const istanbul = 'Europe/Istanbul';
+export function visitHistoryPath(path, { page, date, period }) {
+  return path + '?' + query({ page, page_size: 20, date, period });
+}
+
 const dayMilliseconds = 24 * 60 * 60 * 1000;
 const istanbulClock = new Intl.DateTimeFormat('en-CA', {
   timeZone: istanbul, year: 'numeric', month: '2-digit', day: '2-digit',

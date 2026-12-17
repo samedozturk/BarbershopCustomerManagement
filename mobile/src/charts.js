@@ -2,6 +2,7 @@ import React, { useContext, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
 import { Box, EmptyState, Label, Stack, Theme } from './ui';
+import { trendPointIndex } from './chart-selection';
 import { space } from './theme';
 
 const weekday = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', weekday: 'short' });
@@ -46,9 +47,7 @@ export function TrendChart({ days, metric, format }) {
         <Box><Label bold numeric size={12}>{shortDate.format(dates[selected])} · {format(days[selected].value)}</Label></Box>
       </View>}
       <Pressable accessible={false} style={StyleSheet.absoluteFill} onPressIn={event => {
-        if (!plotWidth) return;
-        const index = Math.floor(event.nativeEvent.locationX / plotWidth * days.length);
-        setSelected(Math.min(days.length - 1, Math.max(0, index)));
+        setSelected(trendPointIndex(event.nativeEvent.locationX, plotWidth, days.length));
       }} onPressOut={() => setSelected(null)} />
     </View>
     <View style={styles.days}>

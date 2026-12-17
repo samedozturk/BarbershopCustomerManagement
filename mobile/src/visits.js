@@ -3,11 +3,13 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAutoRefresh, useDraftGuard } from './navigation';
-import { formatPhone, addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
+import { formatPhone, addDays, istanbulDateTime, money, query, time, today, visitHistoryPath, visitTime } from './api';
 import { ProbabilityChart } from './charts';
-import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, IconButton, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
-import { DateField } from './date-field';
+import { CustomerPeriodFilter, VisitDayFilter } from './visit-filters';
+import { FilterDialog, FilterOptions } from './filter-dialog';
+import { segmentLabels } from './customer-segments';
 import { VisitDateTime } from './visit-date-time';
 
 function phoneDigits(input) {
@@ -39,14 +41,6 @@ function validPhone(value) {
   return !value || /^[2-9]\d{9}$/.test(phoneDigits(value));
 }
 
-export const segmentLabels = {
-  frequent: 'Sık',
-  regular: 'Düzenli',
-  at_risk: 'Riskli',
-  lost: 'Kayıp',
-  insufficient: 'Yetersiz geçmiş',
-};
-
 const returnHorizons = [30, 60, 120];
 const formatProbability = value => Number(value).toLocaleString('tr-TR', { style: 'percent', maximumFractionDigits: 1 });
 
@@ -58,22 +52,6 @@ function ReturnProbabilities({ probabilities }) {
       label: days + ' gün', value: probabilities[days], detail: formatProbability(probabilities[days]),
     }))} />
   </Stack>;
-}
-
-export function ReturnCandidates({ prefix, go, dataVersion }) {
-  const [horizon, setHorizon] = useState(30);
-  const candidates = useLoad(prefix + '/customers/return-candidates?' + query({ horizon }), dataVersion);
-  useAutoRefresh(candidates);
-  return <Section title="Geri gelmesi beklenenler">
-    <Label muted>Son ziyaretten itibaren</Label>
-    <Row>{returnHorizons.map(days => <Button key={days} title={days + ' gün'}
-      selected={horizon === days} onPress={() => setHorizon(days)} />)}</Row>
-    <Result load={candidates}>{items => items.length ? items.map(customer => (
-      <Button key={customer.customer_id} title={[
-        customer.name, segmentLabels[customer.segment], formatProbability(customer.probabilities[horizon]),
-      ].filter(Boolean).join(' · ')} onPress={() => go('customers', { customerID: customer.customer_id })} />
-    )) : <Label muted>Bu aralık için geri dönüş tahmini bulunan müşteri yok.</Label>}</Result>
-  </Section>;
 }
 
 function CustomerSegment({ customer }) {
@@ -92,11 +70,14 @@ function CustomerSegment({ customer }) {
   </Stack>;
 }
 
+const customerSegments = [['', 'Tümü'], ...Object.entries(segmentLabels)];
+
 function CustomerSearch({ prefix, select, header, disabled, dataVersion }) {
   const [input, setInput] = useState('');
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [segment, setSegment] = useState('');
+  const [choosingSegment, setChoosingSegment] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => { setSearch(input.trim()); setPage(1); }, 300);
     return () => clearTimeout(timer);
@@ -105,14 +86,16 @@ function CustomerSearch({ prefix, select, header, disabled, dataVersion }) {
   useAutoRefresh(list);
   const contents = <>
     <Field label="Müşteri ara" placeholder="Ad veya telefon" editable={!disabled} value={input} onChangeText={setInput} />
-    {header && <Row>
-      {[['', 'Tümü'], ...Object.entries(segmentLabels)].map(([key, label]) => (
-        <Chip key={key} title={label} selected={segment === key} onPress={() => {
-          setSegment(key);
-          setPage(1);
-        }} />
-      ))}
-    </Row>}
+    {header && <Row><Button title={segmentLabels[segment] ?? 'Tümü'} icon="filter-outline"
+      accessibilityLabel={'Müşteri segmenti, ' + (segmentLabels[segment] ?? 'Tümü')}
+      onPress={() => setChoosingSegment(true)} /></Row>}
+    {choosingSegment && <FilterDialog title="Müşteri segmenti" onClose={() => setChoosingSegment(false)}>
+      <FilterOptions options={customerSegments} value={segment} onChange={value => {
+        setSegment(value);
+        setPage(1);
+        setChoosingSegment(false);
+      }} />
+    </FilterDialog>}
     <Result load={list} empty="Müşteri bulunamadı.">{data => <>
       {data.items?.map(customer => header
         ? <ListItem key={customer.customer_id} title={customer.name} onPress={() => select(customer)}>
@@ -251,39 +234,14 @@ export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWork
     refreshWorkspace={refreshWorkspace} shortcut={shortcut} header={<>
     <Title>Ziyaretler</Title>
     <Banner message={message} />
-    <DateField label="Ziyaret günü" value={date} onChange={setDate} onClear={() => setDate('')} />
+    <VisitDayFilter value={date} onChange={setDate} />
   </>} />;
 }
 
-const monthNames = Array.from({ length: 12 }, (_, month) =>
-  new Intl.DateTimeFormat('tr-TR', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, month, 1))));
-
 function CustomerVisitHistory(props) {
   const [period, setPeriod] = useState('');
-  const [year, setYear] = useState(() => today().slice(0, 4));
-  const [choosing, setChoosing] = useState(false);
-  const validYear = /^[0-9]{4}$/.test(year) && Number(year) > 0;
-
-  function select(value) {
-    setPeriod(value);
-    setChoosing(false);
-  }
-  const label = period.length === 7
-    ? monthNames[Number(period.slice(5)) - 1] + ' ' + period.slice(0, 4)
-    : period || 'Ay veya yıl seç';
   return <>
-    <Row>
-      <Button title={label} selected={choosing} onPress={() => setChoosing(value => !value)} />
-      {period && <IconButton icon="close-outline" label="Dönem filtresini temizle" onPress={() => select('')} />}
-    </Row>
-    {choosing && <Box>
-      <Field label="Yıl" value={year} onChangeText={setYear} keyboardType="number-pad" maxLength={4} />
-      <Row>
-        <Chip title="Yılın tamamı" disabled={!validYear} onPress={() => select(year)} />
-        {monthNames.map((name, index) => <Chip key={name} title={name} disabled={!validYear}
-          onPress={() => select(year + '-' + String(index + 1).padStart(2, '0'))} />)}
-      </Row>
-    </Box>}
+    <CustomerPeriodFilter value={period} onChange={setPeriod} />
     <VisitList key={period} period={period} {...props} />
   </>;
 }
@@ -298,7 +256,7 @@ const visitDayLabel = new Intl.DateTimeFormat('tr-TR', {
 
 function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut, date, period, refreshKey = 0 }) {
   const [pagination, setPagination] = useState({ page: 1, previous: [] });
-  const list = useLoad(path + '?' + query({ page: pagination.page, page_size: 20, date, period }), refreshKey);
+  const list = useLoad(visitHistoryPath(path, { page: pagination.page, date, period }), refreshKey);
   useAutoRefresh(list);
   const visits = [...new Map([...pagination.previous, ...(list.data?.items ?? [])]
     .map(visit => [visit.visit_id, visit])).values()];

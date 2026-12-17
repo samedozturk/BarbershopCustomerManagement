@@ -142,7 +142,7 @@ analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.p
 
 ### Ziyaret istatistikleri
 
-Mobil **Raporlar** ekranında Genel, Dağılım ve Müşteriler aynı İstanbul dönemi seçimini kullanır. Güncel müşteri segmentleri bu dönemden bağımsızdır. İşletme sahibi **Tahminler** sekmesinde tarihi seçip ilgili hafta raporunu açabilir.
+Mobil rapor modülü `mobile/src/reporting/` dizinindedir. **Raporlar** ekranında Genel, Dağılım ve Müşteriler aynı İstanbul dönemi seçimini kullanır. Güncel müşteri segmentleri bu dönemden bağımsızdır. İşletme sahibi **Tahminler** sekmesinde tarihi seçip ilgili hafta raporunu açabilir. Çalışanın **Tahminler** sekmesinde yalnızca erişebildiği müşterilerin dönüş adayları yer alır.
 
 Grafiklerde günlük en düşük ve en yüksek değerler, dağılım payları ve tahmin aralıkları sayı olarak da gösterilir. Müşteri dönüş olasılıkları 30, 60 ve 120 gün için aynı yüzde ölçeğini kullanır.
 
