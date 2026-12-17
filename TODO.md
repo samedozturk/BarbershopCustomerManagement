@@ -35,6 +35,10 @@
    - Küçük ekran, büyük yazı, açık/koyu tema ve grafik dokunma etkileşimlerinde yerleşim/erişilebilirlik bozulması.
    - Otomatik testlerin UI etkileşimlerini tam kapsamaması; cihazda manuel doğrulama ihtiyacı.
 
+2. **Müşteri ziyaretlerinde tarih seçimi.** `Tarih seç` düğmesi, biri yıl biri ay için iki seçim alanı açacak. Ay seçimi `Yılın tamamı` ile başlayacak ve aylar yalnızca açılan listede görünecek. Onaylanan dönem mevcut `period` parametresini kullanacak.
+3. **Ziyaretlerde gün filtresi.** Seçilen gün İstanbul takvimine çevrilerek `date=YYYY-MM-DD` parametresiyle ilk sayfa yüklenecek. Seçilen tarih ve filtreyi temizleme yolu belirgin olacak. Bugünün seçilmesi, boş sonuç ve İstanbul gün sınırı doğrulanacak.
+4. **Müşteri segment seçimi.** Segment düğmeleri yerine varsayılanı `Tümü` olan tek seçim alanı kullanılacak. Seçim mevcut `segment` sorgu parametresini ve ilk sayfayı kullanacak.
+
 ## Tasarım koruma kuralı
 
 - Mevcut mobil tasarımı, tema token’larını, renk paletini, navigasyonu, kart/buton/başlık bileşenlerini, blur/animasyon ve yerleşim düzenini değiştirme. Yeni tasarım kararı veya yeni stil sistemi kurma.
