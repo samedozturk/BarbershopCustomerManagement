@@ -108,3 +108,18 @@ test('formats Turkish phone numbers and preserves incomplete values', () => {
   assert.equal(formatPhone(''), '');
   assert.equal(formatPhone(null), '');
 });
+
+test('duplicate phone conflicts stay distinct from closed service sessions', async t => {
+  const duplicatePhone = 'Bu telefon numarası bu işletmede zaten kayıtlı';
+  t.mock.method(globalThis, 'fetch', async () => new Response(JSON.stringify({ error: duplicatePhone }), { status: 409 }));
+  const options = { method: 'POST', server: 'https://example.test' };
+  await assert.rejects(request('/businesses/1/service-sessions/1/confirm', options), {
+    status: 409, message: duplicatePhone, duplicatePhone: true,
+  });
+  globalThis.fetch.mock.mockImplementation(async () => new Response(JSON.stringify({
+    error: 'service session is no longer pending',
+  }), { status: 409 }));
+  await assert.rejects(request('/businesses/1/service-sessions/1/confirm', options), {
+    status: 409, duplicatePhone: false,
+  });
+});

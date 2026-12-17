@@ -275,6 +275,19 @@ func TestCustomerProfiles(t *testing.T) {
 		`{"name":"Duplicate update","phone":"555 123 45 67"}`, 409)
 	request("POST", shop+"/visits", owner, fmt.Sprintf(
 		`{"new_customer":{"name":"Duplicate visit","phone":"555 123 45 67"},"service_ids":[%v]}`, service["service_id"]), 409)
+	var sessionID int64
+	err = db.QueryRow(t.Context(), `INSERT INTO service_sessions
+		(business_id, assigned_membership_id, started_at, ended_at)
+		SELECT business_id, id, now() - interval '1 hour', now() FROM business_memberships
+		WHERE business_id = $1 AND role = 'owner' RETURNING id`, shopID).Scan(&sessionID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	session := fmt.Sprintf("%s/service-sessions/%d/confirm", shop, sessionID)
+	request("POST", session, owner, fmt.Sprintf(
+		`{"new_customer":{"name":"Duplicate session","phone":"05551234567"},"service_ids":[%v]}`, service["service_id"]), 409)
+	request("POST", session, owner, fmt.Sprintf(
+		`{"new_customer":{"name":"Different phone","phone":"5551234568"},"service_ids":[%v]}`, service["service_id"]), 201)
 	request("DELETE", shop, owner, "", 204)
 	request("DELETE", foreignShop, colleague, "", 204)
 }
