@@ -4,9 +4,7 @@
 
 ## Açık işler
 
-1. **DB entegrasyon testlerini çalıştır ve kalıcı hale getir.** Ayrı, tek kullanımlık bir PostgreSQL/pgvector test veritabanı oluştur; migration’ları buna uygula; `BARBERSHOP_TEST_DATABASE_URL` ile `(cd backend && go test -count=1 -v ./...)` çalıştır. Bu kurulumu tekrarlanabilir yapmak için `scripts/test-backend.sh` ekle ve README’deki test komutunu buna bağla. Geliştirme veritabanını kullanma.
-2. **Postman koleksiyonunu güncelle.** `postman/Barbershop.postman_collection.json` hâlâ eski; `GET /visits?date=YYYY-MM-DD`, `/api/push-tokens` (`POST`/`DELETE`) ve telefon çakışması `409` örnekleri eklenip doğrulanacak.
-3. **Raporlarda tekrar eden başlığı kaldır.** `mobile/src/reports.js` içindeki Tahminler bölümünde “Çalışanlara göre tahmini gelir” etiketi iki kez basılıyor; tekrar eden `<Label>` silinecek.
+Bu listede açık iş yok.
 
 ## Tasarım koruma kuralı
 
@@ -17,9 +15,7 @@
 ## Test komutları
 
 ```bash
-(cd backend && go test ./...)
-# DB entegrasyon testleri için:
-# (cd backend && BARBERSHOP_TEST_DATABASE_URL=postgres://... go test -count=1 ./...)
+./scripts/test-backend.sh
 analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.py'
 (cd mobile && npm test)
 ```

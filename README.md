@@ -129,12 +129,12 @@ Tek işletmeye bağlı hesaplar girişte doğrudan o işletmeye açılır. Birde
 Proje kökünde çalıştır:
 
 ```bash
-(cd backend && go test ./...)
+./scripts/test-backend.sh
 analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.py'
 (cd mobile && npm test && npx expo-doctor && npx expo export --platform android --platform ios)
 ```
 
-Backend entegrasyon testleri için migration’ları ayrı bir PostgreSQL/pgvector test veritabanına uygula ve `BARBERSHOP_TEST_DATABASE_URL` değişkenini bu veritabanına ayarla. Mobil API örnekleri yerel `postman/Barbershop.postman_collection.json` dosyasındadır.
+`scripts/test-backend.sh` Docker, OpenSSL ve `backend/go.mod` ile uyumlu Go gerektirir. Boş bir PostgreSQL/pgvector konteyneri başlatır, migration’ları uygular, `BARBERSHOP_TEST_DATABASE_URL` ile Go testlerini çalıştırır ve çıkışta konteyneri kaldırır. Mobil API örnekleri yerel `postman/Barbershop.postman_collection.json` dosyasındadır.
 
 ### Gelir özeti
 
@@ -407,7 +407,7 @@ Kullanıcı oturum açmadan görevlerin çalışması için sunucu yöneticisi i
 
 İlgili kararlar `docs/decisions/0002-record-lifecycle.md` dosyasında.
 
-Kayıt yönetimi entegrasyon testini çalıştırmak için migration'ları ayrı bir test veritabanına uygula ve `backend` dizininde `BARBERSHOP_TEST_DATABASE_URL` değişkenini bu veritabanına ayarlayıp `go test ./...` çalıştır. Test, hesap silme sonrası iş yeri arşivini test veritabanında bırakır. Yerel `postman/RecordLifecycle.postman_collection.json` koleksiyonunu da test veritabanına bağlı API ile çalıştırabilirsin.
+Kayıt yönetimi entegrasyon testi için proje kökünde `./scripts/test-backend.sh` çalıştır. Yerel `postman/RecordLifecycle.postman_collection.json` koleksiyonunu da test veritabanına bağlı API ile çalıştırabilirsin.
 
 
 ### E-posta ile parola sıfırlama
