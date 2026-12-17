@@ -217,8 +217,7 @@ function Forecasts({ prefix, go, dataVersion, header, day, setDay, days, setDays
         <ForecastBand label="Gelir" data={data.forecast.revenue_cents} format={cents} />
         {data.forecast.employee_revenue && <Stack>
           <Divider />
-          <Label bold>Çalışanlara göre tahmini gelir</Label>
-          <Label muted>Son 28 günün gelir payına göre</Label>
+          <Label muted>Çalışan payları son 28 günün gelirine göre hesaplanır.</Label>
           {data.forecast.employee_revenue.length ? data.forecast.employee_revenue.map(employee =>
             <ForecastBand key={employee.membership_id ?? 'unassigned'}
               label={memberName(employee) + share(employee.share, 1)} data={employee.revenue_cents} format={cents} />,
