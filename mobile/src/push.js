@@ -3,7 +3,7 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
-import { request } from './api';
+import { request, validDay, weekStart } from './api';
 
 const registrationKey = 'barber-push-registration-v1';
 const platform = Platform.OS;
@@ -100,7 +100,7 @@ export function usePushAlert(api, sessionToken, chooseBusiness) {
       const data = notification?.request.content.data;
       const id = notification?.request.identifier;
       if (!id || id === handled || !Number.isSafeInteger(data?.business_id) ||
-          !/^\d{4}-\d{2}-\d{2}$/.test(data.week_start ?? '')) return;
+          !validDay(data.week_start) || weekStart(data.week_start) !== data.week_start) return;
       handled = id;
       const businesses = await api('/businesses', { signal });
       if (signal.aborted) return;
@@ -108,7 +108,7 @@ export function usePushAlert(api, sessionToken, chooseBusiness) {
       if (business) {
         await chooseBusiness(business);
         if (signal.aborted) return;
-        setAlert({ businessId: business.business_id, sessionToken });
+        setAlert({ businessId: business.business_id, weekStart: data.week_start, sessionToken });
       }
       Notifications.clearLastNotificationResponse();
     }

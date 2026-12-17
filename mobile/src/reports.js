@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { DateField } from './date-field';
+import { alertWeek, WeeklyForecastResult } from './alerts';
 import { recordDiagnostic } from './diagnostics';
 import { useAutoRefresh } from './navigation';
 import { addDays, money, query, time, today, validDayRange, weekStart } from './api';
@@ -173,8 +174,6 @@ function DailyTrend({ daily }) {
   </Box>;
 }
 
-const comparisons = { below: 'Aralığın altında', within: 'Aralık içinde', above: 'Aralığın üstünde' };
-
 function Forecasts({ prefix, go, dataVersion, header }) {
   const [day, setDay] = useState(today);
   const [days, setDays] = useState(1);
@@ -215,16 +214,9 @@ function Forecasts({ prefix, go, dataVersion, header }) {
       </Box> : predictionEmpty}</Result>
     </Section>
     <Section title="Haftalık tahmin">
-      <Result load={weekly}>{data => data.forecast ? <Box>
-        <Label muted>{data.week_start} – {data.week_end} (bitiş hariç)</Label>
-        <ForecastBand label="Ziyaret" data={{ low: data.forecast.visit_low, high: data.forecast.visit_high }}
-          actual={data.actual?.visit_count} format={number} />
-        {data.actual && <Label muted>{comparisons[data.actual.visits_vs_forecast]}</Label>}
-        <ForecastBand label="Gelir" data={{ low: data.forecast.revenue_low_cents, high: data.forecast.revenue_high_cents }}
-          actual={data.actual?.revenue_cents} format={cents} />
-        {data.actual ? <Label muted>{comparisons[data.actual.revenue_vs_forecast]}</Label>
-          : <Label muted>Hafta kapanışı bekleniyor.</Label>}
-      </Box> : predictionEmpty}</Result>
+      <Label muted>{alertWeek(weekStart(day))}</Label>
+      <Result load={weekly}>{data => <WeeklyForecastResult data={data} />}</Result>
+      <Button title="Hafta raporunu aç" onPress={() => go('weekly-report', { weekStart: weekStart(day) })} />
     </Section>
     <ReturnCandidates prefix={prefix} go={go} dataVersion={dataVersion} />
   </Screen>;

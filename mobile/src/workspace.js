@@ -1,17 +1,19 @@
-import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { CommonActions, DarkTheme, DefaultTheme, NavigationContainer, StackActions, useNavigationContainerRef, getFocusedRouteNameFromRoute } from '@react-navigation/native';
 import { createBottomTabNavigator } from '@react-navigation/bottom-tabs';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { Label, Theme } from './ui';
+import { Label, Theme, useLoad } from './ui';
+import { validDay, weekStart } from './api';
+import { useRefreshOnForeground } from './navigation';
 import { WorkspaceBar } from './chrome';
 import { radius } from './theme';
 import { CustomerEdit, CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
 import { Dashboard } from './dashboard';
 import { Reports } from './reports';
-import { WeeklyAlerts } from './alerts';
+import { AlertBell, WeeklyAlerts, WeeklyReport } from './alerts';
 import { Management, ServiceEdit } from './management';
 import { recordDiagnostic } from './diagnostics';
 
@@ -27,7 +29,7 @@ const tabs = [
   ['management', 'Yönetim', 'settings-outline'],
 ];
 
-const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-edit', 'customer-form', 'form', 'sessions', 'alerts', 'services', 'service-edit', 'team', 'account'];
+const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-edit', 'customer-form', 'form', 'sessions', 'alerts', 'weekly-report', 'services', 'service-edit', 'team', 'account'];
 
 export function Workspace({ business, changeBusiness, signOut, openSettings, openMenu, pushAlert, consumePushAlert, reduced, dark }) {
   const palette = useContext(Theme);
@@ -39,16 +41,21 @@ export function Workspace({ business, changeBusiness, signOut, openSettings, ope
     if (!notificationNavigation.isReady() || !pushAlert || openedAlert.current === pushAlert ||
         pushAlert.businessId !== business.business_id || business.role !== 'owner') return;
     openedAlert.current = pushAlert;
-    notificationNavigation.navigate('home', { screen: 'alerts', initial: false });
+    notificationNavigation.navigate('home', {
+      screen: 'weekly-report', params: { weekStart: pushAlert.weekStart, notified: true }, initial: false,
+    });
     consumePushAlert(pushAlert);
   }, [notificationNavigation, pushAlert, business.business_id, business.role, consumePushAlert]);
   useEffect(() => { openPushAlert(); }, [openPushAlert]);
   const [dataVersion, setDataVersion] = useState(0);
   const refreshWorkspace = useCallback(() => setDataVersion(version => version + 1), []);
-  const workspace = useMemo(() => ({
-    business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace,
-    prefix: '/businesses/' + business.business_id, owner: business.role === 'owner',
-  }), [business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace]);
+  const owner = business.role === 'owner';
+  const prefix = '/businesses/' + business.business_id;
+  const alerts = useLoad(owner ? prefix + '/alerts' : null, dataVersion);
+  useRefreshOnForeground(alerts);
+  const workspace = {
+    business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace, prefix, owner, alerts,
+  };
 
   useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
   return <BusinessWorkspace.Provider value={workspace}>
@@ -94,7 +101,7 @@ function WorkspaceStack({ route }) {
 }
 
 function WorkspaceRoot(props) {
-  const { business, owner, openMenu, openSettings, changeBusiness } = useContext(BusinessWorkspace);
+  const { business, owner, openMenu, openSettings, changeBusiness, alerts } = useContext(BusinessWorkspace);
   const palette = useContext(Theme);
   const active = props.route.params.tab;
   function showMenu() {
@@ -110,7 +117,11 @@ function WorkspaceRoot(props) {
     });
   }
   return <SafeAreaView edges={['top']} style={[styles.scene, { backgroundColor: palette.surface }]}>
-    <WorkspaceBar title={tabs.find(([name]) => name === active)?.[1]} onMenu={showMenu} />
+    <WorkspaceBar title={tabs.find(([name]) => name === active)?.[1]} onMenu={showMenu}
+      action={owner ? <AlertBell count={alerts.data?.unseen_count} onPress={() => {
+        alerts.refresh();
+        props.navigation.push('alerts');
+      }} /> : undefined} />
     <View style={[styles.scene, { backgroundColor: palette.background }]}><WorkspaceScreen {...props} /></View>
   </SafeAreaView>;
 }
@@ -197,6 +208,10 @@ function WorkspaceScreen({ route, navigation }) {
         : null;
     case 'alerts':
       return workspace.owner ? <WeeklyAlerts {...props} /> : null;
+    case 'weekly-report':
+      return workspace.owner && validDay(params.weekStart) && weekStart(params.weekStart) === params.weekStart
+        ? <WeeklyReport key={params.weekStart} {...props} weekStart={params.weekStart} notified={params.notified} />
+        : null;
     case 'reports':
       return <Reports {...props} />;
     default:

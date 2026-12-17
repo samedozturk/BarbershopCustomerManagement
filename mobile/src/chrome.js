@@ -47,12 +47,12 @@ export function BrandMark({ size = 42 }) {
   </View>;
 }
 
-export function WorkspaceBar({ title, onMenu }) {
+export function WorkspaceBar({ title, onMenu, action }) {
   const p = useContext(Theme);
   return <View style={[styles.bar, { backgroundColor: p.surface, borderBottomColor: p.border }]}>
     <IconButton icon="menu-outline" label="Menüyü aç" onPress={onMenu} />
     <Label bold numberOfLines={1} style={styles.barLabel}>{title}</Label>
-    <BrandMark size={32} />
+    {action ?? <BrandMark size={32} />}
   </View>;
 }
 
