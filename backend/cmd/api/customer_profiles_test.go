@@ -287,6 +287,41 @@ func TestCustomerProfiles(t *testing.T) {
 		}
 	}
 
+	err = db.QueryRow(t.Context(), `
+		WITH reference AS (SELECT (now() AT TIME ZONE 'Europe/Istanbul')::date AS day), changed AS (
+			UPDATE customer_return_forecasts f SET result = f.result || jsonb_build_object(
+			    'from', ref.day + d.day_offset, 'estimated_date', ref.day + d.day_offset,
+			    'through', ref.day + d.day_offset + CASE WHEN d.day_offset < 0 THEN 0 ELSE 1 END)
+			FROM reference ref, customers c
+			JOIN (VALUES ('Frequent', 6), ('Regular', 7), ('Lost B', 29), ('Risk', 1), ('Lost A', -1)) d(name, day_offset)
+			ON d.name = c.name
+			WHERE f.business_id = $1 AND f.business_id = c.business_id AND f.customer_id = c.id
+			RETURNING 1
+		) SELECT count(*) FROM changed`, shopID).Scan(&forecastCount)
+	if err != nil || forecastCount != 5 {
+		t.Fatalf("could not seed upcoming forecasts: %d, %v", forecastCount, err)
+	}
+	upcoming := customers + "/upcoming-returns"
+	ownerGroups := request("GET", upcoming, owner, "", 200)
+	soon := ownerGroups["next_week"].([]any)
+	later := ownerGroups["later_this_month"].([]any)
+	if len(soon) != 1 || soon[0].(map[string]any)["name"] != "Frequent" ||
+		len(later) != 2 || later[0].(map[string]any)["name"] != "Regular" || later[1].(map[string]any)["name"] != "Lost B" {
+		t.Fatal("upcoming lists should separate days 7 and 8, preserve order and exclude stale forecasts")
+	}
+	employeeGroups := request("GET", upcoming, employee, "", 200)
+	mine := employeeGroups["next_week"].([]any)
+	if len(mine) != 1 || mine[0].(map[string]any)["name"] != "Frequent" ||
+		len(employeeGroups["later_this_month"].([]any)) != 0 {
+		t.Fatal("upcoming customer data escaped employee scope")
+	}
+	mineVisit, mineErr := time.Parse(time.RFC3339, mine[0].(map[string]any)["last_visit_at"].(string))
+	shopVisit, shopErr := time.Parse(time.RFC3339, soon[0].(map[string]any)["last_visit_at"].(string))
+	if mineErr != nil || shopErr != nil || shopVisit.Sub(mineVisit) != 21*24*time.Hour {
+		t.Fatal("employee last visit must come from their own visits")
+	}
+	request("GET", foreignShop+"/customers/upcoming-returns", employee, "", 404)
+
 	request("POST", customers, owner, `{"name":"Reused phone","phone":"+90 (555) 123 45 67"}`, 201)
 	request("POST", customers, owner, `{"name":"Duplicate","phone":"05551234567"}`, 409)
 	request("POST", foreignShop+"/customers", colleague, `{"name":"Independent","phone":"5551234567"}`, 201)

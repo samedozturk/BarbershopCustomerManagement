@@ -142,7 +142,7 @@ analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.p
 
 ### Ziyaret istatistikleri
 
-Mobil rapor modülü `mobile/src/reporting/` dizinindedir. **Raporlar** ekranında Genel, Dağılım ve Müşteriler aynı İstanbul dönemi seçimini kullanır. Güncel müşteri segmentleri bu dönemden bağımsızdır. İşletme sahibi **Tahminler** sekmesinde tarihi seçip ilgili hafta raporunu açabilir. Çalışanın **Tahminler** sekmesinde yalnızca erişebildiği müşterilerin dönüş adayları yer alır.
+Mobil rapor modülü `mobile/src/reporting/` dizinindedir. **Raporlar** ekranında Genel, Dağılım ve Müşteriler aynı İstanbul dönemi seçimini kullanır. Güncel müşteri segmentleri bu dönemden bağımsızdır. İşletme sahibi **Tahminler** sekmesinde tarihi seçip ilgili hafta raporunu açabilir. Gün içi yoğunluk yalnızca yarın için gösterilir. Gelir ve ziyaret grafiğinde Son 7 gün veya Son 30 gün seçilebilir. Gerçekleşen çizgi bugünde, tahmin çizgisi yarında biter. Çalışan kendi ziyaretlerinden üretilen tahminleri ve erişebildiği müşterilerin dönüş adaylarını görür.
 
 Grafiklerde günlük en düşük ve en yüksek değerler, dağılım payları ve tahmin aralıkları sayı olarak da gösterilir. Müşteri dönüş olasılıkları 30, 60 ve 120 gün için aynı yüzde ölçeğini kullanır.
 
@@ -310,7 +310,7 @@ OMP_NUM_THREADS=2 analytics/output/.venv/bin/python analytics/publish_prediction
   --business-id 1 --history-from 2026-06-01
 ```
 
-Komut bugünden başlayan 1 ve 30 günlük işletme tahminlerini, yarının gün içi yoğunluğunu ve güncel müşteri dönüş tahminlerini yayınlar. Gün içi hesap, ziyaretin kayıtlı `visited_at` saatini kullanır. Yeterli geçmişi olmayan sonuçlar oluşturulmaz. Bilinen eksik günler için `--day-status` kullanılabilir. Kalıcı kurulum için aşağıdaki zamanlayıcıları kullan. Haftalık üretim ve kapanış ayrı komutlardır.
+Komut bugünden başlayan 1 ve 30 günlük işletme tahminlerini, yarının gün içi yoğunluğunu ve güncel müşteri dönüş tahminlerini yayınlar. Gün içi hesap, ziyaretin kayıtlı `visited_at` saatini kullanır. Komut ayrıca yarının ziyaret, gelir ve yoğunluk tahminlerini `daily_activity_forecasts` tablosuna işletme ve aktif çalışan kapsamlarıyla yazar. Çalışan serisi yalnız o üyeliğin tamamlanmış ziyaretlerinden hesaplanır. Grafik geçmişi günlük yayın sırasında birikir ve geçmiş günlere sonradan tahmin yazılmaz. Yeterli geçmişi olmayan sonuçlar oluşturulmaz. Bilinen eksik günler için `--day-status` kullanılabilir. Kalıcı kurulum için aşağıdaki zamanlayıcıları kullan. Haftalık üretim ve kapanış ayrı komutlardır.
 
 Mobildeki 1 ve 30 günlük işletme tahmininde gelir, son 28 tamamlanmış günün gelir paylarına göre çalışanlara dağıtılır. Bu dağıtım mevcut işletme tahminini kullanır. Çalışanlara atanmamış ziyaretlerin payı ayrı gösterilir.
 

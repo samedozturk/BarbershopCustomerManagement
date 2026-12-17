@@ -44,12 +44,34 @@ def allocate_employee_revenue(revenue: dict[str, int], recent_revenue: dict[int 
     return result
 
 
+def activity_prediction(days: list[ShopDay], slots: dict, target: date) -> dict:
+    result = {}
+    if not any(day.values and day.values[0] for day in days):
+        return result
+    try:
+        bounds = forecast(days, target, 1)
+    except ValueError:
+        pass
+    else:
+        result["visit_count"] = round(bounds["visit_count"].point, 2)
+        result["revenue_cents"] = round(bounds["revenue_cents"].point)
+    try:
+        expected, _ = forecast_slots(slots, target)
+    except ValueError:
+        pass
+    else:
+        result["intraday"] = {key: round(value, 2) for key, value in expected.items()}
+    return result
+
+
 def publication(rows: list[dict[str, str]], history_from: date, statuses: dict[date, str]) -> list[tuple]:
     today = date.fromisoformat(rows[0]["today"])
     if not history_from < today:
         raise ValueError("Geçmiş başlangıcı bugünden önce olmalı.")
     totals = defaultdict(lambda: [0, 0])
     counts = defaultdict(lambda: [0, 0, 0])
+    member_totals = defaultdict(lambda: defaultdict(lambda: [0, 0]))
+    member_slots = defaultdict(lambda: defaultdict(lambda: [0, 0, 0]))
     customers = defaultdict(set)
     revisions = {}
     recent_revenue = defaultdict(int)
@@ -72,7 +94,14 @@ def publication(rows: list[dict[str, str]], history_from: date, statuses: dict[d
         if recent_from <= day < today:
             membership = row.get("membership_id")
             recent_revenue[int(membership) if membership else None] += revenue_cents
-        counts[day][int(hour >= 12) + int(hour >= 17)] += 1
+        slot = int(hour >= 12) + int(hour >= 17)
+        counts[day][slot] += 1
+        membership = row.get("membership_id")
+        if membership and day < today:
+            member = int(membership)
+            member_totals[member][day][0] += 1
+            member_totals[member][day][1] += revenue_cents
+            member_slots[member][day][slot] += 1
         if customer:
             customers[customer].add(day)
 
@@ -96,13 +125,20 @@ def publication(rows: list[dict[str, str]], history_from: date, statuses: dict[d
         results.append(("business", today, horizon, None, result))
 
     tomorrow = today + DAY
-    if any(day.values and day.values[0] for day in days):
-        try:
-            expected, _ = forecast_slots(slots, tomorrow)
-        except ValueError:
-            pass
-        else:
-            results.append(("intraday", tomorrow, None, None, {k: round(v, 2) for k, v in expected.items()}))
+    activity = activity_prediction(days, slots, tomorrow)
+    if activity:
+        results.append(("activity", tomorrow, None, None, activity))
+        if "intraday" in activity:
+            results.append(("intraday", tomorrow, None, None, activity["intraday"]))
+    for member, member_days in member_totals.items():
+        first_day = min(member_days)
+        member_calendar = [day for day in calendar if day >= first_day]
+        history = [ShopDay(day, None if day in missing_days else tuple(member_days[day]), False, "", "")
+                   for day in member_calendar]
+        hours = {day: None if day in missing_days else tuple(member_slots[member][day]) for day in member_calendar}
+        result = activity_prediction(history, hours, tomorrow)
+        if result:
+            results.append(("activity", tomorrow, member, None, result))
 
     observations = list(observations_from_dates(customers, missing, tomorrow))
     latest = {row.customer_id: row for row in observations}

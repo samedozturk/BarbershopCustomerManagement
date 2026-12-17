@@ -308,4 +308,70 @@ func TestVisitStatistics(t *testing.T) {
 	request("GET", path+period+"&page_size=51", "", owner.Token, 400)
 	request("GET", fmt.Sprintf("/businesses/%d/visit-statistics", foreignID)+period, "", owner.Token, 404)
 	request("GET", path+period, "", "", 401)
+	var actualDay string
+	err = db.QueryRow(t.Context(), `
+		WITH current_day AS (
+			SELECT (now() AT TIME ZONE 'Europe/Istanbul')::date AS day
+		), forecasts AS (
+			INSERT INTO daily_activity_forecasts (business_id, membership_id, target_date, visit_count, revenue_cents, intraday, generated_at)
+			SELECT $1, member_id, day + offset_day, estimate, estimate * 1000,
+			       jsonb_build_object('morning', estimate, 'afternoon', 0, 'evening', 0),
+			       (day + offset_day - 1)::timestamp AT TIME ZONE 'Europe/Istanbul'
+			FROM current_day CROSS JOIN (VALUES (NULL::bigint, 0, 90), (NULL, 1, 91),
+				($2::bigint, 1, 11), ($3::bigint, 1, 22), (NULL, 2, 92)) f(member_id, offset_day, estimate)
+		), recent AS (
+			INSERT INTO visits (business_id, customer_id, employee_membership_id, visited_at, cancelled_at)
+			SELECT c.business_id, c.id, member_id, day::timestamp AT TIME ZONE 'Europe/Istanbul', cancelled_at
+			FROM current_day JOIN customers c ON c.business_id = $1 AND c.name = 'Returning'
+			CROSS JOIN (VALUES ($2::bigint, NULL::timestamptz), ($3::bigint, NULL), (NULL, now())) f(member_id, cancelled_at)
+			RETURNING id, business_id, employee_membership_id
+		), prices AS (
+			INSERT INTO visit_services (business_id, visit_id, service_id, price)
+			SELECT r.business_id, r.id, s.id, CASE WHEN r.employee_membership_id = $2 THEN 25 ELSE 50 END
+			FROM recent r JOIN services s ON s.business_id = r.business_id AND s.name = 'Cut'
+		)
+		SELECT day::text FROM current_day`, businessID, employeeMembership, formerMembership).Scan(&actualDay)
+	if err != nil {
+		t.Fatal(err)
+	}
+	activity := fmt.Sprintf("/businesses/%d/forecasts/activity", businessID)
+	request("GET", activity+"?history_days=8", "", owner.Token, 400)
+	request("GET", activity, "", formerEmployee.Token, 404)
+	request("GET", fmt.Sprintf("/businesses/%d/forecasts/activity", foreignID), "", employee.Token, 404)
+	for _, tc := range []struct {
+		token                      string
+		visits, revenue, predicted int
+	}{
+		{owner.Token, 2, 7500, 91},
+		{employee.Token, 1, 2500, 11},
+	} {
+		type values struct {
+			Visits  int `json:"visit_count"`
+			Revenue int `json:"revenue_cents"`
+		}
+		var result struct {
+			Today, Tomorrow string
+			Intraday        struct{ Morning int }
+			Series          []struct {
+				Date             string
+				Actual, Forecast *values
+			}
+		}
+		body := request("GET", activity+"?history_days=30", "", tc.token, 200)
+		if err := json.Unmarshal(body, &result); err != nil || result.Today != actualDay || len(result.Series) != 31 {
+			t.Fatalf("unexpected activity series: %+v, %v", result, err)
+		}
+		current := result.Series[29]
+		future := result.Series[30]
+		if current.Date != actualDay || current.Actual == nil || *current.Actual != (values{tc.visits, tc.revenue}) ||
+			future.Date != result.Tomorrow || future.Actual != nil || future.Forecast == nil ||
+			*future.Forecast != (values{tc.predicted, tc.predicted * 1000}) || result.Intraday.Morning != tc.predicted ||
+			result.Series[0].Forecast != nil {
+			t.Fatalf("activity values escaped the date or membership scope: %+v", result)
+		}
+		if tc.token == employee.Token && current.Forecast != nil {
+			t.Fatal("shop forecast leaked into the employee series")
+		}
+	}
+
 }

@@ -685,6 +685,47 @@ paths:
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme bulunamadı veya aktif sahiplik gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/forecasts/activity:
+    get:
+      tags: [Forecasts]
+      summary: Günlük gerçekleşenleri ve yarının tahminini üyelik kapsamına göre döndürür
+      description: Sahip işletme genelini, çalışan yalnızca kendi ziyaretlerini ve tahminini görür. İstanbul takviminde gerçekleşen seri bugünde, tahmin serisi yarın biter. Eksik tahminler ve yarının gerçekleşeni null olarak döner.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+        - { name: history_days, in: query, schema: { type: integer, enum: [7, 30], default: 7 } }
+      responses:
+        '200':
+          description: Tarihli gelir ve ziyaret serileri ile yarının gün içi yoğunluğu
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [today, tomorrow, series, intraday]
+                properties:
+                  today: { type: string, format: date }
+                  tomorrow: { type: string, format: date }
+                  series:
+                    type: array
+                    items:
+                      type: object
+                      required: [date, actual, forecast]
+                      properties:
+                        date: { type: string, format: date }
+                        actual: { $ref: '#/components/schemas/DailyActivityValues' }
+                        forecast: { $ref: '#/components/schemas/DailyActivityValues' }
+                  intraday:
+                    type: object
+                    nullable: true
+                    required: [morning, afternoon, evening]
+                    properties:
+                      morning: { type: number }
+                      afternoon: { type: number }
+                      evening: { type: number }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Aktif işletme üyeliği gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/forecasts/intraday:
     get:
       tags: [Forecasts]
@@ -743,6 +784,33 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Kimlik doğrulanamadı }
         '404': { description: İşletme bulunamadı veya aktif üyelik gerekli }
+        '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/customers/upcoming-returns:
+    get:
+      tags: [Customers, Forecasts]
+      summary: Yakında dönmesi beklenen erişilebilir müşterileri iki grupta listeler
+      description: İstanbul takviminde bugün başlayan ilk 7 gün ve 8–30. günler ayrı listelerdir. Her müşteri yalnızca bir kez ve beklenen dönüş sırasıyla gösterilir.
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
+      responses:
+        '200':
+          description: Yaklaşan müşteri dönüşleri
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [next_week, later_this_month]
+                properties:
+                  next_week:
+                    type: array
+                    items: { $ref: '#/components/schemas/UpcomingReturn' }
+                  later_this_month:
+                    type: array
+                    items: { $ref: '#/components/schemas/UpcomingReturn' }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '401': { description: Kimlik doğrulanamadı }
+        '404': { description: Aktif işletme üyeliği gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/customers/return-candidates:
     get:
@@ -1430,6 +1498,22 @@ components:
         visit_count: { type: integer, format: int64 }
         total_amount: { type: string, example: '140.50' }
         average_amount: { type: string, nullable: true, description: Ziyaret olmadığında null döner }
+    DailyActivityValues:
+      type: object
+      nullable: true
+      required: [visit_count, revenue_cents]
+      properties:
+        visit_count: { type: number, minimum: 0 }
+        revenue_cents: { type: integer, format: int64, minimum: 0 }
+    UpcomingReturn:
+      type: object
+      required: [customer_id, name, from, through, last_visit_at]
+      properties:
+        customer_id: { type: integer, format: int64 }
+        name: { type: string }
+        from: { type: string, format: date }
+        through: { type: string, format: date }
+        last_visit_at: { type: string, format: date-time, nullable: true }
     VisitStatistics:
       type: object
       properties:

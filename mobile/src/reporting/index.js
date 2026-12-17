@@ -20,17 +20,15 @@ function BusinessReports({ prefix, owner, message, go, dataVersion }) {
   const [page, setPage] = useState(1);
   const [section, setSection] = useState('intraday');
   const [day, setDay] = useState(now);
-  const [days, setDays] = useState(1);
-  const [horizon, setHorizon] = useState(30);
+  const [historyDays, setHistoryDays] = useState(7);
 
-  const paths = reportPaths({ prefix, owner, category, period, page, day, days, horizon, forecastSection: section });
+  const paths = reportPaths({ prefix, owner, category, period, page, day, historyDays, forecastSection: section });
   const activity = useLoad(paths.activity, dataVersion);
   const segments = useLoad(paths.segments, dataVersion);
-  const intraday = useLoad(paths.intraday, dataVersion);
-  const business = useLoad(paths.business, dataVersion);
+  const activityForecast = useLoad(paths.activityForecast, dataVersion);
   const weekly = useLoad(paths.weekly, dataVersion);
   const candidates = useLoad(paths.candidates, dataVersion);
-  const loads = { activity, segments, intraday, business, weekly, candidates };
+  const loads = { activity, segments, activityForecast, weekly, candidates };
   const activeLoads = Object.keys(loads).filter(key => paths[key]).map(key => loads[key]);
   useAutoRefresh(...activeLoads);
 
@@ -41,7 +39,7 @@ function BusinessReports({ prefix, owner, message, go, dataVersion }) {
       onPress={() => setCategory(key)} />)}</Row>
 
     {category === 'forecast'
-      ? <ForecastSections {...{ owner, section, setSection, day, setDay, days, setDays, horizon, setHorizon, loads, go }} />
+      ? <ForecastSections {...{ owner, section, setSection, day, setDay, historyDays, setHistoryDays, loads, go }} />
       : <>
         <PeriodControls day={now} value={period} onChange={next => { setPeriod(next); setPage(1); }} />
         <Result load={activity}>{data => {

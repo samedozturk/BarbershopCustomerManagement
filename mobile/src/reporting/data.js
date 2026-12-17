@@ -14,18 +14,16 @@ export function periodError({ from, to, compare_from, compare_to }) {
   return null;
 }
 
-export function reportPaths({ prefix, owner, category, period, page, day, days, horizon, forecastSection }) {
+export function reportPaths({ prefix, owner, category, period, page, day, historyDays, forecastSection }) {
   if (category === 'forecast') {
-    if (!owner || forecastSection === 'candidates') {
-      return { candidates: prefix + '/customers/return-candidates?' + query({ horizon }) };
-    }
     switch (forecastSection) {
+      case 'candidates':
+        return { candidates: prefix + '/customers/upcoming-returns' };
       case 'intraday':
-        return { intraday: prefix + '/forecasts/intraday?' + query({ date: day }) };
       case 'business':
-        return { business: prefix + '/forecasts/business?' + query({ start_date: day, days }) };
+        return { activityForecast: prefix + '/forecasts/activity?' + query({ history_days: forecastSection === 'intraday' ? 7 : historyDays }) };
       case 'weekly':
-        return { weekly: prefix + '/forecasts/weekly?' + query({ week_start: weekStart(day) }) };
+        return owner ? { weekly: prefix + '/forecasts/weekly?' + query({ week_start: weekStart(day) }) } : {};
       default:
         return {};
     }

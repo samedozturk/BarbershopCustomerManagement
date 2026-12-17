@@ -1,29 +1,30 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { today, visitHistoryPath } from './api.js';
+import { comparisonPath, comparisonPoints } from './reporting/comparison-data.js';
 import { trendPointIndex } from './chart-selection.js';
 import { resultStatus, selectLoadState } from './load-state.js';
 import { periodError, reportPaths, reportPeriod, reportScopeKey } from './reporting/data.js';
 
 test('role and business determine report identity and allowed forecast requests', () => {
   const prefix = '/businesses/7';
-  const input = { prefix, category: 'forecast', day: '2026-12-17', days: 30, horizon: 60 };
+  const input = { prefix, category: 'forecast', day: '2026-12-17', historyDays: 30 };
   const scopes = [reportScopeKey(prefix, true), reportScopeKey(prefix, false), reportScopeKey('/businesses/8', true)];
   assert.equal(new Set(scopes).size, 3);
-
-  for (const forecastSection of ['intraday', 'business', 'weekly', 'candidates']) {
-    assert.deepEqual(reportPaths({ ...input, forecastSection, owner: false }), {
-      candidates: prefix + '/customers/return-candidates?horizon=60',
+  for (const owner of [false, true]) {
+    assert.deepEqual(reportPaths({ ...input, forecastSection: 'candidates', owner }), {
+      candidates: prefix + '/customers/upcoming-returns',
+    });
+    assert.deepEqual(reportPaths({ ...input, forecastSection: 'intraday', owner }), {
+      activityForecast: prefix + '/forecasts/activity?history_days=7',
+    });
+    assert.deepEqual(reportPaths({ ...input, forecastSection: 'business', owner }), {
+      activityForecast: prefix + '/forecasts/activity?history_days=30',
     });
   }
+  assert.deepEqual(reportPaths({ ...input, forecastSection: 'weekly', owner: false }), {});
   assert.deepEqual(reportPaths({ ...input, forecastSection: 'weekly', owner: true }), {
     weekly: prefix + '/forecasts/weekly?week_start=2026-12-14',
-  });
-  assert.deepEqual(reportPaths({ ...input, forecastSection: 'intraday', owner: true }), {
-    intraday: prefix + '/forecasts/intraday?date=2026-12-17',
-  });
-  assert.deepEqual(reportPaths({ ...input, forecastSection: 'business', owner: true }), {
-    business: prefix + '/forecasts/business?start_date=2026-12-17&days=30',
   });
 });
 
@@ -81,4 +82,15 @@ test('visit filters preserve the selected Istanbul day or customer period', () =
     '/businesses/7/visits?page=1&page_size=20');
   assert.equal(visitHistoryPath('/businesses/7/customers/3/visits', { page: 1, period: '2026-12' }),
     '/businesses/7/customers/3/visits?page=1&page_size=20&period=2026-12');
+});
+
+test('comparison lines preserve zero actuals and leave gaps for missing forecasts', () => {
+  const points = comparisonPoints([
+    { date: '2026-12-16', actual: { visit_count: 0 }, forecast: null },
+    { date: '2026-12-17', actual: { visit_count: 2 }, forecast: { visit_count: 3 } },
+    { date: '2026-12-18', actual: null, forecast: { visit_count: 4 } },
+  ], 'visit_count');
+  assert.deepEqual(points.map(point => point.actual), [0, 2, null]);
+  assert.deepEqual(points.map(point => point.forecast), [null, 3, 4]);
+  assert.equal(comparisonPath([[1, 3], null, [3, 5], [4, 6]]), 'M1,3  M3,5 L4,6');
 });

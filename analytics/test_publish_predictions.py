@@ -21,6 +21,7 @@ class PublishPredictionsTest(unittest.TestCase):
         ]
         with patch("publish_predictions.forecast", return_value={
             "revenue_cents": Forecast(100.4, 80, 120, 100),
+            "visit_count": Forecast(4, 2, 6, 4),
         }):
             results = publication(rows, today - timedelta(days=40), {today - timedelta(days=3): "missing"})
         business = [row for row in results if row[0] == "business"]
@@ -57,6 +58,7 @@ class PublishPredictionsTest(unittest.TestCase):
         rows.append({"today": today.isoformat(), "day": "", "customer_id": "13", "revision": "4"})
         results = publication(rows, today - timedelta(days=35), {})
         self.assertEqual(results, [
+            ("activity", today + timedelta(days=1), None, None, {"intraday": {"morning": 0, "afternoon": 1, "evening": 0}}),
             ("intraday", today + timedelta(days=1), None, None, {"morning": 0, "afternoon": 1, "evening": 0}),
             ("customer", None, "12", 8, {"method": "median", "status": "available",
                                         "estimated_date": "2025-07-01", "from": "2025-07-01", "through": "2025-07-01",
@@ -65,6 +67,31 @@ class PublishPredictionsTest(unittest.TestCase):
         ])
         with self.assertRaisesRegex(ValueError, "Kapalı işaretlenen"):
             publication(rows, today - timedelta(days=35), {today - timedelta(days=1): "closed"})
+
+    def test_tomorrow_activity_uses_only_the_selected_members_completed_visits(self):
+        today = date(2025, 7, 1)
+        rows = [
+            {"today": today.isoformat(), "day": (today - timedelta(days=offset)).isoformat(),
+             "hour": hour, "customer_id": "", "revenue_cents": amount, "membership_id": member}
+            for offset in range(36)
+            for hour, amount, member in [("9", "200", "12"), ("18", "900", "14"), ("15", "50", "")]
+        ]
+
+        def mock_forecast(history, target, horizon):
+            visits, amount = history[-1].values
+            return {"visit_count": Forecast(visits, 0, 50, visits),
+                    "revenue_cents": Forecast(amount, 0, 5000, amount)}
+
+        with patch("publish_predictions.forecast", side_effect=mock_forecast):
+            results = publication(rows, today - timedelta(days=35), {})
+        rows = {member: result for kind, target, member, _, result in results
+                if kind == "activity" and target == today + timedelta(days=1)}
+        self.assertEqual(rows[None], {"visit_count": 3, "revenue_cents": 1150,
+                                      "intraday": {"morning": 1, "afternoon": 1, "evening": 1}})
+        self.assertEqual(rows[12], {"visit_count": 1, "revenue_cents": 200,
+                                    "intraday": {"morning": 1, "afternoon": 0, "evening": 0}})
+        self.assertEqual(rows[14], {"visit_count": 1, "revenue_cents": 900,
+                                    "intraday": {"morning": 0, "afternoon": 0, "evening": 1}})
 
     def test_publication_predicts_once_for_latest_customer_observations(self):
         today = date(2025, 7, 1)

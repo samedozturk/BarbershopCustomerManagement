@@ -66,6 +66,8 @@ Müşteri bağımsız olarak, ziyaret oluştururken veya oturum onaylanırken ek
 | [x] | `GET /api/businesses/{businessID}/forecasts/business` | Sahip için 1 veya 30 günlük ziyaret ve gelir kartı. `start_date` ve `days=1` ya da `days=30` gönder. `forecast.employee_revenue` son 28 tamamlanmış günün gelir paylarına göre dağıtımı döndürür. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/intraday` | Sahip için gün içi yoğunluk. `date` gönder. Yanıtta `morning`, `afternoon` ve `evening` bulunur. |
 | [x] | `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Üyenin erişebildiği müşteri için dönüş tarihi ve aralığı. `method` değeri `median` veya `timing_model`. Bu uç yalnız aynı işletmenin silinmemiş müşterisini döndürür. |
+| [x] | `GET /api/businesses/{businessID}/forecasts/activity` | `history_days=7\|30` geçmiş görünüm aralığıdır. Gerçekleşenler bugüne kadar, önceden saklanan AI tahminleri yarına kadar gelir. Yarın için gün içi yoğunluğu da içerir. Çalışana yalnız kendi verisi döner. |
+| [x] | `GET /api/businesses/{businessID}/customers/upcoming-returns` | Bugün başlayan ilk 7 gün ve 8–30. günler için iki ayrı müşteri listesi. Her satır erişilebilir müşterinin dönüş aralığını ve oturum kapsamındaki son ziyaretini içerir. |
 | [x] | `GET /api/businesses/{businessID}/customers/return-candidates` | Erişilebilen müşterileri seçili dönüş olasılığına göre sıralar. `horizon=30\|60\|120`, varsayılan 30. `limit=1–50`, varsayılan 20. |
 
 - Tahminlerde `200 + unavailable` beklenen bir boş durumdur. `forecast: null` sıfır ziyaret veya sıfır gelir anlamına gelmez. Haftalık `actual` hafta kapanana kadar `null` olur. Kapanış karşılaştırmaları `below`, `within` veya `above` gelir.
@@ -82,7 +84,7 @@ Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanların
 
 İşletme sahibi tüm müşteri, ziyaret ve gelir kayıtlarını görür. Çalışan, ayrı kaydettiği müşteri profillerini ve kendi iptal edilmemiş ziyaretlerinde yer alan müşterileri görür. Ayrı eklediği müşteriye ilk ziyaretini de kaydedebilir. Çalışan bu profillerde yalnız kendi ziyaret geçmişini görür. Ziyaret istatistikleri ve gelir özeti de çalışanın kendi kayıtlı hizmet tutarlarından hesaplanır. Bu tutar bir ücret veya prim hesabı değildir.
 
-İşletme geneli tahminler işletme sahibine açıktır. Çalışan yalnızca erişebildiği müşterilere ait, işletmedeki müşteri geçmişiyle üretilen dönüş tahminlerini görür. Kamera oturumlarında işletme sahibi de yalnızca kendi koltuğuna atanmış oturumları onaylayabilir. Mevcut müşteriyi ziyaret kaydına eklerken veya bilgilerini değiştirirken çalışanın müşteri erişimi sunucuda doğrulanır. Atanmış kamera oturumunun önerdiği müşteri, o oturumda ilk ziyaret için seçilebilir.
+İşletme geneli tahminler işletme sahibine açıktır. Çalışan kendi ziyaret geçmişinden üretilen günlük ve gün içi tahminleri, ayrıca erişebildiği müşterilere ait dönüş tahminlerini görür. Kamera oturumlarında işletme sahibi de yalnızca kendi koltuğuna atanmış oturumları onaylayabilir. Mevcut müşteriyi ziyaret kaydına eklerken veya bilgilerini değiştirirken çalışanın müşteri erişimi sunucuda doğrulanır. Atanmış kamera oturumunun önerdiği müşteri, o oturumda ilk ziyaret için seçilebilir.
 
 ## Ortak entegrasyon kuralları
 
