@@ -1,15 +1,17 @@
 # BarbershopCustomerManagement — Güncel TODO
 
-> Güncel çalışma dalı `main`. Bu güncellemenin uygulama planı aşağıda. Maddeler kodda tamamlandı ve otomatik testler geçti. Telefonda doğrulama bekliyor.
+> Güncel çalışma dalı `main`. Aşağıda yalnızca açık işler var; tamamlanan maddeler incelendikten sonra listeden kaldırılır.
 
-## Ziyaret, müşteri ve davet güncellemesi
+## Açık işler
 
-- [x] **Ziyaret kartı işlemleri.** Genişletilen kartta yetki varsa Düzenle ve Ziyareti iptal et düğmelerini doğrudan göster. Ara İşlemler düğmesini kaldır.
-- [x] **Dönüş tahmini geri bildirimi.** 404 nedenini API ve mobil akışta incele. İsteğe bağlı tahmin uç noktası 404 verirse nötr bir boş durum göster. Diğer hatalarda geri bildirim ve otomatik yenileme kalsın. Tahmin bölümündeki Tekrar yükle düğmesini kaldır.
-- [x] **Ziyaret günü seçimi.** Filtre uygulanmadan günlere göre listelenen ziyaretleri aç. Mevcut tarih seçicisini koru, ayrı Bugün ve Tüm günler düğmelerini kaldır. Seçili tarihi bir temizleme simgesiyle kaldır.
-- [x] **Müşteri silme konumu.** Mevcut sahip yetkisini ve silme onayını koruyarak düğmeyi profil düzenleme düğmesinin altına taşı.
-- [x] **Müşteri ziyaret geçmişi filtresi.** Müşteri detayında ay/yıl seçimi ekle. API müşteri geçmişini İstanbul takviminde seçilen ay veya yılla sınırlasın; seçim değişince sayfalama sıfırlansın. Üye kapsamını ve filtrelenmiş toplamı test et.
-- [x] **Davet ve çalışan kartları.** İptal edilen davetleri listeden çıkar. Kabul edilen davetleri kullanım zamanı ve ilgili çalışanın bilgileriyle yeni tarihten eskiye sırala. Aynı çalışan için ayrı kart çıkarmadan mevcut ekip işlemlerini koru. API, Swagger, Postman ve entegrasyon testlerini güncelle.
+1. **Davet ve çalışan kartları düzenlemesi.** `Yönetim → Ekip ve davetler` ekranında:
+   - İptal edilen davetler listede görünmeyecek (mevcut davranış korunacak).
+   - Yeni oluşturulan davetler listenin en üstünde görünecek (`created_at` yeni → eski).
+   - Kabul edilen davetler kullanım zamanı (`accepted_at`) ve daveti kullanan çalışanın bilgisiyle gösterilecek; kabul edilenler kendi içinde kullanım zamanına göre yeni → eski sıralanacak. İlgili backend listeleme sorgusu `accepted_at` sıralamasını doğru yapacak şekilde güncellenecek.
+   - Davet kartlarına dokununca detaylar aşağında açılıp kapanacak şekilde düzenlenecek; kartın özeti görünür kalacak, açıldığında kullanım zamanı/çalışan bilgisi veya bekleyen davet için kod, geçerlilik ve aksiyonlar görünecek. Mevcut tasarım bileşenleri ve `Ekipten çıkar` işlemi korunacak; aynı çalışan için ayrı Ekip kartı oluşturulmayacak.
+   - Davet sıralaması ve kabul bilgileri için entegrasyon testi eklenecek/güncellenecek (farklı oluşturulma ve kabul zamanlarıyla sıralamayı doğrula).
+
+2. **Swagger davet listesi özetini düzelt.** `GET /api/businesses/{businessID}/invitations` için hâlâ “kabul edilmemiş davetleri listeler” diyen summary, iptal edilenler hariç bekleyen ve kabul edilmiş davetleri listelediğini anlatacak şekilde güncellenecek.
 
 ## Tasarım koruma kuralı
 
