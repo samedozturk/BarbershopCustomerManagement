@@ -1,11 +1,14 @@
 package notifications
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"strings"
 	"testing"
 	"time"
 
@@ -75,8 +78,9 @@ func TestPushOutboxRetryAndReceipt(t *testing.T) {
 				t.Error("unexpected Expo payload")
 			}
 			sends++
-			if sends == 1 {
+			if sends <= 2 {
 				w.WriteHeader(http.StatusServiceUnavailable)
+				fmt.Fprint(w, token)
 				return
 			}
 			fmt.Fprint(w, `{"data":{"status":"ok","id":"test-ticket"}}`)
@@ -108,6 +112,42 @@ func TestPushOutboxRetryAndReceipt(t *testing.T) {
 	}
 	due := func() {
 		exec(`UPDATE push_outbox SET next_attempt_at = '-infinity' WHERE business_id = $1 RETURNING 1`, businessID)
+	}
+	t.Run("redacts push tokens on database errors", func(t *testing.T) {
+		ddl := func(statement string) {
+			t.Helper()
+			tx, err := db.Begin(ctx)
+			if err != nil {
+				t.Fatal(err)
+			}
+			defer tx.Rollback(ctx)
+			if _, err := tx.Exec(ctx, statement); err != nil {
+				t.Fatal(err)
+			}
+			if err := tx.Commit(ctx); err != nil {
+				t.Fatal(err)
+			}
+		}
+		ddl(fmt.Sprintf(`ALTER TABLE push_outbox ADD CONSTRAINT test_outbox_log_redaction
+			CHECK (business_id <> %d OR status <> 'failed') NOT VALID`, businessID))
+		defer ddl("ALTER TABLE push_outbox DROP CONSTRAINT test_outbox_log_redaction")
+
+		var logs bytes.Buffer
+		original := slog.Default()
+		slog.SetDefault(slog.New(slog.NewJSONHandler(&logs, nil)))
+		defer slog.SetDefault(original)
+		if processNext(ctx, db, expo) {
+			t.Fatal("worker reported success despite the database error")
+		}
+		if !strings.Contains(logs.String(), "push outbox processing failed") {
+			t.Fatal("push worker did not log the database error")
+		}
+		if strings.Contains(logs.String(), token) || strings.Contains(logs.String(), expo.accessToken) {
+			t.Fatal("push worker logged a device token or Expo access token")
+		}
+	})
+	if t.Failed() {
+		return
 	}
 	deliver()
 	state("failed", 1)

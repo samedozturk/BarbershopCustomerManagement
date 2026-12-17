@@ -44,11 +44,7 @@ type expoResult struct {
 func Run(ctx context.Context, db *database.DB, accessToken string) {
 	expo := expoClient{client: &http.Client{Timeout: 10 * time.Second}, endpoint: expoEndpoint, accessToken: accessToken}
 	for ctx.Err() == nil {
-		found, err := deliverNext(ctx, db, expo)
-		if err != nil && ctx.Err() == nil {
-			slog.ErrorContext(ctx, "push outbox processing failed")
-		}
-		if found && err == nil {
+		if processNext(ctx, db, expo) {
 			continue
 		}
 		timer := time.NewTimer(5 * time.Second)
@@ -58,6 +54,14 @@ func Run(ctx context.Context, db *database.DB, accessToken string) {
 		case <-timer.C:
 		}
 	}
+}
+
+func processNext(ctx context.Context, db *database.DB, expo expoClient) bool {
+	found, err := deliverNext(ctx, db, expo)
+	if err != nil && ctx.Err() == nil {
+		slog.ErrorContext(ctx, "push outbox processing failed")
+	}
+	return found && err == nil
 }
 
 func deliverNext(ctx context.Context, db *database.DB, expo expoClient) (bool, error) {
