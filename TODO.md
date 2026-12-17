@@ -1,6 +1,6 @@
 # BarbershopCustomerManagement — Güncel TODO
 
-> Güncel çalışma dalı `main`. 1–6 uygulandı. Kalan doğrulama ve dokümantasyon işleri aşağıda; ertelenenler en altta.
+> Güncel çalışma dalı `main`. Bu listedeki doğrulama ve dokümantasyon işleri tamamlandı. Gerçek cihazda push teslimatı ayrı doğrulama olarak bekliyor.
 
 ## Tasarım koruma kuralı
 
@@ -8,14 +8,12 @@
 - Yeni ekran ve geri bildirimler mevcut `Screen`, `Box`, `Banner`, `Button`, `Field`, `Title`, `ScreenHeader`, `Section`, `Stack`, `useAction`, `useDraftGuard`, `theme.js` bileşen ve kalıplarıyla aynı görünümde olacak.
 - Sadece istenen davranışı değiştir; mevcut ekranların geri kalan görünümüne dokunma.
 
-## Kalan işler
+## Tamamlanan işler
 
-1. **DB entegrasyon testlerini çalıştır.** Ayrı bir test veritabanına migration’ları uygula, `BARBERSHOP_TEST_DATABASE_URL` ile `go test ./...` çalıştır ve sonucu buraya işle. Push token/worker, `finalize_weekly_forecast.sql` outbox kaydı ve telefon tekilliği testleri bu değişken olmadan atlanıyor.
-2. **Postman koleksiyonunu güncelle.** `postman/Barbershop.postman_collection.json` içine `/api/push-tokens` (`POST`/`DELETE`) istekleri ve telefon çakışması `409` örnekleri ekle.
-3. **Eski/çelişkili dokümanları düzelt.**
-   - `docs/mobile-api.md`: push’un “sonraki aşamada” olduğunu söyleyen eski ifadeyi kaldır; oturum onayındaki genel `409` anlatımını telefon çakışması ayrımıyla güncelle.
-   - `README.md`: gerçek push için Expo Go yerine development build/APK gerektiğini açıkça yaz; mimari ağaca `backend/internal/notifications/` ekle; `/api/push-tokens` uçlarını ve telefon çakışması `409` davranışını anlat; var olmayan `postman/MobileVisits.postman_collection.json` referansını düzelt.
-4. **Token loglanmama testi ekle.** Push token handler ve worker loglarında token değerinin yazılmadığını doğrulayan test ekle.
+- [x] 17 Aralık 2026’da ayrı PostgreSQL 17/pgvector veritabanına migration’lar uygulandı. `BARBERSHOP_TEST_DATABASE_URL` ile `go test -count=1 -v ./...` geçti. Push token yetkilendirme, worker, haftalık kapanışın outbox kaydı ve müşteri telefonu tekilliği testleri çalıştı.
+- [x] Yerel `postman/Barbershop.postman_collection.json` dosyasındaki iki push token isteği ve dört telefon çakışması örneği doğrulandı.
+- [x] README ve mobil API dokümanı gerçek push kurulumu, cihaz token uçları ve oturum onayındaki iki `409` durumuyla güncellendi.
+- [x] Push token handler ve worker için PostgreSQL hata yolunda token değerlerinin loga yazılmadığını doğrulayan testler geçti.
 
 ## Sonraki faz / ertelenenler
 
