@@ -8,7 +8,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import { Label, Theme } from './ui';
 import { WorkspaceBar } from './chrome';
 import { radius } from './theme';
-import { CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
+import { CustomerEdit, CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
 import { Dashboard } from './dashboard';
 import { Reports } from './reports';
 import { WeeklyAlerts } from './alerts';
@@ -27,7 +27,7 @@ const tabs = [
   ['management', 'Yönetim', 'settings-outline'],
 ];
 
-const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-form', 'form', 'sessions', 'alerts', 'services', 'team', 'account'];
+const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-edit', 'customer-form', 'form', 'sessions', 'alerts', 'services', 'team', 'account'];
 
 export function Workspace({ business, changeBusiness, signOut, openSettings, openMenu, reduced, dark }) {
   const palette = useContext(Theme);
@@ -75,7 +75,7 @@ function WorkspaceStack({ route }) {
     title: business.name, headerBackButtonDisplayMode: 'minimal', headerShadowVisible: false,
     headerStyle: { backgroundColor: palette.surface }, headerTintColor: palette.text,
     contentStyle: { backgroundColor: palette.background },
-    animation: reduced ? 'none' : ['form', 'customer-form'].includes(route.name) ? 'fade_from_bottom' : 'default',
+    animation: reduced ? 'none' : ['form', 'customer-form', 'customer-edit'].includes(route.name) ? 'fade_from_bottom' : 'default',
     animationDuration: 250,
   })}>
     <Stack.Screen name="Root" component={WorkspaceRoot} initialParams={{ tab: route.name }} options={{ headerShown: false }} />
@@ -137,7 +137,7 @@ function WorkspaceScreen({ route, navigation }) {
     if (!parent || !navigation.isFocused()) return;
     const notice = { message, conflict: message == null, revision: route.key, transient };
     const fromSessions = params.session && parent.name === 'sessions';
-    if (message || fromSessions) workspace.refreshWorkspace();
+    if (message || fromSessions || page === 'customer-edit') workspace.refreshWorkspace();
     const root = state.routes[0];
     if (message && fromSessions && root.params?.tab === 'home') {
       navigation.dispatch({ ...StackActions.popTo(root.name, { ...root.params, notice }), source: route.key, target: state.key });
@@ -167,6 +167,8 @@ function WorkspaceScreen({ route, navigation }) {
       return <Customers key={revision} {...props} done={complete} allowCreate={false} />;
     case 'customer-detail':
       return <Customers key={revision} {...props} customerID={params.customerID} done={complete} />;
+    case 'customer-edit':
+      return <CustomerEdit {...props} profile={params.profile} done={complete} />;
     case 'customer-form':
       return <CustomerForm {...props} done={complete} />;
     case 'form':

@@ -163,6 +163,31 @@ export function CustomerForm({ prefix, go, done }) {
   </Screen>;
 }
 
+export function CustomerEdit({ prefix, profile, done }) {
+  const api = useContext(Api);
+  const action = useAction();
+  const originalPhone = profile.phone ?? '';
+  const [name, setName] = useState(profile.name);
+  const [phone, setPhone] = useState(originalPhone);
+  const locked = action.busy || action.uncertain;
+  const dirty = name !== profile.name || phone !== originalPhone;
+  const draft = useDraftGuard(dirty && !action.uncertain, action.busy);
+  return <Screen>
+    <Title>Profil bilgilerini düzenle</Title>
+    <CustomerNameField value={name} onChangeText={setName} editable={!locked} />
+    <PhoneField value={phone} onChangeText={setPhone} original={originalPhone} editable={!locked} />
+    <ActionFeedback action={action} checkTitle="Profili kontrol et" onCheck={() => draft.finish(() => done(''))} />
+    <Button title={action.pending ? 'Kaydediliyor…' : 'Değişiklikleri kaydet'} primary
+      disabled={locked || !dirty || !name.trim() || (phone !== originalPhone && !validPhone(phone))}
+      onPress={() => action.run(async () => {
+        await api(prefix + '/customers/' + profile.customer_id, {
+          method: 'PUT', body: { name: name.trim(), phone: phone || null },
+        });
+        draft.finish(() => done('Müşteri profili güncellendi.', { transient: true }));
+      })} />
+  </Screen>;
+}
+
 const returnStates = {
   insufficient_history: 'Tahmin için yeterli ziyaret geçmişi yok.',
   missing_records: 'Ziyaret geçmişinde eksik kayıt var.',
@@ -172,17 +197,11 @@ const returnStates = {
 
 function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, refreshing, done, refreshWorkspace, dataVersion }) {
   const api = useContext(Api);
-  const [editing, setEditing] = useState(false);
-  const [name, setName] = useState(profile.name);
-  const [phone, setPhone] = useState(profile.phone ?? '');
   const action = useAction();
   const path = prefix + '/customers/' + profile.customer_id;
-  const dirty = editing && (name !== profile.name || phone !== (profile.phone ?? ''));
-  const draft = useDraftGuard(dirty && !action.uncertain, action.busy);
   const forecast = useLoad(owner ? path + '/forecasts/return' : null, dataVersion);
   useAutoRefresh(forecast);
   const feedback = <ActionFeedback action={action} checkTitle="Profili yeniden yükle" onCheck={() => {
-    setEditing(false);
     action.clearError();
     reload();
   }} />;
@@ -194,31 +213,11 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
       <CustomerSegment customer={profile} />
       <Row>
         <Button primary title="Yeni ziyaret" disabled={action.pending} onPress={() => go('form', { customer: profile })} />
-        <Button title={editing ? 'Düzenlemeyi kapat' : 'Profil bilgilerini düzenle'} selected={editing}
-          disabled={action.busy || action.uncertain || refreshing} onPress={() => {
-            if (editing) draft.discard(() => setEditing(false));
-            else {
-              setName(profile.name);
-              setPhone(profile.phone ?? '');
-              setEditing(true);
-            }
-          }} />
+        <Button title="Profil bilgilerini düzenle"
+          disabled={action.busy || action.uncertain || refreshing} onPress={() => go('customer-edit', { profile })} />
       </Row>
     </Box>
-    {editing && <Stack>
-      <CustomerNameField value={name} onChangeText={setName} editable={!action.busy && !action.uncertain} />
-      <PhoneField value={phone} onChangeText={setPhone} original={profile.phone ?? ''} editable={!action.busy && !action.uncertain} />
-      {feedback}
-      <Button title={action.pending ? 'Kaydediliyor…' : 'Değişiklikleri kaydet'} primary
-        disabled={!name.trim() || (phone !== (profile.phone ?? '') && !validPhone(phone)) || action.busy || action.uncertain} onPress={() => action.run(async () => {
-        const values = { name: name.trim(), phone: phone === (profile.phone ?? '') ? profile.phone ?? null : phone || null };
-        await api(path, { method: 'PUT', body: values });
-        setEditing(false);
-        reload();
-        refreshWorkspace();
-      })} />
-    </Stack>}
-    {!editing && feedback}
+    {feedback}
     {owner && <Section title="Dönüş tahmini">
       <Result load={forecast}>{data => data.forecast ? <Box>
         {data.forecast.estimated_date && <Label>Tahmini tarih · {data.forecast.estimated_date}</Label>}
@@ -233,7 +232,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
       'Müşteri profilini sil', 'Ad ve telefon bilgileri silinecek. Ziyaret ve gelir kayıtları korunacak.',
       () => action.run(async () => {
         await api(path, { method: 'DELETE' });
-        draft.finish(() => done('Müşteri silindi.', { returnToCustomers: true }));
+        done('Müşteri silindi.', { returnToCustomers: true });
       }),
     )} />}
   </>;
