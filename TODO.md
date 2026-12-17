@@ -4,7 +4,9 @@
 
 ## Açık işler
 
-Bu listede açık iş yok.
+1. **Gün içi yoğunluk yalnızca yarın gösterilsin.** Tahminler → Gün içi ekranında tarih seçiciyi kaldır. İstanbul takvimine göre yarının tarihini başlıkta göster ve sabah, öğleden sonra, akşam yoğunluğunu listele. Patron işletmenin toplam tahminini, çalışan yalnızca kendi ziyaret geçmişinden üretilen tahmini görsün. Tahmin üretimi ve API, çalışan kapsamını oturumun aktif üyeliğinden belirlesin. Yarın için yeterli veri yoksa boş durum göster. İstanbul gün sınırı, patron toplamı ve çalışan izolasyonunu test et.
+
+2. **Gelir ve ziyaret tahminlerini gerçekleşenlerle aynı çizgi grafiğinde göster.** Gelir veya Ziyaret seçimine göre iki seri göster: gerçekleşenler bugünde, günlük AI tahmini çizgisi yarın sona ersin. Bugün henüz tamamlanmadıysa gerçekleşenin gün içi toplam olduğunu belirt. Geçmiş tahmin noktaları için hedef gün öncesinde kaydedilmiş tahminleri kullan. Eksik tahminleri sıfırla doldurma. Patron işletme toplamını, çalışan yalnızca kendi gerçekleşen gelir ve ziyaretlerini ve kendi verisinden üretilen tahminleri görsün. Grafik için tarihli serileri ve rol kapsamını API’de doğrula, gerçekleşen ve tahmin çizgilerini etiketle. Mevcut 30 günlük seçeneğin grafik tarih aralığı ayrıca netleştirilecek.
 
 ## Tasarım koruma kuralı
 
