@@ -18,22 +18,32 @@ const cents = value => money(value / 100);
 const memberName = member => member.email ?? (member.membership_id == null ? 'Atanmamış' : 'Silinmiş hesap');
 const predictionEmpty = <EmptyState>Bu tarih için tahmin bulunmuyor. Ziyaret verisi biriktikçe tahminler hazırlanır.</EmptyState>;
 
+const categories = [
+  ['overview', 'Genel'], ['distribution', 'Dağılım'], ['customers', 'Müşteriler'], ['forecast', 'Tahminler'],
+];
+
 export function Reports({ prefix, owner, message, go, dataVersion }) {
   const palette = useContext(Theme);
-  const [tab, setTab] = useState('statistics');
+  const [category, setCategory] = useState('overview');
+  const [forecastDate, setForecastDate] = useState(today);
+  const [forecastDays, setForecastDays] = useState(1);
+  const selected = !owner && category === 'forecast' ? 'overview' : category;
   const header = <>
     <Title>{owner ? 'İşletme istatistikleri' : 'İstatistiklerim'}</Title>
     <Banner message={message} />
-    {owner && <View style={[reportStyles.tabs, { backgroundColor: palette.elevated }]}>
-      <Chip title="İstatistikler" selected={tab === 'statistics'} onPress={() => setTab('statistics')} />
-      <Chip title="Tahminler" selected={tab === 'forecast'} onPress={() => setTab('forecast')} />
-    </View>}
+    <View style={[reportStyles.tabs, { backgroundColor: palette.elevated }]}>
+      {categories.filter(([id]) => owner || id !== 'forecast').map(([id, label]) =>
+        <Chip key={id} title={label} selected={selected === id} onPress={() => setCategory(id)} />)}
+    </View>
   </>;
-  return tab === 'statistics' ? <Statistics prefix={prefix} owner={owner} dataVersion={dataVersion} header={header} />
-    : <Forecasts prefix={prefix} go={go} dataVersion={dataVersion} header={header} />;
+  return <>
+    <Statistics prefix={prefix} owner={owner} dataVersion={dataVersion} header={header} category={selected} />
+    {selected === 'forecast' && <Forecasts prefix={prefix} go={go} dataVersion={dataVersion} header={header}
+      day={forecastDate} setDay={setForecastDate} days={forecastDays} setDays={setForecastDays} />}
+  </>;
 }
 
-function Statistics({ prefix, owner, dataVersion, header }) {
+function Statistics({ prefix, owner, dataVersion, header, category }) {
   const day = today();
   const tomorrow = addDays(day, 1);
   const [from, setFrom] = useState(addDays(day, -6));
@@ -44,8 +54,9 @@ function Statistics({ prefix, owner, dataVersion, header }) {
   const [filter, setFilter] = useState({ from, to });
   const [page, setPage] = useState(1);
   const [error, setError] = useState(null);
-  const statistics = useLoad(prefix + '/visit-statistics?' + query({ ...filter, page }), dataVersion);
-  const segments = useLoad(prefix + '/customers/segment-counts', dataVersion);
+  const showing = category !== 'forecast';
+  const statistics = useLoad(showing ? prefix + '/visit-statistics?' + query({ ...filter, page }) : null, dataVersion);
+  const segments = useLoad(category === 'customers' ? prefix + '/customers/segment-counts' : null, dataVersion);
   useAutoRefresh(statistics, segments);
   useEffect(() => {
     if (statistics.data) recordDiagnostic('summary_ready');
@@ -77,7 +88,8 @@ function Statistics({ prefix, owner, dataVersion, header }) {
     load({ from, to, ...(custom && { compare_from: compareFrom, compare_to: compareTo }) });
   }
 
-  return <Screen refresh={[statistics, segments]}>
+  if (!showing) return null;
+  return <Screen refresh={category === 'customers' ? [statistics, segments] : [statistics]}>
     {header}
     <Box><Section title="Dönem">
       <Row>
@@ -97,7 +109,7 @@ function Statistics({ prefix, owner, dataVersion, header }) {
       <Feedback error={error} />
       <Button title="Dönemi göster" primary onPress={apply} />
     </Section></Box>
-    <Result load={statistics}>{data => <StatisticsContent data={data} owner={owner} segments={segments} setPage={setPage} />}</Result>
+    <Result load={statistics}>{data => <StatisticsContent data={data} owner={owner} segments={segments} setPage={setPage} category={category} />}</Result>
   </Screen>;
 }
 
@@ -105,14 +117,13 @@ const reportStyles = StyleSheet.create({
   tabs: { flexDirection: 'row', alignSelf: 'flex-start', flexWrap: 'wrap', gap: space.xs, borderRadius: radius.control, padding: space.xs },
 });
 
-function StatisticsContent({ data, owner, segments, setPage }) {
+function StatisticsContent({ data, owner, segments, setPage, category }) {
   const period = data.current_period;
   const comparison = data.comparison_period;
   const customers = data.customers;
   const total = Number(period.total_amount);
   const services = data.services ?? [];
-  return <>
-    <Section title="Gelir özeti">
+  if (category === 'overview') return <Section title="Gelir özeti">
       <StatCard label={period.from + ' – ' + period.to + ' (bitiş hariç)'}
         value={money(period.total_amount)} detail={number(period.visit_count) + ' ziyaret'} />
       <Label numeric>Ortalama ziyaret tutarı · {money(period.average_amount)}</Label>
@@ -121,7 +132,8 @@ function StatisticsContent({ data, owner, segments, setPage }) {
       <Label numeric>Değişim · {number(data.change.visit_count)} ziyaret · {money(data.change.total_amount)}</Label>
       <Label numeric>Ortalama tutar değişimi · {money(data.change.average_amount)}</Label>
       <DailyTrend daily={data.daily} />
-    </Section>
+    </Section>;
+  if (category === 'distribution') return <>
     {owner && data.employees && <Section title="Çalışanlara göre gelir">
       <BarChart empty="Bu dönemde ziyaret kaydı yok." rows={data.employees.map(employee => ({
         id: employee.membership_id ?? 'unassigned', label: memberName(employee), value: Number(employee.total_amount),
@@ -135,11 +147,14 @@ function StatisticsContent({ data, owner, segments, setPage }) {
         detail: number(service.use_count) + ' işlem · ' + money(service.total_amount) + share(service.total_amount, total),
       }))} />
     </Section>
+  </>;
+  return <>
     <Section title="Müşteri davranışı">
       <Label numeric>Yeni müşteri · {number(customers.new_count)}</Label>
       <Label numeric>Tekrar gelen · {number(customers.returning_count)}</Label>
       <Label numeric>Tipik ziyaret aralığı · {customers.median_visit_gap_days == null ? '—' : number(customers.median_visit_gap_days) + ' gün'}</Label>
       <Label bold>Güncel müşteri segmentleri</Label>
+      <Label muted>Segmentler bugünkü müşteri durumunu gösterir ve seçilen dönemden bağımsızdır.</Label>
       <Result load={segments}>{counts => {
         const totalCustomers = Object.values(counts).reduce((sum, count) => sum + count, 0);
         const rows = Object.entries(segmentLabels).filter(([key]) => counts[key] > 0).map(([key, label]) => ({
@@ -174,9 +189,7 @@ function DailyTrend({ daily }) {
   </Box>;
 }
 
-function Forecasts({ prefix, go, dataVersion, header }) {
-  const [day, setDay] = useState(today);
-  const [days, setDays] = useState(1);
+function Forecasts({ prefix, go, dataVersion, header, day, setDay, days, setDays }) {
   const daily = useLoad(prefix + '/forecasts/intraday?' + query({ date: day }), dataVersion);
   const weekly = useLoad(prefix + '/forecasts/weekly?' + query({ week_start: weekStart(day) }), dataVersion);
   const business = useLoad(prefix + '/forecasts/business?' + query({ start_date: day, days }), dataVersion);
