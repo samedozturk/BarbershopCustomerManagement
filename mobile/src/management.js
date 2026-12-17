@@ -3,7 +3,7 @@ import { Share, StyleSheet, View } from 'react-native';
 import { Account } from './account';
 import { useAutoRefresh, useDraftGuard } from './navigation';
 import { money, parseApiTime, time } from './api';
-import { ActionFeedback, Api, Banner, Box, Button, DangerAction, Divider, Feedback, Field, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, ActionRow, Divider, Feedback, Field, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
 export function Management({ prefix, owner, business, changeBusiness, signOut, openSettings, section, go, message, dataVersion }) {
@@ -33,8 +33,8 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
   return <Screen>
     <Title>Hesap</Title>
     {section === 'account' && <>
-      <Account business={business} signOut={signOut} openSettings={openSettings}>
-        {owner && <DangerAction title="İşletmeyi sil" disabled={deletion.busy || deletion.uncertain} onPress={() => confirm(
+      <Account business={business} signOut={signOut}>
+        {owner && <ActionRow title="İşletmeyi sil" danger disabled={deletion.busy || deletion.uncertain} onPress={() => confirm(
           'İşletmeyi sil', business.name + ' ve ilişkili tüm kayıtlar kalıcı olarak silinecek.',
           () => deletion.run(async () => { await api(prefix, { method: 'DELETE' }); changeBusiness(); }),
         )} />}

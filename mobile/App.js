@@ -212,7 +212,7 @@ function Application() {
   const serverButton = <Button title="Sunucu adresi" onPress={() => setEditingServer(true)} />;
   const themeLabel = activeTheme === 'light' ? 'Koyu tema' : 'Açık tema';
   const themeButton = <IconButton icon={activeTheme === 'light' ? 'moon' : 'sun'} label={themeLabel} onPress={changeTheme} />;
-  const account = <Account business={business} signOut={signOut} openSettings={() => setSettings(true)} />;
+  const account = <Account business={business} signOut={signOut} />;
   const sheet = showDiagnostics ? 'diagnostics' : editingServer ? 'server' : settings ? 'settings' : pickerAccount ? 'account' : null;
   const overlayVisible = Boolean(menu || sheet);
 

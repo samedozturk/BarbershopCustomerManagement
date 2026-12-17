@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { BrandMark, SoftEntrance } from './chrome';
 import { useBackAction, useRefreshOnForeground } from './navigation';
-import { ActionFeedback, Api, Banner, Box, Button, DangerAction, DangerList, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, ActionRow, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
 import { radius, space } from './theme';
 
 export function SignIn({ signIn, themeButton, serverButton, notice, reduced }) {
@@ -191,38 +191,32 @@ const pickerStyles = StyleSheet.create({
   role: { alignSelf: 'flex-start', borderRadius: radius.control, paddingHorizontal: space.sm, paddingVertical: space.xs },
 });
 
-export function Account({ business, signOut, openSettings, children }) {
+export function Account({ business, signOut, children }) {
   const confirm = useConfirm();
   const api = useContext(Api);
   const action = useAction();
   const [deleting, setDeleting] = useState(false);
   const [password, setPassword] = useState('');
   return <>
-    <Stack>
-      {business && <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan berber'}</Label>}
+    {business && <Label muted>{business.role === 'owner' ? 'İşletme sahibi' : 'Çalışan berber'}</Label>}
+    <View>
+      <ActionRow title="Çıkış yap" onPress={signOut} />
+      <Divider />
+      <ActionRow title="Hesabı sil" danger onPress={() => setDeleting(true)} disabled={action.busy} />
+      {children && <><Divider />{children}</>}
+    </View>
+    {deleting && <Stack>
+      <Field label="Mevcut parola" secureTextEntry value={password} onChangeText={setPassword} />
+      {action.error?.status === 409
+        ? <Feedback error="Sahibi olduğunuz işletmelerde aktif çalışanlar varken hesap silinemez." />
+        : <ActionFeedback action={action} checkTitle="Yeniden giriş yap" onCheck={signOut} />}
       <Row>
-        {openSettings && <Button title="Ayarlar" onPress={openSettings} />}
-        <Button title="Çıkış yap" onPress={signOut} />
+        <Button title="Vazgeç" disabled={action.busy} onPress={() => { setDeleting(false); setPassword(''); }} />
+        <Button title="Hesabı kalıcı sil" danger disabled={!password || action.busy || action.uncertain} onPress={() => confirm('Hesabı sil', 'Hesabınız kalıcı olarak silinecek.', () => action.run(async () => {
+          await api('/auth/me', { method: 'DELETE', body: { password } });
+          await signOut();
+        }))} />
       </Row>
-    </Stack>
-    <Section title="Kalıcı işlemler">
-      <DangerList>
-        <DangerAction title="Hesabı sil" onPress={() => setDeleting(true)} disabled={action.busy} />
-        {children && <><Divider />{children}</>}
-      </DangerList>
-      {deleting && <Stack>
-        <Field label="Mevcut parola" secureTextEntry value={password} onChangeText={setPassword} />
-        {action.error?.status === 409
-          ? <Feedback error="Sahibi olduğunuz işletmelerde aktif çalışanlar varken hesap silinemez." />
-          : <ActionFeedback action={action} checkTitle="Yeniden giriş yap" onCheck={signOut} />}
-        <Row>
-          <Button title="Vazgeç" disabled={action.busy} onPress={() => { setDeleting(false); setPassword(''); }} />
-          <Button title="Hesabı kalıcı sil" danger disabled={!password || action.busy || action.uncertain} onPress={() => confirm('Hesabı sil', 'Hesabınız kalıcı olarak silinecek.', () => action.run(async () => {
-            await api('/auth/me', { method: 'DELETE', body: { password } });
-            await signOut();
-          }))} />
-        </Row>
-      </Stack>}
-    </Section>
+    </Stack>}
   </>;
 }

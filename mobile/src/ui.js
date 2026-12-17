@@ -84,16 +84,11 @@ export function Chip({ title, selected, onPress, disabled }) {
   return <Button title={title} selected={selected} onPress={onPress} disabled={disabled} variant="ghost" compact />;
 }
 
-export function DangerList({ children }) {
-  const p = useContext(Theme);
-  return <View style={{ borderWidth: 1, borderColor: p.border, borderRadius: 12, overflow: 'hidden' }}>{children}</View>;
-}
-
-export function DangerAction({ title, onPress, disabled }) {
+export function ActionRow({ title, onPress, disabled, danger }) {
   return <Pressable accessibilityRole="button" accessibilityState={{ disabled }} disabled={disabled} onPress={onPress}
     style={({ pressed }) => ({ minHeight: 48, paddingHorizontal: 14, paddingVertical: 12, justifyContent: 'center',
       opacity: pressed || disabled ? 0.55 : 1 })}>
-    <Label danger>{title}</Label>
+    <Label danger={danger}>{title}</Label>
   </Pressable>;
 }
 
