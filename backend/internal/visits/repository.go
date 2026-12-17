@@ -62,7 +62,7 @@ type visitHistoryPage struct {
 
 type repository struct{ db store }
 
-func (r repository) listVisits(ctx context.Context, businessID, userID int64, customerID *int64, page, pageSize int64, day *string) (visitHistoryPage, error) {
+func (r repository) listVisits(ctx context.Context, businessID, userID int64, customerID *int64, page, pageSize int64, bounds visitDateBounds) (visitHistoryPage, error) {
 	result := visitHistoryPage{Items: []visitHistoryItem{}, Page: page, PageSize: pageSize}
 	var memberID int64
 	var role string
@@ -90,11 +90,11 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 	const scope = `v.business_id = $1 AND v.cancelled_at IS NULL
 		AND ($2::bigint IS NULL OR v.customer_id = $2)
 		AND ($3 = 'owner' OR v.employee_membership_id = $4::bigint)
-		AND ($5::text IS NULL OR (
-			v.visited_at >= ($5::date::timestamp AT TIME ZONE 'Europe/Istanbul')
-			AND v.visited_at < (($5::date + 1)::timestamp AT TIME ZONE 'Europe/Istanbul')))`
+		AND (NULLIF($5::text, '') IS NULL OR (
+			v.visited_at >= (NULLIF($5, '')::date::timestamp AT TIME ZONE 'Europe/Istanbul')
+			AND v.visited_at < (NULLIF($6::text, '')::date::timestamp AT TIME ZONE 'Europe/Istanbul')))`
 	if err := r.db.QueryRow(ctx, `SELECT count(*) FROM visits v WHERE `+scope,
-		businessID, customerID, role, memberID, day).Scan(&result.Total); err != nil {
+		businessID, customerID, role, memberID, bounds.from, bounds.to).Scan(&result.Total); err != nil {
 		return result, err
 	}
 	offset := (page - 1) * pageSize
@@ -111,7 +111,7 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 		WHERE `+scope+`
 		GROUP BY v.id, c.id, c.name, v.visited_at
 		ORDER BY v.visited_at DESC, v.id DESC
-		LIMIT $6 OFFSET $7`, businessID, customerID, role, memberID, day, pageSize, offset)
+		LIMIT $7 OFFSET $8`, businessID, customerID, role, memberID, bounds.from, bounds.to, pageSize, offset)
 	if err != nil {
 		return result, err
 	}

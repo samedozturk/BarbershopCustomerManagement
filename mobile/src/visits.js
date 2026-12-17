@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAutoRefresh, useDraftGuard } from './navigation';
 import { formatPhone, addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
 import { ProbabilityChart } from './charts';
-import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, IconButton, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 import { DateField } from './date-field';
 import { VisitDateTime } from './visit-date-time';
@@ -218,25 +218,26 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
         <Button title="Profil bilgilerini düzenle"
           disabled={action.busy || action.uncertain || refreshing} onPress={() => go('customer-edit', { profile })} />
       </Row>
+      {owner && <Button title="Müşteri profilini sil" danger disabled={action.busy || action.uncertain || refreshing} onPress={() => confirm(
+        'Müşteri profilini sil', 'Ad ve telefon bilgileri silinecek. Ziyaret ve gelir kayıtları korunacak.',
+        () => action.run(async () => {
+          await api(path, { method: 'DELETE' });
+          done('Müşteri silindi.', { returnToCustomers: true });
+        }),
+      )} />}
     </Box>
     {feedback}
     <Section title="Dönüş tahmini">
-      <Result load={forecast}>{data => data.forecast ? <Box>
-        {data.forecast.estimated_date && <Label>Tahmini tarih · {data.forecast.estimated_date}</Label>}
-        <Label>Beklenen aralık · {data.forecast.from} – {data.forecast.through}</Label>
-        <Label muted>{data.forecast.method === 'median' ? 'Geçmiş ziyaret aralıklarına göre' : 'Dönüş zamanlama modeline göre'}</Label>
-        <ReturnProbabilities probabilities={data.forecast.probabilities} />
-      </Box> : <Label muted>{returnStates[data.status] ?? returnStates.unavailable}</Label>}</Result>
+      {forecast.error?.status === 404 ? <Label muted>{returnStates.unavailable}</Label>
+        : <Result load={forecast} retry={false}>{data => data.forecast ? <Box>
+          {data.forecast.estimated_date && <Label>Tahmini tarih · {data.forecast.estimated_date}</Label>}
+          <Label>Beklenen aralık · {data.forecast.from} – {data.forecast.through}</Label>
+          <Label muted>{data.forecast.method === 'median' ? 'Geçmiş ziyaret aralıklarına göre' : 'Dönüş zamanlama modeline göre'}</Label>
+          <ReturnProbabilities probabilities={data.forecast.probabilities} />
+        </Box> : <Label muted>{returnStates[data.status] ?? returnStates.unavailable}</Label>}</Result>}
     </Section>
-    <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile}
+    <Section title="Ziyaret geçmişi"><CustomerVisitHistory prefix={prefix} path={path + '/visits'} go={go} profile={profile}
       refreshWorkspace={refreshWorkspace} dataVersion={dataVersion} /></Section>
-    {owner && <Button title="Müşteri profilini sil" danger disabled={action.busy || action.uncertain || refreshing} onPress={() => confirm(
-      'Müşteri profilini sil', 'Ad ve telefon bilgileri silinecek. Ziyaret ve gelir kayıtları korunacak.',
-      () => action.run(async () => {
-        await api(path, { method: 'DELETE' });
-        done('Müşteri silindi.', { returnToCustomers: true });
-      }),
-    )} />}
   </>;
 }
 
@@ -250,13 +251,41 @@ export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWork
     refreshWorkspace={refreshWorkspace} shortcut={shortcut} header={<>
     <Title>Ziyaretler</Title>
     <Banner message={message} />
-    <Row>
-      <DateField label={date ? 'Ziyaret günü' : 'Ziyaret günü · Tüm günler'} value={date} onChange={setDate} />
-      {date
-        ? <Button title="Tüm günler" variant="ghost" onPress={() => setDate('')} />
-        : <Button title="Bugün" variant="ghost" onPress={() => setDate(today())} />}
-    </Row>
+    <DateField label="Ziyaret günü" value={date} onChange={setDate} onClear={() => setDate('')} />
   </>} />;
+}
+
+const monthNames = Array.from({ length: 12 }, (_, month) =>
+  new Intl.DateTimeFormat('tr-TR', { month: 'short', timeZone: 'UTC' }).format(new Date(Date.UTC(2024, month, 1))));
+
+function CustomerVisitHistory(props) {
+  const [period, setPeriod] = useState('');
+  const [year, setYear] = useState(() => today().slice(0, 4));
+  const [choosing, setChoosing] = useState(false);
+  const validYear = /^[0-9]{4}$/.test(year) && Number(year) > 0;
+
+  function select(value) {
+    setPeriod(value);
+    setChoosing(false);
+  }
+  const label = period.length === 7
+    ? monthNames[Number(period.slice(5)) - 1] + ' ' + period.slice(0, 4)
+    : period || 'Ay veya yıl seç';
+  return <>
+    <Row>
+      <Button title={label} selected={choosing} onPress={() => setChoosing(value => !value)} />
+      {period && <IconButton icon="close-outline" label="Dönem filtresini temizle" onPress={() => select('')} />}
+    </Row>
+    {choosing && <Box>
+      <Field label="Yıl" value={year} onChangeText={setYear} keyboardType="number-pad" maxLength={4} />
+      <Row>
+        <Chip title="Yılın tamamı" disabled={!validYear} onPress={() => select(year)} />
+        {monthNames.map((name, index) => <Chip key={name} title={name} disabled={!validYear}
+          onPress={() => select(year + '-' + String(index + 1).padStart(2, '0'))} />)}
+      </Row>
+    </Box>}
+    <VisitList key={period} period={period} {...props} />
+  </>;
 }
 
 function VisitList({ dataVersion, ...props }) {
@@ -267,9 +296,9 @@ const visitDayLabel = new Intl.DateTimeFormat('tr-TR', {
   timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric',
 });
 
-function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut, date, refreshKey = 0 }) {
+function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut, date, period, refreshKey = 0 }) {
   const [pagination, setPagination] = useState({ page: 1, previous: [] });
-  const list = useLoad(path + '?' + query({ page: pagination.page, page_size: 20, date }), refreshKey);
+  const list = useLoad(path + '?' + query({ page: pagination.page, page_size: 20, date, period }), refreshKey);
   useAutoRefresh(list);
   const visits = [...new Map([...pagination.previous, ...(list.data?.items ?? [])]
     .map(visit => [visit.visit_id, visit])).values()];
@@ -294,7 +323,7 @@ function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, heade
         }} />
       </React.Fragment>;
     })}
-    <Result load={list} empty={visits.length ? undefined : date ? 'Seçilen günde ziyaret kaydı yok.' : 'Henüz ziyaret kaydı yok.'}>{data =>
+    <Result load={list} empty={visits.length ? undefined : date ? 'Seçilen günde ziyaret kaydı yok.' : period ? 'Seçilen dönemde ziyaret kaydı yok.' : 'Henüz ziyaret kaydı yok.'}>{data =>
       data.page * data.page_size < data.total && <Row>
         <Button title="Daha fazla yükle" disabled={list.loading}
           onPress={() => setPagination({ page: data.page + 1, previous: visits })} />
@@ -310,7 +339,6 @@ function VisitCard({ visit, prefix, profile, go, removed }) {
   const palette = useContext(Theme);
   const action = useAction();
   const [expanded, setExpanded] = useState(false);
-  const [showActions, setShowActions] = useState(false);
   const path = prefix + '/visits/' + visit.visit_id;
   const canEdit = visit.can_edit ?? true;
   const services = visit.services ?? [];
@@ -334,14 +362,13 @@ function VisitCard({ visit, prefix, profile, go, removed }) {
       </View>)}
     </Pressable>
     {expanded && canEdit && <>
-      <Row><Button title="İşlemler" selected={showActions} onPress={() => setShowActions(value => !value)} /></Row>
-      {showActions && <Row>
+      <Row>
         <Button title="Düzenle" onPress={() => go('form', { visit, customer: profile })} />
         <Button title="Ziyareti iptal et" danger disabled={action.busy || action.uncertain} onPress={() => confirm('Ziyareti iptal et', 'Bu ziyaret geçmişten ve gelir toplamından çıkarılacak.', () => action.run(async () => {
           await api(path, { method: 'DELETE' });
           removed();
         }))} />
-      </Row>}
+      </Row>
       <ActionFeedback action={action} checkTitle="Ziyaret listesini kontrol et" onCheck={() => go('visits')} />
     </>}
     {expanded && !canEdit && <Label muted>Bu ziyareti düzenleme veya iptal etme yetkiniz yok.</Label>}

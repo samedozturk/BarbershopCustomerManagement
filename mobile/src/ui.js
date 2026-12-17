@@ -208,10 +208,10 @@ export function useLoad(path, refreshKey = 0) {
   };
 }
 
-export function Result({ load, children, empty }) {
+export function Result({ load, children, empty, retry = true }) {
   if (load.error) return <Stack>
     <Feedback error={load.error} />
-    <Row><Button title="Tekrar yükle" onPress={load.reload} /></Row>
+    {retry && <Row><Button title="Tekrar yükle" onPress={load.reload} /></Row>}
   </Stack>;
   if (load.loading && load.data === undefined) return <Skeleton />;
   if (empty && (Array.isArray(load.data) ? !load.data.length : load.data?.total === 0)) {

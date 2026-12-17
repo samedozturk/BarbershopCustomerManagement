@@ -164,6 +164,34 @@ func TestVisitStatistics(t *testing.T) {
 		}
 	}
 
+	var returningID int64
+	if err := db.QueryRow(t.Context(), "SELECT id FROM customers WHERE business_id = $1 AND name = 'Returning'", businessID).Scan(&returningID); err != nil {
+		t.Fatal(err)
+	}
+	history := fmt.Sprintf("/businesses/%d/customers/%d/visits", businessID, returningID)
+	request("GET", history+"?period=2026-13", "", owner.Token, 400)
+	request("GET", history+"?period=2026-03-01", "", owner.Token, 400)
+	request("GET", history+"?period=2026", "", formerEmployee.Token, 404)
+	for _, tc := range []struct {
+		period, token string
+		total         int
+	}{
+		{"2026-02", owner.Token, 0}, // February 28 at 21:15 UTC belongs to March in Istanbul.
+		{"2026-03", owner.Token, 2},
+		{"2026-03", employee.Token, 1},
+		{"2026", owner.Token, 3},
+		{"2026", employee.Token, 2},
+	} {
+		var page struct {
+			Total int               `json:"total"`
+			Items []json.RawMessage `json:"items"`
+		}
+		body := request("GET", history+"?period="+tc.period+"&page_size=1", "", tc.token, 200)
+		if err := json.Unmarshal(body, &page); err != nil || page.Total != tc.total || len(page.Items) != min(1, tc.total) {
+			t.Fatalf("customer history period %s: total %d, items %d, %v", tc.period, page.Total, len(page.Items), err)
+		}
+	}
+
 	revenue := fmt.Sprintf("/businesses/%d/revenue-summary?from=2026-03-01T00:00:00%%2B03:00&to=2026-03-05T00:00:00%%2B03:00", businessID)
 	for _, tc := range []struct {
 		token  string

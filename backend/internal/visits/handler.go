@@ -82,19 +82,24 @@ func (h *Handler) listVisits(customerSpecific bool) http.Handler {
 			}
 			customerID = &id
 		}
-		var day *string
-		if dates, present := r.URL.Query()["date"]; !customerSpecific && present {
-			if len(dates) != 1 || len(dates[0]) != len(time.DateOnly) {
-				writeError(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
-				return
-			}
-			if date, err := time.Parse(time.DateOnly, dates[0]); err != nil || date.Year() < 1 {
-				writeError(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
-				return
-			}
-			day = &dates[0]
+		filterName, filterError := "date", "date must be YYYY-MM-DD"
+		if customerSpecific {
+			filterName, filterError = "period", "period must be YYYY or YYYY-MM"
 		}
-		items, err := h.service.listVisits(r.Context(), businessID, userID, customerID, page, pageSize, day)
+		var bounds visitDateBounds
+		if values, present := r.URL.Query()[filterName]; present {
+			if len(values) != 1 {
+				writeError(w, http.StatusBadRequest, filterError)
+				return
+			}
+			var valid bool
+			bounds, valid = parseVisitDateBounds(values[0], customerSpecific)
+			if !valid {
+				writeError(w, http.StatusBadRequest, filterError)
+				return
+			}
+		}
+		items, err := h.service.listVisits(r.Context(), businessID, userID, customerID, page, pageSize, bounds)
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
 			return
@@ -114,6 +119,25 @@ func (h *Handler) listVisits(customerSpecific bool) http.Handler {
 		}
 		writeJSON(w, http.StatusOK, items)
 	})
+}
+
+type visitDateBounds struct{ from, to string }
+
+func parseVisitDateBounds(value string, customerSpecific bool) (visitDateBounds, bool) {
+	layout := time.DateOnly
+	years, months, days := 0, 0, 1
+	if customerSpecific {
+		if len(value) == len("2006") {
+			layout, years, days = "2006", 1, 0
+		} else {
+			layout, months, days = "2006-01", 1, 0
+		}
+	}
+	start, err := time.Parse(layout, value)
+	if err != nil || start.Year() < 1 || start.Format(layout) != value {
+		return visitDateBounds{}, false
+	}
+	return visitDateBounds{start.Format(time.DateOnly), start.AddDate(years, months, days).Format(time.DateOnly)}, true
 }
 
 func parseVisitPagination(r *http.Request) (int64, int64, error) {
