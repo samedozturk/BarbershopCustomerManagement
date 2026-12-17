@@ -1,7 +1,7 @@
-import React, { useContext } from 'react';
-import { StyleSheet, View } from 'react-native';
+import React, { useContext, useState } from 'react';
+import { Pressable, StyleSheet, View } from 'react-native';
 import Svg, { Circle, Line, Path, Rect } from 'react-native-svg';
-import { EmptyState, Label, Stack, Theme } from './ui';
+import { Box, EmptyState, Label, Stack, Theme } from './ui';
 import { space } from './theme';
 
 const weekday = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', weekday: 'short' });
@@ -9,6 +9,8 @@ const shortDate = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'nume
 
 export function TrendChart({ days, metric, format }) {
   const palette = useContext(Theme);
+  const [plotWidth, setPlotWidth] = useState(0);
+  const [selected, setSelected] = useState(null);
   if (!days.length) return <EmptyState>Grafik için günlük veri yok.</EmptyState>;
   const values = days.map(item => item.value);
   const minimum = Math.min(...values);
@@ -30,13 +32,25 @@ export function TrendChart({ days, metric, format }) {
   const summary = 'Günlük en düşük ' + format(minimum) + ' · En yüksek ' + format(maximum);
   const description = [metric, summary, ...labelIndexes.map(index => shortDate.format(dates[index]) + ' ' + format(days[index].value))].join(', ');
 
+  const highlighted = selected == null ? null : points[selected];
   return <View accessible accessibilityRole="image" accessibilityLabel={description}>
-    <Svg width="100%" height={112} viewBox={'0 0 ' + width + ' 112'} preserveAspectRatio="none">
-      {[12, 57, bottom].map(y => <Line key={y} x1={0} x2={width} y1={y} y2={y} stroke={palette.border} strokeWidth={1} />)}
-      <Path d={area} fill={palette.accentSurface} />
-      <Path d={line} stroke={palette.accentText} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
-      {days.length <= 14 && points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={3} fill={palette.accentText} />)}
-    </Svg>
+    <View onLayout={event => setPlotWidth(event.nativeEvent.layout.width)}>
+      <Svg width="100%" height={112} viewBox={'0 0 ' + width + ' 112'} preserveAspectRatio="none">
+        {[12, 57, bottom].map(y => <Line key={y} x1={0} x2={width} y1={y} y2={y} stroke={palette.border} strokeWidth={1} />)}
+        <Path d={area} fill={palette.accentSurface} />
+        <Path d={line} stroke={palette.accentText} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
+        {days.length <= 14 && points.map(([x, y]) => <Circle key={x} cx={x} cy={y} r={3} fill={palette.accentText} />)}
+        {highlighted && <Circle cx={highlighted[0]} cy={highlighted[1]} r={5} fill={palette.accentText} />}
+      </Svg>
+      {highlighted && <View style={styles.tooltip} pointerEvents="none">
+        <Box><Label bold numeric size={12}>{shortDate.format(dates[selected])} · {format(days[selected].value)}</Label></Box>
+      </View>}
+      <Pressable accessible={false} style={StyleSheet.absoluteFill} onPressIn={event => {
+        if (!plotWidth) return;
+        const index = Math.floor(event.nativeEvent.locationX / plotWidth * days.length);
+        setSelected(Math.min(days.length - 1, Math.max(0, index)));
+      }} onPressOut={() => setSelected(null)} />
+    </View>
     <View style={styles.days}>
       {labelIndexes.map(index => <Label key={days[index].date} muted size={12} style={styles.day}>
         {days.length <= 7 ? weekday.format(dates[index]) : shortDate.format(dates[index])}
@@ -92,6 +106,7 @@ export function ForecastBand({ label, data, actual, format }) {
 }
 
 const styles = StyleSheet.create({
+  tooltip: { position: 'absolute', top: 0, alignSelf: 'center' },
   days: { flexDirection: 'row', marginTop: space.xs },
   day: { flex: 1, textAlign: 'center' },
   summary: { marginTop: space.sm },

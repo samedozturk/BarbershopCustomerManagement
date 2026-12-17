@@ -1,6 +1,5 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
-import { AlertBell, alertReasons, alertWeek } from './alerts';
 import { addDays, istanbulDateTime, money, query, time, today } from './api';
 import { TrendChart } from './charts';
 import { recordDiagnostic } from './diagnostics';
@@ -10,25 +9,24 @@ import { radius, space, type } from './theme';
 
 export function Dashboard({ prefix, business, owner, go, message, noticeRevision, shortcut, dataVersion }) {
   const palette = useContext(Theme);
+  const [trendDays, setTrendDays] = useState(7);
   const day = today();
   const tomorrow = addDays(day, 1);
   const revenue = useLoad(prefix + '/revenue-summary?' + query({
     from: istanbulDateTime(day), to: istanbulDateTime(tomorrow),
   }), dataVersion);
   const statistics = useLoad(prefix + '/visit-statistics?' + query({
-    from: addDays(day, -6), to: tomorrow, page_size: 1,
+    from: addDays(day, 1 - trendDays), to: tomorrow, page_size: 1,
   }), dataVersion);
   const visits = useLoad(prefix + '/visits?page_size=3', dataVersion);
   const sessions = useLoad(prefix + '/service-sessions', dataVersion);
-  const alerts = useLoad(owner ? prefix + '/alerts?unseen=true' : null, dataVersion);
   const pending = sessions.data?.length;
-  const latest = alerts.data?.items?.[0];
-  useAutoRefresh(revenue, statistics, visits, sessions, alerts);
+  useAutoRefresh(revenue, statistics, visits, sessions);
 
   useEffect(() => {
     if (revenue.data && visits.data) recordDiagnostic('summary_ready');
   }, [revenue.data, visits.data]);
-  const visibleLoads = [revenue, statistics, visits, sessions, ...(owner ? [alerts] : [])];
+  const visibleLoads = [revenue, statistics, visits, sessions];
   return <Screen shortcut={shortcut} refresh={visibleLoads}>
     <View style={styles.header}>
       <View style={styles.identity}>
@@ -38,7 +36,6 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
           <Label size={type.caption} style={{ color: palette.accentText }}>{owner ? 'İşletme sahibi' : 'Çalışan'}</Label>
         </View>
       </View>
-      {owner && <AlertBell count={alerts.data?.unseen_count} onPress={() => go('alerts')} />}
     </View>
     <ConfirmationNotice key={noticeRevision} message={message} />
     <Result load={revenue}>{data => <View style={[styles.revenue, { backgroundColor: palette.hero }]}>
@@ -54,14 +51,10 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
       <Divider />
       <NavigationRow title={pending ? 'Bekleyen oturumlar · ' + pending : 'Bekleyen oturumlar'} icon="time-outline" onPress={() => go('sessions')} />
     </View>
-    {latest && <Box highlighted>
-      <Label bold>Haftalık uyarı</Label>
-      <Label muted>{alertWeek(latest.week_start)}</Label>
-      {alertReasons(latest).map(reason => <Label key={reason}>{reason}</Label>)}
-      <Row><Button title="Uyarıları gör" onPress={() => go('alerts')} /></Row>
-    </Box>}
-    <Section title="Son 7 gün">
-      <Result load={statistics}>{data => <WeeklyTrend daily={data.daily} />}</Result>
+    <Section title={'Son ' + trendDays + ' gün'}>
+      <Row>{[7, 30].map(days => <Chip key={days} title={'Son ' + days + ' gün'}
+        selected={trendDays === days} onPress={() => setTrendDays(days)} />)}</Row>
+      <Result load={statistics}>{data => <WeeklyTrend daily={data.daily} period={trendDays} />}</Result>
     </Section>
     <Section title="Son ziyaretler">
       <Result load={visits} empty="Henüz ziyaret kaydı yok.">{data => <>
@@ -88,9 +81,9 @@ function ConfirmationNotice({ message }) {
 const visitCount = new Intl.NumberFormat('tr-TR');
 const calendarDate = new Intl.DateTimeFormat('tr-TR', { day: 'numeric', month: 'long', weekday: 'long', timeZone: 'UTC' });
 
-function WeeklyTrend({ daily }) {
+function WeeklyTrend({ daily, period }) {
   const [metric, setMetric] = useState('total_amount');
-  if (!daily?.some(day => day.visit_count > 0)) return <EmptyState>Son 7 günde ziyaret kaydı yok.</EmptyState>;
+  if (!daily?.some(day => day.visit_count > 0)) return <EmptyState>Son {period} günde ziyaret kaydı yok.</EmptyState>;
   const showRevenue = metric === 'total_amount';
   const days = daily.map(day => ({ date: day.date, value: Number(day[metric]) }));
   const format = showRevenue ? money : value => visitCount.format(value) + ' ziyaret';
