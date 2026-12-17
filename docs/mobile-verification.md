@@ -10,6 +10,8 @@ Android telefon ve iOS cihaz veya simülatörde bu listeyi ayrı ayrı çalışt
 | Ziyaret oluştur, düzenle ve iptal et | Mevcut veya yeni müşteri seçilebilir. Birden fazla hizmetin toplamı altta güncellenir. Tarih ve saat İstanbul’a göre kaydedilir. | Bekliyor | Bekliyor |
 | Müşteri ara, filtrele, oluştur, düzenle ve sil | Profil aramadan bağımsız açılır. Dönüş olasılıkları veri olduğunda görünür. Sahip silme işlemini gerçekleştirebilir. | Bekliyor | Bekliyor |
 | Bekleyen oturum ve haftalık uyarı | Üye kendi oturumunu onayladığında Özet’e döner. Çakışmada liste yenilenir. Sahip uyarıyı görüldü işaretleyince zil sayısı azalır. | Bekliyor | Bekliyor |
+| Müşteri telefonu ve profil düzenleme | Telefon kartlarda biçimli görünür. Çakışma formu açık bırakır. Profil ayrı ekranda düzenlenir, başarı bildirimi kaybolur ve ziyaret geçmişi güncel kalır. | Bekliyor | Bekliyor |
+| Haftalık push bildirimi | Bildirim ön planda görünür. Arka planda veya soğuk açılışta bildirime dokununca doğru işletmenin Haftalık uyarılar ekranı açılır. İzin reddi ve çıkış akışları doğrulanır. | Bekliyor | Bekliyor |
 | Yönetim ve Ayarlar | Sahip hizmeti düzenleyebilir, daveti paylaşabilir ve iptal edebilir, çalışanın erişimini kapatabilir. Çalışan ekip bölümünü görmez. Tema ve sunucu adresi ayarlanabilir. | Bekliyor | Bekliyor |
 | Hesap ve işletme silme | Yalnızca geçici test kayıtları kullanılır. Hesap silme parola ister. İşletme silme yalnızca sahibin hesabında görünür. Aktif çalışan varsa hesap silme engellenir. | Bekliyor | Bekliyor |
 | Tema, küçük ekran, büyük yazı ve geri hareketi | Açık ve koyu temada içerik taşmaz. Android geri tuşu ve iOS geri hareketi önceki ekrana döner. Kaydedilmemiş düzenleme varsa onay sorulur. | Bekliyor | Bekliyor |

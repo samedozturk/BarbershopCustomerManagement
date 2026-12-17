@@ -1,6 +1,6 @@
 # BarbershopCustomerManagement — Güncel TODO
 
-> Güncel çalışma dalı `main`. Temel backend, analytics ve mobil özellikler tamamlandı; aşağıdaki maddeler kalan işlerdir. Her maddeyi bitirince ilgili testleri çalıştır ve davranış değiştiyse dokümanı güncelle.
+> Güncel çalışma dalı `main`. 1–6 uygulandı. Test ve dokümantasyon güncellendi. Gerçek Android ve iOS cihaz doğrulaması 7. maddede, sonraki faz 8. maddede açık.
 
 ## Tasarım koruma kuralı
 
