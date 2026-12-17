@@ -49,6 +49,7 @@ function intradayRows(forecast) {
 
 function BusinessForecast({ load, historyDays, setHistoryDays }) {
   const [metric, setMetric] = useState('revenue_cents');
+  const [selectedDate, setSelectedDate] = useState(null);
   const revenue = metric === 'revenue_cents';
   const format = revenue ? cents : number;
   return <Section title="Günlük gerçekleşen ve tahmin">
@@ -63,7 +64,8 @@ function BusinessForecast({ load, historyDays, setHistoryDays }) {
       const today = points.find(point => point.date === data.today);
       const tomorrow = points.find(point => point.date === data.tomorrow);
       return <>
-        <ComparisonChart days={points} format={format} metric={revenue ? 'Günlük gelir' : 'Günlük ziyaret'} />
+        <ComparisonChart days={points} today={data.today} tomorrow={data.tomorrow} format={format} revenue={revenue}
+          selectedDate={selectedDate} onSelectDate={setSelectedDate} />
         {today?.actual != null && <Label numeric>Bugün şu ana kadar · {format(today.actual)}</Label>}
         <Label numeric>Yarın · {tomorrow?.forecast == null ? 'Tahmin henüz hazır değil' : format(tomorrow.forecast)}</Label>
       </>;

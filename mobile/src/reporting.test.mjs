@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { today, visitHistoryPath } from './api.js';
-import { comparisonPath, comparisonPoints } from './reporting/comparison-data.js';
+import { comparisonDateIndices, comparisonPath, comparisonPoints, comparisonTicks } from './reporting/comparison-data.js';
 import { trendPointIndex } from './chart-selection.js';
 import { resultStatus, selectLoadState } from './load-state.js';
 import { periodError, reportPaths, reportPeriod, reportScopeKey } from './reporting/data.js';
@@ -93,4 +93,16 @@ test('comparison lines preserve zero actuals and leave gaps for missing forecast
   assert.deepEqual(points.map(point => point.actual), [0, 2, null]);
   assert.deepEqual(points.map(point => point.forecast), [null, 3, 4]);
   assert.equal(comparisonPath([[1, 3], null, [3, 5], [4, 6]]), 'M1,3  M3,5 L4,6');
+});
+
+test('comparison axes cover currency and whole visits with readable intervals', () => {
+  assert.deepEqual(comparisonTicks(740000, 100), [800000, 600000, 400000, 200000, 0]);
+  assert.deepEqual(comparisonTicks(9, 1), [9, 6, 3, 0]);
+  assert.deepEqual(comparisonTicks(0, 1), [1, 0]);
+  assert.deepEqual(comparisonTicks(135, 100), [200, 100, 0]);
+});
+
+test('comparison dates show each short-range day and space out long-range history', () => {
+  assert.deepEqual(comparisonDateIndices(8), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(comparisonDateIndices(31), [0, 7, 14, 21, 29, 30]);
 });
