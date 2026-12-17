@@ -28,7 +28,7 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 | [x] | `POST /api/invitations/accept` | Giriş yapmış kişi davet `token`ını gönderir. Başarıda işletme listesini yenile. |
 | [x] | `GET /api/businesses/{businessID}/services` | Katalog ve ziyaret formu. Çalışan yalnızca aktif hizmetleri görür. |
 | [x] | `POST /api/businesses/{businessID}/services` | Sahip `name` ve TL cinsinden sayısal `current_price` ile hizmet ekler. |
-| [x] | `PUT /api/businesses/{businessID}/services/{serviceID}` | Sahip `name`, `current_price` ve `active` alanlarıyla hizmeti günceller veya pasifleştirir. |
+| [x] | `PUT /api/businesses/{businessID}/services/{serviceID}` | Sahip, Yönetim → Hizmetler listesinden ayrı düzenleme ekranını açar. `name`, `current_price` ve `active` alanları kaydedilince güncel kataloğa döner. |
 
 İşletmeye katılım mevcut davet koduyla yapılır. `join_requests` kapsam dışıdır. Paylaşılabilir davet kodu yalnızca oluşturma yanıtında gelir ve açık olan Ekip ve davetler ekranının belleğinde tutulur.
 

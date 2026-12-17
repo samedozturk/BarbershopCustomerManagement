@@ -3,10 +3,10 @@ import { Share, StyleSheet, View } from 'react-native';
 import { Account } from './account';
 import { useAutoRefresh, useDraftGuard } from './navigation';
 import { money, parseApiTime, time } from './api';
-import { ActionFeedback, Api, Box, Button, DangerAction, Divider, Feedback, Field, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, DangerAction, Divider, Feedback, Field, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
-export function Management({ prefix, owner, business, changeBusiness, signOut, openSettings, section, go }) {
+export function Management({ prefix, owner, business, changeBusiness, signOut, openSettings, section, go, message, dataVersion }) {
   const api = useContext(Api);
   const deletion = useAction();
   if (section === 'management') return <Screen>
@@ -26,7 +26,7 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
       <NavigationRow title="Ayarlar" icon="options-outline" onPress={openSettings} />
     </View>
   </Screen>;
-  if (section === 'services') return <Services prefix={prefix} owner={owner} />;
+  if (section === 'services') return <Services {...{ prefix, owner, go, message, dataVersion }} />;
   if (section === 'team' && owner) return <Team prefix={prefix} />;
 
   return <Screen>
@@ -50,38 +50,50 @@ function StatusBadge({ children, active }) {
   </View>;
 }
 
-function Services({ prefix, owner }) {
-  const [editing, setEditing] = useState(null);
+function Services({ prefix, owner, go, message, dataVersion }) {
+  const [adding, setAdding] = useState(false);
   const path = prefix + '/services';
-  const list = useLoad(path);
-  useAutoRefresh(editing ? null : list);
-  return <Screen refresh={editing ? [] : [list]}>
+  const list = useLoad(path, dataVersion);
+  useAutoRefresh(adding ? null : list);
+  return <Screen refresh={adding ? [] : [list]}>
     <Title>Hizmetler</Title>
+    <Banner message={message} />
     <Section title="Hizmet kataloğu">
-      {editing ? <ServiceForm key={editing.service_id ?? 'new'} service={editing} path={path}
-        close={() => setEditing(null)} saved={() => { list.reload(); setEditing(null); }} />
-        : owner && <Row><Button title="Hizmet ekle" primary disabled={list.refreshing} onPress={() => setEditing({})} /></Row>}
+      {adding ? <ServiceForm service={{}} path={path}
+        close={() => setAdding(false)} saved={() => { list.reload(); setAdding(false); }} />
+        : owner && <Row><Button title="Hizmet ekle" primary disabled={list.refreshing} onPress={() => setAdding(true)} /></Row>}
       <Result load={list} empty="Hizmet bulunmuyor.">{data => data.map(service => <Box key={service.service_id}>
         <View style={styles.cardHeader}>
           <Label bold style={styles.cardTitle}>{service.name}</Label>
           <StatusBadge active={service.active}>{service.active ? 'Aktif' : 'Pasif'}</StatusBadge>
         </View>
         <Label muted numeric>{money(service.current_price)}</Label>
-        {owner && !editing && <Row><Button title="Düzenle" disabled={list.loading} onPress={() => setEditing(service)} /></Row>}
+        {owner && !adding && <Row><Button title="Düzenle" disabled={list.loading} onPress={() => go('service-edit', { service })} /></Row>}
       </Box>)}</Result>
     </Section>
   </Screen>;
 }
 
-function ServiceForm({ service, path, close, saved }) {
+export function ServiceEdit({ prefix, service, done, close }) {
+  return <Screen>
+    <Title>Hizmeti düzenle</Title>
+    <ServiceForm service={service} path={prefix + '/services'} close={close}
+      saved={() => done('Hizmet güncellendi.', { transient: true })} onCheck={() => done('')} />
+  </Screen>;
+}
+
+function ServiceForm({ service, path, close, saved, onCheck = saved }) {
   const api = useContext(Api);
   const action = useAction();
-  const [name, setName] = useState(service.name ?? '');
-  const [price, setPrice] = useState(String(service.current_price ?? '').replace('.', ','));
-  const [active, setActive] = useState(service.active ?? true);
+  const originalName = service.name ?? '';
+  const originalPrice = String(service.current_price ?? '').replace('.', ',');
+  const originalActive = service.active ?? true;
+  const [name, setName] = useState(originalName);
+  const [price, setPrice] = useState(originalPrice);
+  const [active, setActive] = useState(originalActive);
   const validPrice = /^\d{1,8}([.,]\d{1,2})?$/.test(price.trim());
   const locked = action.busy || action.uncertain;
-  const dirty = name !== (service.name ?? '') || price !== String(service.current_price ?? '').replace('.', ',') || active !== (service.active ?? true);
+  const dirty = name !== originalName || price !== originalPrice || active !== originalActive;
   const draft = useDraftGuard(dirty && !action.uncertain, action.busy);
 
   return <Stack>
@@ -93,16 +105,16 @@ function ServiceForm({ service, path, close, saved }) {
       <Button title="Aktif" selected={active} disabled={locked} onPress={() => setActive(true)} />
       <Button title="Pasif" selected={!active} disabled={locked} onPress={() => setActive(false)} />
     </Row>}
-    <ActionFeedback action={action} checkTitle="Kataloğu kontrol et" onCheck={saved} />
+    <ActionFeedback action={action} checkTitle="Kataloğu kontrol et" onCheck={() => draft.finish(onCheck)} />
     <Row>
-      {!action.uncertain && <Button title="Vazgeç" disabled={action.busy} onPress={() => draft.discard(close)} />}
+      {!action.uncertain && <Button title="Vazgeç" disabled={action.busy} onPress={() => draft.discard(() => draft.finish(close))} />}
       <Button title={action.pending ? 'Kaydediliyor…' : 'Kaydet'} primary
-        disabled={locked || !name.trim() || !validPrice} onPress={() => action.run(async () => {
+        disabled={locked || !dirty || !name.trim() || !validPrice} onPress={() => action.run(async () => {
         const current_price = Number(price.trim().replace(',', '.'));
         const body = { name: name.trim(), current_price };
         if (service.service_id) await api(path + '/' + service.service_id, { method: 'PUT', body: { ...body, active } });
         else await api(path, { method: 'POST', body });
-        saved();
+        draft.finish(saved);
       })} />
     </Row>
   </Stack>;
