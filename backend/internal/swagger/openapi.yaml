@@ -460,6 +460,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Kimlik doğrulanamadı }
         '404': { description: İşletme bulunamadı veya üyelik gerekli }
+        '409': { description: Bu telefon numarası bu işletmede zaten kayıtlı }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/customers/{customerID}/visits:
     parameters:
@@ -869,6 +870,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: İşletme üyeliği, müşteri veya aktif hizmet bulunamadı }
+        '409': { description: Bu telefon numarası bu işletmede zaten kayıtlı }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/ai/customer-match:
     parameters:
@@ -958,7 +960,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
         '404': { description: Üyeye atanmış oturum, müşteri veya aktif hizmet bulunamadı }
-        '409': { description: Oturum artık beklemede değil }
+        '409': { description: Oturum artık beklemede değil veya müşteri telefonu işletmede kayıtlı }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss:
     parameters:
@@ -1097,6 +1099,7 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Kimlik doğrulanamadı }
         '404': { description: Kayıt bulunamadı veya erişim yok }
+        '409': { description: Bu telefon numarası bu işletmede zaten kayıtlı }
         '500': { $ref: '#/components/responses/ServerError' }
     delete:
       tags: [Customers]

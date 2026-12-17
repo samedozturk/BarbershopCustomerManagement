@@ -42,6 +42,8 @@ func (h *Handler) ChangeCustomer() http.Handler {
 		switch {
 		case errors.Is(err, pgx.ErrNoRows):
 			writeError(w, http.StatusNotFound, "customer not found or access required")
+		case IsDuplicatePhone(err):
+			writeError(w, http.StatusConflict, DuplicatePhoneMessage)
 		case err != nil:
 			slog.ErrorContext(r.Context(), "customer change failed", "business_id", businessID)
 			writeError(w, http.StatusInternalServerError, "could not change customer")

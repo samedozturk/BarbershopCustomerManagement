@@ -69,6 +69,8 @@ func writeCustomer(w http.ResponseWriter, r *http.Request, businessID int64, sta
 	switch {
 	case errors.Is(err, pgx.ErrNoRows):
 		writeError(w, http.StatusNotFound, "customer not found or access required")
+	case IsDuplicatePhone(err):
+		writeError(w, http.StatusConflict, DuplicatePhoneMessage)
 	case err != nil:
 		slog.ErrorContext(r.Context(), "customer request failed", "method", r.Method, "business_id", businessID)
 		writeError(w, http.StatusInternalServerError, "could not complete customer request")

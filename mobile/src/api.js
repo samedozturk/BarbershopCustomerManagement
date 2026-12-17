@@ -17,6 +17,8 @@ export function normalizeServer(value) {
   throw new Error('HTTP için yerel ağdaki bir IPv4 adresi kullanın. Diğer adresler HTTPS gerektirir.');
 }
 
+const duplicatePhone = 'Bu telefon numarası bu işletmede zaten kayıtlı';
+
 const errors = {
   400: 'Bilgileri kontrol edip tekrar deneyin.',
   401: 'E-posta veya parola geçersiz.',
@@ -69,11 +71,13 @@ export async function request(path, { method = 'GET', body, signal, token, expir
     if (response.status === 401 && token && !accountPasswordRejected && !signal?.aborted) expired?.();
     const retryAfter = response.status === 429 ? retryAfterSeconds(response.headers.get('Retry-After')) : 0;
     let message = errors[response.status] ?? 'Sunucu işlemi tamamlayamadı.';
-    if (accountPasswordRejected) message = 'Mevcut parola yanlış.';
+    const conflict = response.status === 409 ? (await response.json().catch(() => null))?.error : null;
+    if (conflict === duplicatePhone) message = duplicatePhone;
+    else if (accountPasswordRejected) message = 'Mevcut parola yanlış.';
     else if (response.status === 401 && token) message = 'Oturumunuz sona erdi. Tekrar giriş yapın.';
     else if (response.status === 429 && retryAfter > 0) message = `${retryAfter} saniye sonra tekrar deneyin.`;
     else if (response.status === 503 && path === '/auth/password/reset/request') message = 'Parola sıfırlama şu anda kullanılamıyor.';
-    throw Object.assign(new Error(message), { status: response.status, retryAfter });
+    throw Object.assign(new Error(message), { status: response.status, retryAfter, duplicatePhone: conflict === duplicatePhone });
   }
   if (response.status === 204) return undefined;
   try {

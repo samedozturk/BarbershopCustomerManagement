@@ -9,6 +9,7 @@ import (
 	"strconv"
 
 	"barbershop/internal/auth"
+	"barbershop/internal/customers"
 )
 
 type Handler struct{ service service }
@@ -37,6 +38,10 @@ func (h *Handler) CreateManualVisit() http.Handler {
 		}
 		if errors.Is(err, errNotFound) {
 			writeError(w, http.StatusNotFound, "customer or active service not found")
+			return
+		}
+		if customers.IsDuplicatePhone(err) {
+			writeError(w, http.StatusConflict, customers.DuplicatePhoneMessage)
 			return
 		}
 		if err != nil {
@@ -207,6 +212,10 @@ func (h *Handler) ConfirmSession() http.Handler {
 		}
 		if errors.Is(err, errNotPending) {
 			writeError(w, http.StatusConflict, "service session is no longer pending")
+			return
+		}
+		if customers.IsDuplicatePhone(err) {
+			writeError(w, http.StatusConflict, customers.DuplicatePhoneMessage)
 			return
 		}
 		if err != nil {

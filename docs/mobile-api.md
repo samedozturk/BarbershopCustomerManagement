@@ -107,3 +107,7 @@ Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanların
 Python tahmin komutları PostgreSQL'e sonuç yazar. Mobil uygulama yalnız Go API'sine bağlanır. Otomatik üretim için günlük yayın ve haftalık üretim/kapanış komutları sunucuda zamanlanır. İşletme kayıtlarının tamamlandığı saate göre kapanış ayarlanır. Yerel komutlar için [README'ye](../README.md) bak.
 
 Uygulama içi haftalık uyarılar `GET /api/businesses/{businessID}/alerts` ile listelenir ve `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` ile görüldü olarak işaretlenir. APNs/FCM cihaz kaydı ve push gönderimi sonraki aşamadadır.
+
+### Müşteri telefonu çakışması
+
+Aktif müşterilerde telefon, işletme içinde rakam dışı karakterler çıkarıldıktan sonra son 10 haneye göre tekildir. Boş telefonlar ve silinen profiller kısıta girmez. Profil oluşturma, profil güncelleme, manuel ziyaret ve oturum onayında yeni müşteri oluşturma çakışırsa API `409` ve `Bu telefon numarası bu işletmede zaten kayıtlı` mesajını döndürür. Mobil form açık kalır ve girilen değerler korunur. Oturumun artık beklemede olmaması ayrı bir `409` durumudur.

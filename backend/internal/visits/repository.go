@@ -211,7 +211,7 @@ func resolveCustomer(ctx context.Context, tx pgx.Tx, businessID, membershipID in
 		return customerID, err
 	}
 	var customerID int64
-	err := tx.QueryRow(ctx, `INSERT INTO customers (business_id, name, phone) VALUES ($1, $2, $3) RETURNING id`, businessID, input.NewCustomer.Name, input.NewCustomer.Phone).Scan(&customerID)
+	err := tx.QueryRow(ctx, `INSERT INTO customers (business_id, name, phone) VALUES ($1, $2, NULLIF($3::text, '')) RETURNING id`, businessID, input.NewCustomer.Name, input.NewCustomer.Phone).Scan(&customerID)
 	return customerID, err
 }
 

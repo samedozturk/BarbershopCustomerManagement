@@ -392,7 +392,7 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
           await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids } });
           draft.finish(() => done(session ? 'Hizmet oturumu onaylandı.' : 'Ziyaret kaydedildi.'));
         } catch (error) {
-          if (session && error.status === 409) { draft.finish(() => done(null)); return; }
+          if (session && error.status === 409 && !error.duplicatePhone) { draft.finish(() => done(null)); return; }
           throw error;
         }
       }

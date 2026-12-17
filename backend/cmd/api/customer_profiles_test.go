@@ -266,5 +266,15 @@ func TestCustomerProfiles(t *testing.T) {
 	readCandidates(foreignShop+"/customers/return-candidates", employee, 404)
 	readCandidates(candidates+"?horizon=15", owner, 400)
 	readCandidates(candidates+"?limit=51", owner, 400)
+	request("POST", customers, owner, `{"name":"Reused phone","phone":"+90 (555) 123 45 67"}`, 201)
+	request("POST", customers, owner, `{"name":"Duplicate","phone":"05551234567"}`, 409)
+	request("POST", foreignShop+"/customers", colleague, `{"name":"Independent","phone":"5551234567"}`, 201)
+	withoutPhone := request("POST", customers, owner, `{"name":"Empty phone","phone":" "}`, 201)
+	request("POST", customers, owner, `{"name":"No phone"}`, 201)
+	request("PUT", fmt.Sprintf("%s/%v", customers, withoutPhone["customer_id"]), owner,
+		`{"name":"Duplicate update","phone":"555 123 45 67"}`, 409)
+	request("POST", shop+"/visits", owner, fmt.Sprintf(
+		`{"new_customer":{"name":"Duplicate visit","phone":"555 123 45 67"},"service_ids":[%v]}`, service["service_id"]), 409)
 	request("DELETE", shop, owner, "", 204)
+	request("DELETE", foreignShop, colleague, "", 204)
 }
