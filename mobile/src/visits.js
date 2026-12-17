@@ -252,7 +252,7 @@ export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWork
 }
 
 function VisitList({ dataVersion, ...props }) {
-  return <PaginatedVisitList refreshKey={dataVersion} {...props} />;
+  return <PaginatedVisitList key={props.profile ? dataVersion : undefined} refreshKey={dataVersion} {...props} />;
 }
 
 const visitDayLabel = new Intl.DateTimeFormat('tr-TR', {
