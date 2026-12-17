@@ -1,5 +1,5 @@
-import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { ActivityIndicator, Alert, KeyboardAvoidingView, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import { ActivityIndicator, KeyboardAvoidingView, Modal, Platform, Pressable, RefreshControl, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { palettes, radius, space, type } from './theme';
 
@@ -270,11 +270,52 @@ export function useAction() {
   return { run, pending: busy, busy: busy || blocked, error, uncertain: Boolean(error?.uncertain), clearError: () => setError(null) };
 }
 
-export function confirm(title, message, action) {
-  Alert.alert(title, message, [
-    { text: 'Vazgeç', style: 'cancel' },
-    { text: 'Onayla', style: 'destructive', onPress: action },
-  ]);
+const Confirmation = createContext(null);
+
+export function useConfirm() {
+  return useContext(Confirmation);
+}
+
+export function ConfirmationProvider({ children }) {
+  const palette = useContext(Theme);
+  const [dialog, setDialog] = useState(null);
+  const pending = useRef(null);
+  const confirm = useCallback((title, message, action, options = {}) => {
+    if (pending.current) {
+      options.onCancel?.();
+      return;
+    }
+    const request = { title, message, action, ...options };
+    pending.current = request;
+    setDialog(request);
+  }, []);
+  function close(accepted) {
+    const request = pending.current;
+    if (!request) return;
+    pending.current = null;
+    setDialog(null);
+    if (accepted) request.action();
+    else request.onCancel?.();
+  }
+  return <Confirmation.Provider value={confirm}>
+    {children}
+    {dialog && <Modal transparent animationType="fade" onRequestClose={() => close(false)}>
+      <View style={styles.dialogOverlay} accessibilityViewIsModal onAccessibilityEscape={() => close(false)}>
+        <Pressable accessible={false} onPress={() => close(false)}
+          style={[StyleSheet.absoluteFill, { backgroundColor: palette.scrim }]} />
+        <View style={styles.dialogContent}>
+          <Box>
+            <Label bold size={type.section} accessibilityRole="header">{dialog.title}</Label>
+            <Label>{dialog.message}</Label>
+            <Row>
+              <Button title={dialog.cancelTitle ?? 'Vazgeç'} onPress={() => close(false)} />
+              <Button title={dialog.confirmTitle ?? 'Onayla'} danger onPress={() => close(true)} />
+            </Row>
+          </Box>
+        </View>
+      </View>
+    </Modal>}
+  </Confirmation.Provider>;
 }
 
 export function Pagination({ data, setPage }) {
@@ -287,6 +328,8 @@ export function Pagination({ data, setPage }) {
 }
 
 const styles = StyleSheet.create({
+  dialogOverlay: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: space.lg },
+  dialogContent: { width: '100%', maxWidth: 420 },
   fill: { flex: 1 },
   numeric: { fontVariant: ['tabular-nums'] },
   iconButton: { width: 48, height: 48, borderRadius: 24, alignItems: 'center', justifyContent: 'center' },

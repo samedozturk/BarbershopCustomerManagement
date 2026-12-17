@@ -5,7 +5,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAutoRefresh, useDraftGuard } from './navigation';
 import { formatPhone, addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
 import { ProbabilityChart } from './charts';
-import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 import { DateField } from './date-field';
 import { VisitDateTime } from './visit-date-time';
@@ -197,6 +197,7 @@ const returnStates = {
 };
 
 function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, refreshing, done, refreshWorkspace, dataVersion }) {
+  const confirm = useConfirm();
   const api = useContext(Api);
   const action = useAction();
   const path = prefix + '/customers/' + profile.customer_id;
@@ -302,6 +303,7 @@ function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, heade
 }
 
 function VisitCard({ visit, prefix, profile, go, removed }) {
+  const confirm = useConfirm();
   const api = useContext(Api);
   const palette = useContext(Theme);
   const action = useAction();
@@ -451,6 +453,7 @@ const visitFormStyles = StyleSheet.create({
 });
 
 export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWorkspace }) {
+  const confirm = useConfirm();
   const api = useContext(Api);
   const list = useLoad(prefix + '/service-sessions', dataVersion);
   useAutoRefresh(list);

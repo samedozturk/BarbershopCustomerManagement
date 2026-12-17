@@ -1,6 +1,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef } from 'react';
-import { Alert, AppState, BackHandler } from 'react-native';
+import { AppState, BackHandler } from 'react-native';
 import { useFocusEffect, useNavigation, usePreventRemove } from '@react-navigation/native';
+
+import { useConfirm } from './ui';
 
 const BackActions = createContext(null);
 
@@ -70,6 +72,7 @@ export function useAutoRefresh(...loads) {
 
 export function useDraftGuard(dirty, busy) {
   const navigation = useNavigation();
+  const confirm = useConfirm();
   const saved = useRef(false);
   const prompting = useRef(false);
 
@@ -81,10 +84,9 @@ export function useDraftGuard(dirty, busy) {
     }
     prompting.current = true;
     const dismiss = () => { prompting.current = false; };
-    Alert.alert('Değişiklikler kaydedilmedi', 'Bu ekrandaki değişiklikleri silmek istiyor musunuz?', [
-      { text: 'Düzenlemeye devam et', style: 'cancel', onPress: dismiss },
-      { text: 'Değişiklikleri sil', style: 'destructive', onPress: () => { dismiss(); leave(); } },
-    ], { cancelable: true, onDismiss: dismiss });
+    confirm('Değişiklikler kaydedilmedi', 'Bu ekrandaki değişiklikleri silmek istiyor musunuz?',
+      () => { dismiss(); leave(); },
+      { cancelTitle: 'Düzenlemeye devam et', confirmTitle: 'Değişiklikleri sil', onCancel: dismiss });
   }
 
   usePreventRemove(dirty || busy, ({ data }) => {

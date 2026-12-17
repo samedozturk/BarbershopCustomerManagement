@@ -3,10 +3,11 @@ import { Share, StyleSheet, View } from 'react-native';
 import { Account } from './account';
 import { useAutoRefresh, useDraftGuard } from './navigation';
 import { money, parseApiTime, time } from './api';
-import { ActionFeedback, Api, Banner, Box, Button, DangerAction, Divider, Feedback, Field, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, DangerAction, Divider, Feedback, Field, Label, NavigationRow, Result, Row, Screen, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
 
 export function Management({ prefix, owner, business, changeBusiness, signOut, openSettings, section, go, message, dataVersion }) {
+  const confirm = useConfirm();
   const api = useContext(Api);
   const deletion = useAction();
   if (section === 'management') return <Screen>
@@ -123,6 +124,7 @@ function ServiceForm({ service, path, close, saved, onCheck = saved }) {
 const invitationStatuses = { pending: 'Bekliyor', expired: 'Süresi doldu', revoked: 'İptal edildi' };
 
 function Team({ prefix }) {
+  const confirm = useConfirm();
   const api = useContext(Api);
   const employees = useLoad(prefix + '/employees');
   const invitations = useLoad(prefix + '/invitations');

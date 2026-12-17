@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { BrandMark, SoftEntrance } from './chrome';
 import { useBackAction, useRefreshOnForeground } from './navigation';
-import { ActionFeedback, Api, Banner, Box, Button, DangerAction, DangerList, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
+import { ActionFeedback, Api, Banner, Box, Button, DangerAction, DangerList, Divider, Feedback, Field, Label, Result, Row, Screen, ScreenHeader, Section, Stack, Theme, Title, useConfirm, useAction, useLoad } from './ui';
 import { radius, space } from './theme';
 
 export function SignIn({ signIn, themeButton, serverButton, notice, reduced }) {
@@ -192,6 +192,7 @@ const pickerStyles = StyleSheet.create({
 });
 
 export function Account({ business, signOut, openSettings, children }) {
+  const confirm = useConfirm();
   const api = useContext(Api);
   const action = useAction();
   const [deleting, setDeleting] = useState(false);

@@ -4,7 +4,7 @@ import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { BlurTargetView } from 'expo-blur';
 import * as SecureStore from 'expo-secure-store';
 import { defaultServer, normalizeServer, request } from './src/api';
-import { Api, Button, Feedback, Field, IconButton, Label, Loading, NavigationRow, Row, Screen, ScreenHeader, Section, Theme, useAction } from './src/ui';
+import { Api, Button, ConfirmationProvider, Feedback, Field, IconButton, Label, Loading, NavigationRow, Row, Screen, ScreenHeader, Section, Theme, useAction } from './src/ui';
 import { DrawerMenu, GlassOverlay, SoftEntrance, WorkspaceBar, useReduceMotion } from './src/chrome';
 import { palettes } from './src/theme';
 import { Account, BusinessPicker, SignIn } from './src/account';
@@ -219,6 +219,7 @@ function Application() {
   return <SafeAreaProvider>
     <Theme.Provider value={colors}>
       <Api.Provider value={api}>
+        <ConfirmationProvider>
         <BlurTargetView ref={blurTarget} style={{ flex: 1 }} accessibilityElementsHidden={overlayVisible}
           importantForAccessibility={overlayVisible ? 'no-hide-descendants' : 'auto'}>
           <SafeAreaView edges={business && token && !booting && !error ? ['left', 'right'] : undefined}
@@ -276,6 +277,7 @@ function Application() {
                   : sheet === 'account' ? <Screen><ScreenHeader title="Hesap" onBack={closeOverlay} />{account}</Screen> : null}
             </SoftEntrance>}
         </GlassOverlay>
+        </ConfirmationProvider>
       </Api.Provider>
     </Theme.Provider>
   </SafeAreaProvider>;
