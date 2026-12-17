@@ -16,6 +16,7 @@ BarbershopCustomerManagement/
 │   │   ├── services/                   # İşletme hizmet kataloğu ve fiyatları
 │   │   ├── visits/                     # Bekleyen hizmet oturumları ve ziyaret kayıtları
 │   │   ├── customers/                  # İnsan müşteri araması ve AI yüz adayı araması
+│   │   ├── notifications/              # Expo cihaz kaydı ve haftalık push gönderimi
 │   │   ├── health/handler.go           # Sağlık kontrolü HTTP endpoint'i
 │   │   ├── swagger/                    # OpenAPI tanımı ve Swagger UI sayfası
 │   │   ├── platform/database/          # PostgreSQL bağlantı havuzu ve ortak altyapı
@@ -60,18 +61,19 @@ Günlük müşteri tahmininin referans ölçümü şimdilik `analytics/` içinde
 - Aynı komutu yeniden çalıştırmak backend ve frontend'i yeniden başlatır. `./scripts/start.sh stop` uygulamaları durdurur. PostgreSQL ve verileri kalır.
 - İlk çalıştırmada mevcut şemadaki eski migration'lar tanınıp kaydedilir. Sonraki çalıştırmalarda yalnızca kayıtlı olmayan dosyalar uygulanır. Uygulanmış SQL dosyaları değiştirilmemeli.
 
-API isteklerini Postman'de denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Önce `Authentication / Register` isteğini çalıştır; yeni test hesabı ve token oluşturur. `Businesses / Create business (owner)` ile işletme oluşturup kullanıcıyı owner olarak ekle; ardından `List my businesses` isteğiyle üyeliklerini gör. Davet akışını `Create employee invitation`, `Register invited employee` ve `Accept invitation` istekleriyle dene. En sondaki `Cleanup (destructive)` grubu işletmeyi ve ilişkili verileri kalıcı olarak siler. Test parolasını Postman koleksiyon değişkenlerinden ayarla.
+Push token kaydı ve müşteri telefonu çakışması örneklerini denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Test hesabından aldığın Bearer token’ı ve ilgili test işletmesi, müşteri, hizmet ve oturum kimliklerini koleksiyon değişkenlerine gir.
 
 ### Haftalık push bildirimleri
 
-- Mobil geliştirme derlemesi veya imzalı Android APK, bir EAS projesine ve platform gönderim kimlik bilgilerine (Android FCM v1 ve `expo.android.googleServicesFile`, iOS APNs) bağlı olmalı. Proje kimliğini `mobile/.env` içinde `EXPO_PUBLIC_EAS_PROJECT_ID` ile veya Expo yapılandırmasında `extra.eas.projectId` ile tanımla. Kimlik tanımsızsa cihaz kaydı devre dışı kalır.
+- Expo Go ile push içermeyen akışları deneyebilirsin. Gerçek push için development build veya imzalı Android APK kullan. Derleme, bir EAS projesine ve platform gönderim kimlik bilgilerine (Android FCM v1 ve `expo.android.googleServicesFile`, iOS APNs) bağlı olmalı. Proje kimliğini `mobile/.env` içinde `EXPO_PUBLIC_EAS_PROJECT_ID` ile veya Expo yapılandırmasında `extra.eas.projectId` ile tanımla. Kimlik tanımsızsa cihaz kaydı devre dışı kalır.
 - Uygulamayı gerçek cihazda işletme sahibi hesabıyla aç ve bildirim izni ver. Bir haftalık tahmin kapanışında uyarı oluşursa, kayıtlı cihazlara bildirim gönderilir. Bildirime dokununca işletmenin Haftalık uyarılar ekranı açılır.
 - API runner'ının Expo Push API'sine (`https://exp.host/--/api/v2/push`) HTTPS erişimi gerekir. Expo projesinde ek push güvenliği etkinse backend `.env` dosyasına `EXPO_ACCESS_TOKEN` ekle; diğer kurulumlarda bu değer isteğe bağlıdır.
+- Bearer oturumuyla `POST /api/push-tokens` çağrısına `token` ve `platform` (`ios` veya `android`) gönder. `DELETE /api/push-tokens` yalnızca oturum sahibinin cihaz kaydını kaldırır ve gövdede `token` alır. Her iki uç başarılı olduğunda `204` döner.
 - Başarısız gönderimler gecikmeli olarak tekrar denenir. Expo yanıtlama makbuzları, platform sağlayıcısının teslimat durumunu izlemek ve artık kayıtlı olmayan cihazları temizlemek için sorgulanır.
 
 ### Telefon tekilliği migration'ı
 
-`015_unique_customer_phone.sql`, aynı işletmede aktif profillerin haneye indirgenmiş telefonlarının son 10 rakamını karşılaştırır. Çakışma varsa migration etkilenen işletme kimliklerini bildirir ve işlem geri alınır. Operatör çakışan profilleri gözden geçirip düzeltince migration yeniden çalıştırılabilir. Telefonu boş ve silinmiş profiller tekillik kısıtı dışındadır.
+`015_unique_customer_phone.sql`, aynı işletmede aktif profillerin haneye indirgenmiş telefonlarının son 10 rakamını karşılaştırır. Çakışma varsa migration etkilenen işletme kimliklerini bildirir ve işlem geri alınır. Operatör çakışan profilleri gözden geçirip düzeltince migration yeniden çalıştırılabilir. Telefonu boş ve silinmiş profiller tekillik kısıtı dışındadır. Müşteri oluşturma, profil güncelleme, ziyaret oluşturma ve oturum onaylama sırasında aktif bir telefon çakışırsa API `409` ve `Bu telefon numarası bu işletmede zaten kayıtlı` mesajını döndürür. Mobil form girilen değerleri korur.
 
 API uçlarını Swagger UI ile inceleyip denemek için backend çalışırken `http://localhost:8080/swagger/` adresini aç. OpenAPI tanımı `backend/internal/swagger/openapi.yaml` dosyasındadır. Swagger UI arayüzü CDN'den yüklendiği için sayfanın arayüzü internet bağlantısı gerektirir.
 
@@ -102,7 +104,7 @@ npm ci
 npm start
 ```
 
-Expo SDK 58 ile uyumlu Expo Go kullan. Android emülatöründe API aynı bilgisayarda çalışıyorsa `EXPO_PUBLIC_API_URL=http://10.0.2.2:8080` kullan. iOS simülatöründe `http://localhost:8080`, fiziksel cihazda aynı ağdaki API bilgisayarının IP adresini ve portunu kullan. Üretimde HTTPS adresi kullan. `.env` dosyasını değiştirdiğinde Expo'yu yeniden başlat. Uygulama içinde sunucu adresini **Yönetim → Ayarlar** üzerinden de değiştirebilirsin.
+Push içermeyen akışları Expo SDK 58 ile uyumlu Expo Go’da deneyebilirsin. Gerçek push kurulumu için yukarıdaki Haftalık push bildirimleri bölümünü izle. Android emülatöründe API aynı bilgisayarda çalışıyorsa `EXPO_PUBLIC_API_URL=http://10.0.2.2:8080` kullan. iOS simülatöründe `http://localhost:8080`, fiziksel cihazda aynı ağdaki API bilgisayarının IP adresini ve portunu kullan. Üretimde HTTPS adresi kullan. `.env` dosyasını değiştirdiğinde Expo'yu yeniden başlat. Uygulama içinde sunucu adresini **Yönetim → Ayarlar** üzerinden de değiştirebilirsin.
 
 İlk akış giriş, işletme seçimi, özet ve manuel ziyaret kaydıdır. Hizmet kataloğu, müşteri ve ziyaret geçmişi, ekip, davetler, hesap, istatistikler ve tahminler uygulama içinde bulunur. Açık ve koyu tema arasında giriş veya hesap ekranından geçiş yapabilirsin. Kamera entegrasyonu sonraki aşamada geliştirilecek.
 
@@ -132,7 +134,7 @@ analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.p
 (cd mobile && npm test && npx expo-doctor && npx expo export --platform android --platform ios)
 ```
 
-Backend entegrasyon testleri için migration’ları ayrı bir PostgreSQL/pgvector test veritabanına uygula ve `BARBERSHOP_TEST_DATABASE_URL` değişkenini bu veritabanına ayarla. Mobil API örnekleri yerel `postman/MobileVisits.postman_collection.json` dosyasındadır.
+Backend entegrasyon testleri için migration’ları ayrı bir PostgreSQL/pgvector test veritabanına uygula ve `BARBERSHOP_TEST_DATABASE_URL` değişkenini bu veritabanına ayarla. Mobil API örnekleri yerel `postman/Barbershop.postman_collection.json` dosyasındadır.
 
 ### Gelir özeti
 

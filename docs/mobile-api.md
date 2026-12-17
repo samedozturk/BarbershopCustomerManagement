@@ -52,7 +52,7 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Atanmış üye müşteriyi ve hizmetleri seçer. Ziyaret ve gelir aynı üyeye yazılır. |
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Atanmış üye yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
 
-Müşteri bağımsız olarak, ziyaret oluştururken veya oturum onaylanırken eklenebilir. Profil ekranı müşteriyi kimliğiyle alır ve ziyaret geçmişini ayrıca yükler. Başarılı oturum onayı Özet’e döner. Onayda `409` gelirse bekleyen liste yenilenir. Görüntü işleme oturumunda ziyaret zamanı oturumun bitiş saatinden gelir. Gün içi yoğunluk tahmini kayıtlı `visited_at` saatini kullanır.
+Müşteri bağımsız olarak, ziyaret oluştururken veya oturum onaylanırken eklenebilir. Profil ekranı müşteriyi kimliğiyle alır ve ziyaret geçmişini ayrıca yükler. Başarılı oturum onayı Özet’e döner. Oturum artık beklemede değilse `409` gelir ve bekleyen liste yenilenir. Yeni müşterinin telefonu aynı işletmede kayıtlıysa `409` ile telefon çakışması gösterilir, form açık kalır ve girilen değerler korunur. Görüntü işleme oturumunda ziyaret zamanı oturumun bitiş saatinden gelir. Gün içi yoğunluk tahmini kayıtlı `visited_at` saatini kullanır.
 
 ## Özet ve tahmin ekranları
 
@@ -90,7 +90,7 @@ Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanların
 - Yetkili uçlara `Authorization: Bearer <token>` ekle. Mobilde tokenı güvenli depoda sakla. Tokenı, davet kodunu ve kişisel müşteri verisini günlüklerde veya hata raporlarında paylaşma. Çıkışta yerel oturumu temizle. Token yenileme ucu henüz yok.
 - İşletme değişince önceki işletmenin ekran verisini temizle ve yeni işletme kimliğiyle yükle. `owner` işlemlerini rol bilgisine göre göster. Nihai yetki kontrolü her zaman backend'e aittir.
 - Sayfalı uçlarda `page` varsayılanı 1, `page_size` varsayılanı 20, üst sınırı 50. Yanıt `items`, `page`, `page_size` ve `total` alanlarını içerir. Arama veya işletme değişince ilk sayfaya dön.
-- `204` yanıtında JSON ayrıştırma. `400` form hatası, `401` yeniden giriş, `403` yetki eksikliği, `404` bulunamayan kaynak veya erişim eksikliği için ayrı durumlar göster. `409` çatışmada güncel veriyi al. Davette `410` için yeni davet iste. `429` durumunda `Retry-After` başlığındaki saniyeye uy.
+- `204` yanıtında JSON ayrıştırma. `400` form hatası, `401` yeniden giriş, `403` yetki eksikliği, `404` bulunamayan kaynak veya erişim eksikliği için ayrı durumlar göster. `409` yanıtını uç ve hata mesajına göre işle. Telefon çakışmasında formu açık tut, artık beklemede olmayan oturumda listeyi yenile. Davette `410` için yeni davet iste. `429` durumunda `Retry-After` başlığındaki saniyeye uy.
 - Mobil rapor tarihleri ve ziyaret saatleri İstanbul saat dilimine göre yorumlanır. Raporlarda bitiş günü hariçtir. Zaman damgası isteyen uçlara İstanbul saat dilimi ofsetiyle RFC3339 değer gönderilir. Geçersiz takvim tarihleri formda reddedilir.
 - Hesap silmede aktif çalışanlar nedeniyle `409` gelebilir. Parola sıfırlama isteğindeki `202` hesabın var olup olmadığını açıklamaz. Kod 15 dakika geçerlidir. Sıfırlama eski tokenları geçersiz kılar.
 - Ziyaret veya hizmet kaydı gönderilirken kaydet düğmesini beklemeye al. Bağlantı kesilip sonuç belirsiz kalırsa otomatik tekrar göndermeden önce listeyi yenile. Mevcut kayıt uçlarında istemci tekrar anahtarı yok.
@@ -106,7 +106,7 @@ Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanların
 
 Python tahmin komutları PostgreSQL'e sonuç yazar. Mobil uygulama yalnız Go API'sine bağlanır. Otomatik üretim için günlük yayın ve haftalık üretim/kapanış komutları sunucuda zamanlanır. İşletme kayıtlarının tamamlandığı saate göre kapanış ayarlanır. Yerel komutlar için [README'ye](../README.md) bak.
 
-Uygulama içi haftalık uyarılar `GET /api/businesses/{businessID}/alerts` ile listelenir ve `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` ile görüldü olarak işaretlenir. APNs/FCM cihaz kaydı ve push gönderimi sonraki aşamadadır.
+Uygulama içi haftalık uyarılar `GET /api/businesses/{businessID}/alerts` ile listelenir ve `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` ile görüldü olarak işaretlenir. Expo cihaz kaydı ve push gönderimi için aşağıdaki Haftalık uyarı bildirimleri bölümüne bak.
 
 ### Müşteri telefonu çakışması
 
