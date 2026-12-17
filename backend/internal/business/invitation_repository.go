@@ -38,7 +38,7 @@ func (r invitationRepository) list(ctx context.Context, businessID, userID int64
 			AND m.user_id = i.accepted_by_user_id AND m.role = 'employee'
 		LEFT JOIN users u ON u.id = m.user_id AND u.deleted_at IS NULL
 		WHERE i.business_id = $1 AND i.revoked_at IS NULL
-		ORDER BY i.created_at DESC, i.id DESC`, businessID)
+		ORDER BY (i.accepted_at IS NOT NULL), COALESCE(i.accepted_at, i.created_at) DESC, i.id DESC`, businessID)
 	if err != nil {
 		return nil, err
 	}

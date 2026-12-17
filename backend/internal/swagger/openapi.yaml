@@ -273,13 +273,13 @@ paths:
         schema: { type: integer, format: int64 }
     get:
       tags: [Invitations]
-      summary: Owner'ın kabul edilmemiş davetlerini listeler
-      description: İptal edilen davetler hariçtir. Kabul edilen davetler kullanım zamanı ve varsa çalışan bilgisiyle döner. Davet kodu yanıtta bulunmaz.
+      summary: İptal edilmemiş bekleyen, süresi dolmuş ve kabul edilmiş davetleri listeler
+      description: İptal edilen davetler hariçtir. Kabul edilen davetler kullanım zamanı ve varsa çalışan bilgisiyle döner. Kabul edilmemiş davetler oluşturulma zamanına, kabul edilenler kullanım zamanına göre yeniden eskiye sıralanır. Davet kodu yanıtta bulunmaz.
       security:
         - bearerAuth: []
       responses:
         '200':
-          description: Kabul edilmemiş davetler
+          description: İptal edilmemiş davetler
           content:
             application/json:
               schema:

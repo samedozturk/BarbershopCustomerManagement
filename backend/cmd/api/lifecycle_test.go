@@ -74,8 +74,10 @@ func TestRecordLifecycle(t *testing.T) {
 	accept := func(token, code string, status int) {
 		request("POST", "/invitations/accept", token, fmt.Sprintf(`{"token":%q}`, code), status)
 	}
-	accept(clerk, invite(), 200)
-	accept(other, invite(), 200)
+	firstInvite := request("POST", shop+"/invitations", owner, "", 201)
+	secondInvite := request("POST", shop+"/invitations", owner, "", 201)
+	accept(other, secondInvite["token"].(string), 200)
+	accept(clerk, firstInvite["token"].(string), 200)
 	request("GET", shop+"/employees", owner, "", 200)
 	request("GET", shop+"/employees", clerk, "", 404)
 	request("DELETE", "/auth/me", owner, password, 409)
@@ -83,6 +85,7 @@ func TestRecordLifecycle(t *testing.T) {
 	revoked := request("POST", shop+"/invitations", owner, "", 201)
 	request("DELETE", fmt.Sprintf("%s/invitations/%v", shop, revoked["invitation_id"]), owner, "", 204)
 	accept(clerk, revoked["token"].(string), 410)
+	olderPending := request("POST", shop+"/invitations", owner, "", 201)
 	pending := request("POST", shop+"/invitations", owner, "", 201)
 	request("GET", shop+"/invitations", clerk, "", 403)
 	req := httptest.NewRequest("GET", "/api"+shop+"/invitations", nil)
@@ -98,14 +101,18 @@ func TestRecordLifecycle(t *testing.T) {
 			Email        string `json:"email"`
 		} `json:"employee"`
 	}
-	if err := json.Unmarshal(rec.Body.Bytes(), &invitations); rec.Code != 200 || err != nil || len(invitations) != 3 {
-		t.Fatalf("expected one pending and two accepted invitations, HTTP %d, count %d, %v", rec.Code, len(invitations), err)
+	if err := json.Unmarshal(rec.Body.Bytes(), &invitations); rec.Code != 200 || err != nil || len(invitations) != 4 {
+		t.Fatalf("expected two pending and two accepted invitations, HTTP %d, count %d, %v", rec.Code, len(invitations), err)
 	}
 	if invitations[0].ID != int64(pending["invitation_id"].(float64)) || invitations[0].Status != "pending" ||
 		invitations[0].Employee != nil || invitations[0].AcceptedAt != nil ||
-		invitations[1].Status != "accepted" || invitations[2].Status != "accepted" ||
-		invitations[2].AcceptedAt == nil || invitations[2].Employee == nil ||
-		invitations[2].Employee.MembershipID < 1 || invitations[2].Employee.Email != email {
+		invitations[1].ID != int64(olderPending["invitation_id"].(float64)) || invitations[1].Status != "pending" ||
+		invitations[2].Status != "accepted" || invitations[3].Status != "accepted" ||
+		invitations[2].ID != int64(firstInvite["invitation_id"].(float64)) ||
+		invitations[3].ID != int64(secondInvite["invitation_id"].(float64)) ||
+		invitations[2].AcceptedAt == nil || invitations[3].AcceptedAt == nil ||
+		!invitations[2].AcceptedAt.After(*invitations[3].AcceptedAt) ||
+		invitations[2].Employee == nil || invitations[2].Employee.MembershipID < 1 || invitations[2].Employee.Email != email {
 		t.Fatal("invitation order or accepted employee details are incorrect")
 	}
 	if strings.Contains(rec.Body.String(), pending["token"].(string)) {

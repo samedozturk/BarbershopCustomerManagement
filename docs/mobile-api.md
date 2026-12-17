@@ -22,7 +22,7 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 | [x] | `DELETE /api/businesses/{businessID}` | Sahip için işletme silme onayı. İşletmenin ilişkili verileri kalıcı silinir. |
 | [x] | `GET /api/businesses/{businessID}/employees` | Sahip için ekip listesi. Erişim kapatırken `membership_id` kullan. |
 | [x] | `DELETE /api/businesses/{businessID}/employees/{membershipID}` | Sahip çalışan erişimini kapatır. Geçmiş ziyaretler korunur. |
-| [x] | `GET /api/businesses/{businessID}/invitations` | Sahip bekleyen, süresi dolmuş ve kullanılmış davetleri en yeniden eskiye görür. Kullanılmış davet `accepted_at` ve erişilebilir çalışan için `employee` alanı taşır. İptal edilen davet listede yer almaz. |
+| [x] | `GET /api/businesses/{businessID}/invitations` | Sahip bekleyen ve süresi dolmuş davetleri oluşturulma zamanına göre en yeniden eskiye görür. Kullanılmış davetler bunların ardından kullanım zamanına göre en yeniden eskiye sıralanır. Kullanılmış davet `accepted_at` ve erişilebilir çalışan için `employee` alanı taşır. İptal edilen davet listede yer almaz. |
 | [x] | `POST /api/businesses/{businessID}/invitations` | Sahip, 72 saat geçerli tek kullanımlık davet çıkarır. `token` oluşturma yanıtında gelir. |
 | [x] | `DELETE /api/businesses/{businessID}/invitations/{invitationID}` | Sahip kullanılmamış daveti iptal eder. |
 | [x] | `POST /api/invitations/accept` | Giriş yapmış kişi davet `token`ını gönderir. Başarıda işletme listesini yenile. |

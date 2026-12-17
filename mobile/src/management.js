@@ -1,5 +1,6 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { Share, StyleSheet, View } from 'react-native';
+import { Pressable, Share, StyleSheet, View } from 'react-native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { Account } from './account';
 import { useAutoRefresh, useDraftGuard } from './navigation';
 import { money, parseApiTime, time } from './api';
@@ -124,6 +125,7 @@ function ServiceForm({ service, path, close, saved, onCheck = saved }) {
 const invitationStatuses = { pending: 'Bekliyor', expired: 'Süresi doldu', accepted: 'Kullanıldı' };
 
 function Team({ prefix }) {
+  const palette = useContext(Theme);
   const confirm = useConfirm();
   const api = useContext(Api);
   const employees = useLoad(prefix + '/employees');
@@ -135,6 +137,7 @@ function Team({ prefix }) {
   const [issued, setIssued] = useState({});
   const [latestCreated, setLatestCreated] = useState(null);
   const [revoked, setRevoked] = useState(new Set());
+  const [expandedInvite, setExpandedInvite] = useState(null);
   const visibleInvites = (invitations.data ?? []).filter(invite => invite.status !== 'revoked' && !revoked.has(invite.invitation_id));
   const latestAccepted = new Map();
   for (const invite of visibleInvites) {
@@ -173,35 +176,43 @@ function Team({ prefix }) {
     const memberID = invite.employee?.membership_id;
     const canRemove = memberID != null && latestAccepted.get(memberID)?.invitation_id === invite.invitation_id
       && employees.data?.some(employee => employee.membership_id === memberID);
+    const expanded = expandedInvite === invite.invitation_id;
     return <Box key={invite.invitation_id}>
-      <View style={styles.cardHeader}>
-        <Label style={styles.cardTitle} bold>{token ? 'Davet kodu' : 'Davet'}</Label>
+      <Pressable accessibilityRole="button" accessibilityState={{ expanded }} style={styles.cardHeader}
+        onPress={() => setExpandedInvite(expanded ? null : invite.invitation_id)}>
+        <View style={styles.cardTitle}>
+          <Label bold>{token ? 'Davet kodu' : 'Davet'}</Label>
+          {invite.created_at && <Label muted size={type.caption}>{time(invite.created_at)}</Label>}
+        </View>
         <StatusBadge active={status === 'pending' || status === 'accepted'}>{invitationStatuses[status] ?? status}</StatusBadge>
-      </View>
-      {token && <Label bold numeric selectable>{token}</Label>}
-      {status === 'accepted' ? <>
-        <Label bold>{invite.employee?.email ?? 'Hesap bilgisi mevcut değil'}</Label>
-        <Label muted>Kullanım zamanı · {time(invite.accepted_at)}</Label>
-        {canRemove && removeEmployee(memberID)}
-      </> : <Label muted>Geçerlilik · {time(invite.expires_at)}</Label>}
-      {status === 'pending' && <Row>
-        {token && <Button title="Kodu paylaş" disabled={shareAction.busy || inviteAction.busy || inviteAction.uncertain}
-          onPress={() => shareAction.run(() => Share.share({ message: token }))} />}
-        <Button title="Daveti iptal et" danger disabled={inviteAction.busy || inviteAction.uncertain || invitations.loading} onPress={() => confirm(
-          'Daveti iptal et', 'Bu davet koduyla işletmeye katılmak artık mümkün olmayacak.',
-          () => inviteAction.run(async () => {
-            await api(prefix + '/invitations/' + invite.invitation_id, { method: 'DELETE' });
-            setRevoked(previous => new Set([...previous, invite.invitation_id]));
-            setIssued(previous => {
-              const remaining = { ...previous };
-              delete remaining[invite.invitation_id];
-              return remaining;
-            });
-            setLatestCreated(previous => previous?.invitation_id === invite.invitation_id ? null : previous);
-            invitations.reload();
-          }),
-        )} />
-      </Row>}
+        <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={17} color={palette.muted} accessible={false} />
+      </Pressable>
+      {expanded && <>
+        {token && <Label bold numeric selectable>{token}</Label>}
+        {status === 'accepted' ? <>
+          <Label bold>{invite.employee?.email ?? 'Hesap bilgisi mevcut değil'}</Label>
+          <Label muted>Kullanım zamanı · {time(invite.accepted_at)}</Label>
+          {canRemove && removeEmployee(memberID)}
+        </> : <Label muted>Geçerlilik · {time(invite.expires_at)}</Label>}
+        {status === 'pending' && <Row>
+          {token && <Button title="Kodu paylaş" disabled={shareAction.busy || inviteAction.busy || inviteAction.uncertain}
+            onPress={() => shareAction.run(() => Share.share({ message: token }))} />}
+          <Button title="Daveti iptal et" danger disabled={inviteAction.busy || inviteAction.uncertain || invitations.loading} onPress={() => confirm(
+            'Daveti iptal et', 'Bu davet koduyla işletmeye katılmak artık mümkün olmayacak.',
+            () => inviteAction.run(async () => {
+              await api(prefix + '/invitations/' + invite.invitation_id, { method: 'DELETE' });
+              setRevoked(previous => new Set([...previous, invite.invitation_id]));
+              setIssued(previous => {
+                const remaining = { ...previous };
+                delete remaining[invite.invitation_id];
+                return remaining;
+              });
+              setLatestCreated(previous => previous?.invitation_id === invite.invitation_id ? null : previous);
+              invitations.reload();
+            }),
+          )} />
+        </Row>}
+      </>}
     </Box>;
   }
 
