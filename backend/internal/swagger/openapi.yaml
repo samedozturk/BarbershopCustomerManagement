@@ -876,6 +876,12 @@ paths:
       summary: İşletmenin ziyaret geçmişini sayfalı listeler
       description: Her ziyareti, hizmetlerini ve toplam tutarını döner. Çağıran kullanıcı işletme üyesi olmalıdır. Ziyaret geçmişi işletme sahibine tüm ziyaretleri, çalışana yalnızca kendi ziyaretlerini gösterir.
       security: [{ bearerAuth: [] }]
+      parameters:
+        - name: date
+          in: query
+          schema: { type: string, format: date }
+          description: İstanbul saatine göre seçilen günün başlangıcı dahil, ertesi günün başlangıcı hariçtir. Sayfalama ve toplam filtrelenen ziyaretleri kullanır.
+          example: '2026-12-17'
       responses:
         '200':
           description: Ziyaret geçmişi

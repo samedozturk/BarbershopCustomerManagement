@@ -140,6 +140,30 @@ func TestVisitStatistics(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	visits := fmt.Sprintf("/businesses/%d/visits", businessID)
+	request("GET", visits+"?date=2026-02-30", "", owner.Token, 400)
+	request("GET", visits+"?date=", "", owner.Token, 400)
+	request("GET", visits+"?date=2026-03-03", "", formerEmployee.Token, 404)
+	for _, tc := range []struct {
+		day, token string
+		total      int
+	}{
+		{"2026-03-03", owner.Token, 2},
+		{"2026-03-03", employee.Token, 0},
+		{"2026-03-01", employee.Token, 1},
+		{"2026-03-04", owner.Token, 0}, // midnight belongs to March 5; cancelled visit is excluded
+		{"2026-03-05", owner.Token, 1},
+	} {
+		var page struct {
+			Total int               `json:"total"`
+			Items []json.RawMessage `json:"items"`
+		}
+		body := request("GET", visits+"?date="+tc.day+"&page_size=1", "", tc.token, 200)
+		if err := json.Unmarshal(body, &page); err != nil || page.Total != tc.total || len(page.Items) != min(1, tc.total) {
+			t.Fatalf("filtered visit page for %s: total %d, items %d, %v", tc.day, page.Total, len(page.Items), err)
+		}
+	}
+
 	path := fmt.Sprintf("/businesses/%d/visit-statistics", businessID)
 	period := "?from=2026-03-01&to=2026-03-05"
 	comparison := "&compare_from=2026-01-01&compare_to=2026-02-01"

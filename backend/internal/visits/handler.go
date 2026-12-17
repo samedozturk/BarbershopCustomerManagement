@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"time"
 
 	"barbershop/internal/auth"
 	"barbershop/internal/customers"
@@ -81,7 +82,19 @@ func (h *Handler) listVisits(customerSpecific bool) http.Handler {
 			}
 			customerID = &id
 		}
-		items, err := h.service.listVisits(r.Context(), businessID, userID, customerID, page, pageSize)
+		var day *string
+		if dates, present := r.URL.Query()["date"]; !customerSpecific && present {
+			if len(dates) != 1 || len(dates[0]) != len(time.DateOnly) {
+				writeError(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
+				return
+			}
+			if date, err := time.Parse(time.DateOnly, dates[0]); err != nil || date.Year() < 1 {
+				writeError(w, http.StatusBadRequest, "date must be YYYY-MM-DD")
+				return
+			}
+			day = &dates[0]
+		}
+		items, err := h.service.listVisits(r.Context(), businessID, userID, customerID, page, pageSize, day)
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
 			return

@@ -1,9 +1,9 @@
 import React, { useContext, useEffect, useState } from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
-import DateTimePicker, { DateTimePickerAndroid } from '@react-native-community/datetimepicker';
+import { StyleSheet, View } from 'react-native';
+import { DateField } from './date-field';
 import { recordDiagnostic } from './diagnostics';
 import { useAutoRefresh } from './navigation';
-import { addDays, istanbulDateTime, money, query, time, today, validDayRange, weekStart } from './api';
+import { addDays, money, query, time, today, validDayRange, weekStart } from './api';
 import { BarChart, ForecastBand, TrendChart } from './charts';
 import { Banner, Box, Button, Chip, Divider, EmptyState, Feedback, Label, Pagination, Result, Row, Screen, Section, Stack, StatCard, Theme, Title, useLoad } from './ui';
 import { ReturnCandidates, segmentLabels } from './visits';
@@ -16,22 +16,6 @@ const share = (value, total) => total > 0 ? ' · ' + shareFormatter.format(value
 const cents = value => money(value / 100);
 const memberName = member => member.email ?? (member.membership_id == null ? 'Atanmamış' : 'Silinmiş hesap');
 const predictionEmpty = <EmptyState>Bu tarih için tahmin bulunmuyor. Ziyaret verisi biriktikçe tahminler hazırlanır.</EmptyState>;
-
-function DateField({ label, value, onChange }) {
-  const options = {
-    mode: 'date',
-    value: new Date(istanbulDateTime(value || today())),
-    timeZoneName: 'Europe/Istanbul',
-    onValueChange: (_, date) => onChange(today(date)),
-  };
-  return <Stack>
-    <Label bold size={14}>{label}</Label>
-    <Row>{Platform.OS === 'android'
-      ? <Button title={value || 'Tarih seç'} accessibilityLabel={label} onPress={() => DateTimePickerAndroid.open(options)} />
-      : <DateTimePicker {...options} display="compact" locale="tr-TR" accessibilityLabel={label} />}
-    </Row>
-  </Stack>;
-}
 
 export function Reports({ prefix, owner, message, go, dataVersion }) {
   const palette = useContext(Theme);

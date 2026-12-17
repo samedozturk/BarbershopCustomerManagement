@@ -7,6 +7,7 @@ import { formatPhone, addDays, istanbulDateTime, money, query, time, today, visi
 import { ProbabilityChart } from './charts';
 import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
+import { DateField } from './date-field';
 import { VisitDateTime } from './visit-date-time';
 
 function phoneDigits(input) {
@@ -243,10 +244,15 @@ const customerStyles = StyleSheet.create({
 });
 
 export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWorkspace }) {
-  return <VisitList prefix={prefix} path={prefix + '/visits'} go={go} dataVersion={dataVersion}
+  const [date, setDate] = useState('');
+  return <VisitList key={date} date={date} prefix={prefix} path={prefix + '/visits'} go={go} dataVersion={dataVersion}
     refreshWorkspace={refreshWorkspace} shortcut={shortcut} header={<>
     <Title>Ziyaretler</Title>
     <Banner message={message} />
+    <Row>
+      <DateField label="Ziyaret günü" value={date} onChange={setDate} />
+      {date && <Button title="Tüm günler" variant="ghost" onPress={() => setDate('')} />}
+    </Row>
   </>} />;
 }
 
@@ -258,9 +264,9 @@ const visitDayLabel = new Intl.DateTimeFormat('tr-TR', {
   timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric',
 });
 
-function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut, refreshKey = 0 }) {
+function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut, date, refreshKey = 0 }) {
   const [pagination, setPagination] = useState({ page: 1, previous: [] });
-  const list = useLoad(path + '?' + query({ page: pagination.page, page_size: 20 }), refreshKey);
+  const list = useLoad(path + '?' + query({ page: pagination.page, page_size: 20, date }), refreshKey);
   useAutoRefresh(list);
   const visits = [...new Map([...pagination.previous, ...(list.data?.items ?? [])]
     .map(visit => [visit.visit_id, visit])).values()];
@@ -285,7 +291,7 @@ function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, heade
         }} />
       </React.Fragment>;
     })}
-    <Result load={list} empty={visits.length ? undefined : 'Henüz ziyaret kaydı yok.'}>{data =>
+    <Result load={list} empty={visits.length ? undefined : date ? 'Seçilen günde ziyaret kaydı yok.' : 'Henüz ziyaret kaydı yok.'}>{data =>
       data.page * data.page_size < data.total && <Row>
         <Button title="Daha fazla yükle" disabled={list.loading}
           onPress={() => setPagination({ page: data.page + 1, previous: visits })} />

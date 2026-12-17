@@ -117,3 +117,5 @@ Aktif müşterilerde telefon, işletme içinde rakam dışı karakterler çıkar
 - `POST /push-tokens` Bearer oturumuyla `{"token":"ExponentPushToken[...]","platform":"ios"}` alır ve `204` döndürür. Platform `ios` veya `android` olmalıdır. Aynı token yeni hesapla kaydedilirse cihaz yeni hesaba bağlanır.
 - `DELETE /push-tokens` Bearer oturumuyla `{"token":"ExponentPushToken[...]"}` alır. Yalnızca oturum hesabının kaydını kaldırır ve kayıt olmasa da `204` döndürür.
 - En az bir işletmede sahip rolü olan kullanıcıya izin sorulur. Bildirim tıklamasında işletme için sahip erişimi doğrulanır, ardından Haftalık uyarılar açılır. İzin reddedildiğinde uygulama içi uyarılar kullanılabilir.
+
+Ziyaretler ekranında isteğe bağlı `date=YYYY-MM-DD` filtresi İstanbul takvimindeki tek günü kapsar. Gün başlangıcı dahil, ertesi günün başlangıcı hariçtir. Geçersiz tarih `400` döndürür. `total` ve sayfalama yalnızca seçili güne ve oturumun üye kapsamına uyan kayıtları kullanır.

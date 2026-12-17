@@ -62,7 +62,7 @@ type visitHistoryPage struct {
 
 type repository struct{ db store }
 
-func (r repository) listVisits(ctx context.Context, businessID, userID int64, customerID *int64, page, pageSize int64) (visitHistoryPage, error) {
+func (r repository) listVisits(ctx context.Context, businessID, userID int64, customerID *int64, page, pageSize int64, day *string) (visitHistoryPage, error) {
 	result := visitHistoryPage{Items: []visitHistoryItem{}, Page: page, PageSize: pageSize}
 	var memberID int64
 	var role string
@@ -86,7 +86,15 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 			return result, errNotFound
 		}
 	}
-	if err := r.db.QueryRow(ctx, `SELECT count(*) FROM visits WHERE business_id = $1 AND cancelled_at IS NULL AND ($2::bigint IS NULL OR customer_id = $2) AND ($3 = 'owner' OR employee_membership_id = $4)`, businessID, customerID, role, memberID).Scan(&result.Total); err != nil {
+	// Share the scope between the count and the page so filters affect both.
+	const scope = `v.business_id = $1 AND v.cancelled_at IS NULL
+		AND ($2::bigint IS NULL OR v.customer_id = $2)
+		AND ($3 = 'owner' OR v.employee_membership_id = $4::bigint)
+		AND ($5::text IS NULL OR (
+			v.visited_at >= ($5::date::timestamp AT TIME ZONE 'Europe/Istanbul')
+			AND v.visited_at < (($5::date + 1)::timestamp AT TIME ZONE 'Europe/Istanbul')))`
+	if err := r.db.QueryRow(ctx, `SELECT count(*) FROM visits v WHERE `+scope,
+		businessID, customerID, role, memberID, day).Scan(&result.Total); err != nil {
 		return result, err
 	}
 	offset := (page - 1) * pageSize
@@ -94,17 +102,16 @@ func (r repository) listVisits(ctx context.Context, businessID, userID int64, cu
 		SELECT v.id, c.id, c.name, v.visited_at::text,
 		       COALESCE(SUM(vs.price), 0)::text,
 		       COALESCE(json_agg(json_build_object('service_id', s.id, 'name', s.name, 'price', vs.price::text) ORDER BY s.id) FILTER (WHERE s.id IS NOT NULL), '[]'::json)::text,
-		       ($5 = 'owner' OR v.employee_membership_id IS NOT DISTINCT FROM $6::bigint),
-		       (v.employee_membership_id IS NOT DISTINCT FROM $6::bigint AND c.deleted_at IS NULL)
+		       ($3 = 'owner' OR v.employee_membership_id IS NOT DISTINCT FROM $4::bigint),
+		       (v.employee_membership_id IS NOT DISTINCT FROM $4::bigint AND c.deleted_at IS NULL)
 		FROM visits v
 		JOIN customers c ON c.business_id = v.business_id AND c.id = v.customer_id
 		LEFT JOIN visit_services vs ON vs.business_id = v.business_id AND vs.visit_id = v.id
 		LEFT JOIN services s ON s.business_id = vs.business_id AND s.id = vs.service_id
-		WHERE v.business_id = $1 AND v.cancelled_at IS NULL AND ($2::bigint IS NULL OR v.customer_id = $2)
-		AND ($5 = 'owner' OR v.employee_membership_id = $6::bigint)
+		WHERE `+scope+`
 		GROUP BY v.id, c.id, c.name, v.visited_at
 		ORDER BY v.visited_at DESC, v.id DESC
-		LIMIT $3 OFFSET $4`, businessID, customerID, pageSize, offset, role, memberID)
+		LIMIT $6 OFFSET $7`, businessID, customerID, role, memberID, day, pageSize, offset)
 	if err != nil {
 		return result, err
 	}

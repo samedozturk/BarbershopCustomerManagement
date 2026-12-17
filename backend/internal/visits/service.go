@@ -24,11 +24,11 @@ func (s service) listSessions(ctx context.Context, businessID, userID int64) ([]
 	return s.repo.listSessions(ctx, businessID, userID)
 }
 
-func (s service) listVisits(ctx context.Context, businessID, userID int64, customerID *int64, page, pageSize int64) (visitHistoryPage, error) {
+func (s service) listVisits(ctx context.Context, businessID, userID int64, customerID *int64, page, pageSize int64, day *string) (visitHistoryPage, error) {
 	if businessID < 1 || userID < 1 || (customerID != nil && *customerID < 1) || page < 1 || pageSize < 1 || pageSize > 50 || page-1 > (1<<63-1)/pageSize {
 		return visitHistoryPage{}, errInvalidInput
 	}
-	return s.repo.listVisits(ctx, businessID, userID, customerID, page, pageSize)
+	return s.repo.listVisits(ctx, businessID, userID, customerID, page, pageSize, day)
 }
 
 func (s service) createManualVisit(ctx context.Context, businessID, userID int64, input confirmInput) (int64, error) {
