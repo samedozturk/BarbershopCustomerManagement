@@ -8,6 +8,8 @@
 
 2. **Gelir ve ziyaret tahminlerini gerçekleşenlerle aynı çizgi grafiğinde göster.** Gelir veya Ziyaret seçimine göre iki seri göster: gerçekleşenler bugünde, günlük AI tahmini çizgisi yarın sona ersin. Bugün henüz tamamlanmadıysa gerçekleşenin gün içi toplam olduğunu belirt. Geçmiş tahmin noktaları için hedef gün öncesinde kaydedilmiş tahminleri kullan. Eksik tahminleri sıfırla doldurma. Patron işletme toplamını, çalışan yalnızca kendi gerçekleşen gelir ve ziyaretlerini ve kendi verisinden üretilen tahminleri görsün. Grafik için tarihli serileri ve rol kapsamını API’de doğrula, gerçekleşen ve tahmin çizgilerini etiketle. Mevcut 30 günlük seçeneğin grafik tarih aralığı ayrıca netleştirilecek.
 
+3. **Yakında gelmesi beklenenler iki liste halinde gösterilsin.** Dönüş adayları ekranında zaman aralığı düğmelerini kaldır. Bugün başlayan `Önümüzdeki 7 gün` ve aynı dönemin devamı olan `8–30 gün içinde` listelerini birlikte göster. Müşteriyi tahmini dönüş tarihine göre tek bir gruba yerleştir ve en yakın tarihten başla. Aynı erişim kuralıyla adını, dönüş aralığını ve son ziyaretini göster; satırdan müşteri profiline git. Geçmiş, görünmez ve güncelliğini yitirmiş tahminleri dışarıda tut.
+
 ## Tasarım koruma kuralı
 
 - Mevcut mobil tasarımı, tema token’larını, renk paletini, navigasyonu, kart/buton/başlık bileşenlerini, blur/animasyon ve yerleşim düzenini değiştirme. Yeni tasarım kararı veya yeni stil sistemi kurma.
