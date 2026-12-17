@@ -158,7 +158,7 @@ export function CustomerForm({ prefix, go, done }) {
       disabled={!name.trim() || !validPhone(phone) || action.busy || uncertain}
       onPress={() => action.run(async () => {
         await api(prefix + '/customers', { method: 'POST', body: { name: name.trim(), phone: phone || null } });
-        draft.finish(() => done('Müşteri eklendi.'));
+        draft.finish(() => done('Müşteri eklendi.', { transient: true }));
       })} />
   </Screen>;
 }

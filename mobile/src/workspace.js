@@ -110,6 +110,16 @@ function WorkspaceScreen({ route, navigation }) {
   const params = route.params ?? {};
   const page = route.name === 'Root' ? params.tab : route.name;
   const { notice } = params;
+  useEffect(() => {
+    if (!notice?.transient) return;
+    const clear = () => navigation.setParams({ notice: undefined });
+    const timeout = setTimeout(clear, 5000);
+    const unsubscribe = navigation.addListener('blur', clear);
+    return () => {
+      clearTimeout(timeout);
+      unsubscribe();
+    };
+  }, [navigation, notice]);
 
   function go(target, details = {}) {
     if (target === 'reports' || target === 'visits-tab') {
@@ -121,11 +131,11 @@ function WorkspaceScreen({ route, navigation }) {
     navigation.push(destination, details);
   }
 
-  function complete(message, { returnToCustomers = false } = {}) {
+  function complete(message, { returnToCustomers = false, transient = false } = {}) {
     const state = navigation.getState();
     const parent = state.routes[state.index - 1];
     if (!parent || !navigation.isFocused()) return;
-    const notice = { message, conflict: message == null, revision: route.key };
+    const notice = { message, conflict: message == null, revision: route.key, transient };
     const fromSessions = params.session && parent.name === 'sessions';
     if (message || fromSessions) workspace.refreshWorkspace();
     const root = state.routes[0];
@@ -143,7 +153,7 @@ function WorkspaceScreen({ route, navigation }) {
   }
 
   const props = { ...workspace, go, message: notice?.message };
-  const revision = notice?.revision;
+  const revision = notice?.transient ? undefined : notice?.revision;
   switch (page) {
     case 'home':
       return <WithVisitShortcut go={go}><Dashboard {...props} noticeRevision={revision} shortcut /></WithVisitShortcut>;
