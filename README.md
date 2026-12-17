@@ -132,7 +132,7 @@ analytics/output/.venv/bin/python -m unittest discover -s analytics -p 'test_*.p
 (cd mobile && npm test && npx expo-doctor && npx expo export --platform android --platform ios)
 ```
 
-Backend entegrasyon testleri için migration’ları ayrı bir PostgreSQL/pgvector test veritabanına uygula ve `BARBERSHOP_TEST_DATABASE_URL` değişkenini bu veritabanına ayarla. Mobil API örnekleri yerel `postman/MobileVisits.postman_collection.json` dosyasındadır. Cihazda deneme için [mobil doğrulama listesini](docs/mobile-verification.md) kullan.
+Backend entegrasyon testleri için migration’ları ayrı bir PostgreSQL/pgvector test veritabanına uygula ve `BARBERSHOP_TEST_DATABASE_URL` değişkenini bu veritabanına ayarla. Mobil API örnekleri yerel `postman/MobileVisits.postman_collection.json` dosyasındadır.
 
 ### Gelir özeti
 
