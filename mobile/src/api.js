@@ -181,3 +181,11 @@ export function time(value) {
   const date = parseApiTime(value);
   return date ? displayTime.format(date) : '—';
 }
+
+export function formatPhone(value) {
+  if (value == null || !String(value).trim()) return '';
+  const digits = String(value).replace(/[^0-9]/g, '');
+  const national = digits.replace(/^(?:90|0)(?=[0-9]{10}$)/, '');
+  if (national.length !== 10) return String(value);
+  return [national.slice(0, 3), national.slice(3, 6), national.slice(6, 8), national.slice(8)].join(' ');
+}

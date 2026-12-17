@@ -3,7 +3,7 @@ import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAutoRefresh, useDraftGuard } from './navigation';
-import { addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
+import { formatPhone, addDays, istanbulDateTime, money, query, time, today, visitTime } from './api';
 import { ProbabilityChart } from './charts';
 import { ActionFeedback, Api, Banner, Box, Button, Chip, Field, Label, ListItem, Pagination, Result, Row, Screen, Section, Stack, Theme, Title, confirm, useAction, useLoad } from './ui';
 import { radius, space, type } from './theme';
@@ -115,11 +115,11 @@ function CustomerSearch({ prefix, select, header, disabled, dataVersion }) {
     <Result load={list} empty="Müşteri bulunamadı.">{data => <>
       {data.items?.map(customer => header
         ? <ListItem key={customer.customer_id} title={customer.name} onPress={() => select(customer)}>
-            {customer.phone && <Label muted>{customer.phone}</Label>}
+            {customer.phone && <Label muted>{formatPhone(customer.phone)}</Label>}
             <CustomerSegment customer={customer} />
           </ListItem>
         : <Button key={customer.customer_id}
-            title={customer.phone ? customer.name + ' · ' + customer.phone : customer.name}
+            title={customer.phone ? customer.name + ' · ' + formatPhone(customer.phone) : customer.name}
             disabled={disabled} onPress={() => select(customer)} />)}
       <Pagination data={data} setPage={setPage} />
     </>}</Result>
@@ -190,7 +190,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
     <Banner message={message} />
     <Box>
       <Title>{profile.name}</Title>
-      {profile.phone && <Label muted>{profile.phone}</Label>}
+      {profile.phone && <Label muted>{formatPhone(profile.phone)}</Label>}
       <CustomerSegment customer={profile} />
       <Row>
         <Button primary title="Yeni ziyaret" disabled={action.pending} onPress={() => go('form', { customer: profile })} />
@@ -421,6 +421,7 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
         <PhoneField value={phone} onChangeText={setPhone} editable={!locked} />
       </> : selected ? <Box>
         <Label bold>{selected.name}</Label>
+        {selected.phone && <Label muted>{formatPhone(selected.phone)}</Label>}
         <Row><Button title="Müşteriyi değiştir" disabled={locked} onPress={() => setSelected(null)} /></Row>
       </Box> : <CustomerSearch prefix={prefix} select={setSelected} disabled={locked} />}
     </Section>

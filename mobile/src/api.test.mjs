@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { addDays, istanbulDateTime, money, normalizeServer, parseApiTime, query, request, time,
+import { formatPhone, addDays, istanbulDateTime, money, normalizeServer, parseApiTime, query, request, time,
   today, validDay, validDayRange, visitTime, weekStart } from './api.js';
 
 test('PostgreSQL timestamps work in visit history', () => {
@@ -98,4 +98,13 @@ test('auth distinguishes session expiry from a wrong account deletion password',
   assert.equal(expired.mock.callCount(), 0);
   await assert.rejects(request('/auth/me', options), { status: 401 });
   assert.equal(expired.mock.callCount(), 1);
+});
+
+test('formats Turkish phone numbers and preserves incomplete values', () => {
+  for (const phone of ['5555555555', '05555555555', '+905555555555']) {
+    assert.equal(formatPhone(phone), '555 555 55 55');
+  }
+  assert.equal(formatPhone('55-12'), '55-12');
+  assert.equal(formatPhone(''), '');
+  assert.equal(formatPhone(null), '');
 });
