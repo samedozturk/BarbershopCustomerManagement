@@ -66,7 +66,7 @@ Push token kaydı ve müşteri telefonu çakışması örneklerini denemek için
 ### Haftalık push bildirimleri
 
 - Expo Go ile push içermeyen akışları deneyebilirsin. Gerçek push için development build veya imzalı Android APK kullan. Derleme, bir EAS projesine ve platform gönderim kimlik bilgilerine (Android FCM v1 ve `expo.android.googleServicesFile`, iOS APNs) bağlı olmalı. Proje kimliğini `mobile/.env` içinde `EXPO_PUBLIC_EAS_PROJECT_ID` ile veya Expo yapılandırmasında `extra.eas.projectId` ile tanımla. Kimlik tanımsızsa cihaz kaydı devre dışı kalır.
-- Uygulamayı gerçek cihazda işletme sahibi hesabıyla aç ve bildirim izni ver. Bir haftalık tahmin kapanışında uyarı oluşursa, kayıtlı cihazlara bildirim gönderilir. Bildirime dokununca işletmenin Haftalık uyarılar ekranı açılır.
+- Uygulamayı gerçek cihazda işletme sahibi hesabıyla aç ve bildirim izni ver. Bir haftalık tahmin kapanışında uyarı oluşursa, kayıtlı cihazlara bildirim gönderilir. Bildirime dokununca ilgili işletmenin o haftaya ait tahmin raporu açılır.
 - API runner'ının Expo Push API'sine (`https://exp.host/--/api/v2/push`) HTTPS erişimi gerekir. Expo projesinde ek push güvenliği etkinse backend `.env` dosyasına `EXPO_ACCESS_TOKEN` ekle; diğer kurulumlarda bu değer isteğe bağlıdır.
 - Bearer oturumuyla `POST /api/push-tokens` çağrısına `token` ve `platform` (`ios` veya `android`) gönder. `DELETE /api/push-tokens` yalnızca oturum sahibinin cihaz kaydını kaldırır ve gövdede `token` alır. Her iki uç başarılı olduğunda `204` döner.
 - Başarısız gönderimler gecikmeli olarak tekrar denenir. Expo yanıtlama makbuzları, platform sağlayıcısının teslimat durumunu izlemek ve artık kayıtlı olmayan cihazları temizlemek için sorgulanır.
@@ -112,11 +112,11 @@ Mobilde **Özet**, **Ziyaretler**, **Müşteriler**, **Raporlar** ve **Yönetim*
 
 Yan menü ve ayar panelleri açıldığında arka plan iOS ve Android 12 veya üstünde bulanıklaşır. Daha eski Android sürümlerinde arka plan karartılır. Cihazın hareketi azaltma ayarı geçişlerde uygulanır.
 
-Özet ekranı bugünün gelirini, son yedi günün gelir ve ziyaret grafiğini, bekleyen oturumları ve son ziyaretleri gösterir. İşletme sahibi haftalık uyarıları zil simgesinden açabilir ve görüldü olarak işaretleyebilir.
+Özet ekranında bugünün geliri, son 7 veya 30 günün grafiği, bekleyen oturumlar ve son ziyaretler yer alır. Grafik üzerinde bir güne dokununca tarih ve değer görünür. İşletme sahibi üst çubuktaki bildirim kutusundan görülmemiş haftalık raporları açabilir.
 
-Bekleyen oturumlarda yalnızca giriş yapan üyeye atanmış kayıtlar vardır. Onaylanan oturum ziyaret olarak kaydedilir ve uygulama Özet'e döner. Başka bir işlemde sonuçlanmış oturum için bekleyen liste yenilenir. Bir uyarı görüldü olarak işaretlendiğinde Özet'teki zil rozeti de yenilenir.
+Bekleyen oturumlarda yalnızca giriş yapan üyeye atanmış kayıtlar vardır. Onaylanan oturum ziyaret olarak kaydedilir ve uygulama Özet'e döner. Başka bir işlemde sonuçlanmış oturum için bekleyen liste yenilenir. Haftalık rapor açılınca o haftanın uyarısı görüldü olarak işaretlenir ve üst çubuktaki rozet yenilenir.
 
-Ziyaretler İstanbul takvimine göre gruplanır ve yirmişer kayıt yüklenir. Ziyaret formunda birden fazla hizmet seçilebilir. Toplam tutar ve kaydetme düğmesi altta sabit kalır. Ziyaret düzenlerken tarih ve saat cihazın seçicileriyle İstanbul saatine göre girilir.
+Ziyaretler İstanbul takvimine göre gruplanır ve yirmişer kayıt yüklenir. Ziyaretler ekranından tek gün seçilebilir. Ziyaret formunda birden fazla hizmet seçilebilir. Toplam tutar ve kaydetme düğmesi altta sabit kalır. Ziyaret düzenlerken tarih ve saat cihazın seçicileriyle İstanbul saatine göre girilir.
 
 Tek işletmeye bağlı hesaplar girişte doğrudan o işletmeye açılır. Birden fazla üyelik varsa işletme seçici gösterilir. İşletmesi olmayan kullanıcı aynı ekrandan işletme oluşturabilir veya davetle katılabilir. Uygulama ikonu ve tema uyumlu sistem açılış ekranı yerel Android ve iOS derlemelerinde yer alır.
 
@@ -142,7 +142,7 @@ Backend entegrasyon testleri için migration’ları ayrı bir PostgreSQL/pgvect
 
 ### Ziyaret istatistikleri
 
-Mobil **Raporlar** ekranında İstanbul saatine göre dönem seçilebilir. Gelir, ziyaret, hizmet ve çalışan dağılımları seçilen döneme aittir. Müşteri segment grafiği güncel dağılımı gösterir.
+Mobil **Raporlar** ekranında Genel, Dağılım ve Müşteriler aynı İstanbul dönemi seçimini kullanır. Güncel müşteri segmentleri bu dönemden bağımsızdır. İşletme sahibi **Tahminler** sekmesinde tarihi seçip ilgili hafta raporunu açabilir.
 
 Grafiklerde günlük en düşük ve en yüksek değerler, dağılım payları ve tahmin aralıkları sayı olarak da gösterilir. Müşteri dönüş olasılıkları 30, 60 ve 120 gün için aynı yüzde ölçeğini kullanır.
 
@@ -390,7 +390,9 @@ systemctl --user list-timers 'barbershop-forecast-*'
 
 Kullanıcı oturum açmadan görevlerin çalışması için sunucu yöneticisi ilgili hesapta `loginctl enable-linger` ayarını etkinleştirmeli. Veritabanı ayarları proje kökündeki `.env` dosyasında kalır. Eksik gün dosyası kullanılıyorsa işletmenin ayarına `BARBERSHOP_DAY_STATUS_ARGS='--day-status "/mutlak/yol/day-status.csv"'` satırını ekle. Günlük görevi hemen denemek için `systemctl --user start barbershop-forecast-daily@1.service`, çıktısını görmek için `journalctl --user -u barbershop-forecast-daily@1.service` kullan.
 
-İşletme üyesi bazında `notified_at` ve `seen_at` ayrı saklanabilir. Arayüz henüz görülmemiş uyarılara öncelik verebilir.
+Üretimde belirli bir işletmeyi doğrulamak için zamanlayıcıların son çalışma zamanlarını ve günlüklerini kontrol et. Uygulama veritabanında aynı işletme kimliğine ait `business_forecasts.generated_at`, `intraday_forecasts.generated_at`, `customer_return_forecasts.generated_at` ve `weekly_forecasts.created_at` değerlerini beklenen yayın zamanlarıyla karşılaştır. Aynı işletmenin tamamlanmış İstanbul günlerinde iptal edilmemiş ziyaretleri ve kaydedilmiş hizmet tutarları olmalı. Model için yeterli geçmiş yoksa ilgili tahmin eksik olabilir. Haftalık kayıt oluştuğunda `week_start` hedef pazartesiyi göstermeli.
+
+17 Aralık 2026’da günlük yayın ve haftalık üretim komutları ayrı PostgreSQL veritabanında 170 günlük sentetik ziyaret geçmişiyle çalıştırıldı. Sırasıyla 2 işletme, 1 gün içi, 1 haftalık ve 48 müşteri tahmin kaydı doğrulandı. Gerçek işletmelerin sunucu günlükleri ve tahmin satırları üretim ortamında ayrıca doğrulanmayı bekliyor.
 
 ### Kayıtları yönetme
 
@@ -424,6 +426,8 @@ Yerel PostgreSQL ve Go API çalışırken uçtan uca test için örnek işletme,
 ```bash
 python3 scripts/seed_demo.py
 ```
+
+Demo için son tamamlanmış haftanın tahmin satırı, uyarı akışını göstermek üzere eksikse sıfır sınırlarıyla elle eklenip kapatılır. Diğer tahminler analytics komutlarının sentetik ziyaretlerden ürettiği sonuçlardır.
 
 Komut her çalıştığında yalnızca kendi oluşturduğu demo işletme verisini silip yeniden kurar; başka verilere dokunmaz. Oluşturulan demo hesapları ve diğer bilgiler komut çıktısında yazdırılır. Demo işletmeyi, demo hesapları ve bağlı tüm verileri temizlemek için:
 

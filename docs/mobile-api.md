@@ -43,7 +43,7 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 | [x] | `PUT /api/businesses/{businessID}/customers/{customerID}` | Üye müşterinin `name` ve `phone` bilgilerini günceller. Boş veya `null` telefon numarayı temizler. |
 | [x] | `DELETE /api/businesses/{businessID}/customers/{customerID}` | Sahip müşteri profilini anonimleştirir. Ziyaret ve gelir geçmişi korunur. |
 | [x] | `GET /api/businesses/{businessID}/customers/{customerID}/visits` | Müşteri detayında ziyaret geçmişi. Sayfalıdır. |
-| [x] | `GET /api/businesses/{businessID}/visits` | İşletme ziyaret geçmişi. Sayfalıdır. |
+| [x] | `GET /api/businesses/{businessID}/visits` | İşletme ziyaret geçmişi. `date=YYYY-MM-DD`, İstanbul’da gün başlangıcı dahil ertesi gün hariç tek günü seçer. Geçersiz tarih `400` döndürür. `total` ve sayfalama seçili güne ve üye kapsamına göre hesaplanır. |
 | [x] | `POST /api/businesses/{businessID}/visits` | Manuel ziyaret ekle. `customer_id` veya `new_customer: {name, phone}` seçeneklerinden birini ve benzersiz `service_ids` listesi gönder. |
 | [x] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |
 | [x] | `DELETE /api/businesses/{businessID}/visits/{visitID}` | Sahip veya kaydı giren çalışan ziyareti iptal eder. Başarılı iptalden sonra geçmişi ve özeti yenile. |
@@ -61,8 +61,8 @@ Müşteri bağımsız olarak, ziyaret oluştururken veya oturum onaylanırken ek
 | [x] | `GET /api/businesses/{businessID}/revenue-summary` | Üyeler için `from` ve `to` RFC3339 zamanlarıyla ziyaret sayısı ve kayıtlı gelir. |
 | [x] | `GET /api/businesses/{businessID}/visit-statistics` | Günlük toplam, dönem karşılaştırması, hizmetler ve müşteri istatistikleri. İşletme sahibi ayrıca `employees` alanını görür. `from` ve `to` zorunludur. Özel karşılaştırmada `compare_from` ile `compare_to` birlikte gönderilir. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/weekly` | Sahip için haftalık kart. `week_start` İstanbul takvimine göre pazartesi. `pending_close` durumunda gerçekleşen sonuç beklenir, `finalized` durumunda tahmin ve gerçekleşen sonuç birlikte gösterilir. |
-| [x] | `GET /api/businesses/{businessID}/alerts` | Sahibin Özet ekranındaki zil rozeti ve haftalık uyarı listesi. `unseen=true` ile görülmemiş kayıtlar alınır. Gelir alanları kuruş cinsindendir. |
-| [x] | `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` | Sahip **Görüldü olarak işaretle** düğmesine bastığında çağrılır. `204` sonrası liste ve zil rozeti yenilenir. |
+| [x] | `GET /api/businesses/{businessID}/alerts` | Sahibin tüm sekmelerde ortak zil rozeti ve bildirim kutusu. `unseen=true` ile görülmemiş kayıtlar alınır. Gelir alanları kuruş cinsindendir. |
+| [x] | `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` | Uyarısı görülmemiş haftalık rapor açıldığında çağrılır. `204` sonrası liste ve zil rozeti yenilenir. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/business` | Sahip için 1 veya 30 günlük ziyaret ve gelir kartı. `start_date` ve `days=1` ya da `days=30` gönder. `forecast.employee_revenue` son 28 tamamlanmış günün gelir paylarına göre dağıtımı döndürür. |
 | [x] | `GET /api/businesses/{businessID}/forecasts/intraday` | Sahip için gün içi yoğunluk. `date` gönder. Yanıtta `morning`, `afternoon` ve `evening` bulunur. |
 | [x] | `GET /api/businesses/{businessID}/customers/{customerID}/forecasts/return` | Sahip için dönüş tarihi ve aralığı. `method` değeri `median` veya `timing_model`. Bu uç yalnız aynı işletmenin silinmemiş müşterisini döndürür. |
@@ -116,6 +116,4 @@ Aktif müşterilerde telefon, işletme içinde rakam dışı karakterler çıkar
 
 - `POST /push-tokens` Bearer oturumuyla `{"token":"ExponentPushToken[...]","platform":"ios"}` alır ve `204` döndürür. Platform `ios` veya `android` olmalıdır. Aynı token yeni hesapla kaydedilirse cihaz yeni hesaba bağlanır.
 - `DELETE /push-tokens` Bearer oturumuyla `{"token":"ExponentPushToken[...]"}` alır. Yalnızca oturum hesabının kaydını kaldırır ve kayıt olmasa da `204` döndürür.
-- En az bir işletmede sahip rolü olan kullanıcıya izin sorulur. Bildirim tıklamasında işletme için sahip erişimi doğrulanır, ardından Haftalık uyarılar açılır. İzin reddedildiğinde uygulama içi uyarılar kullanılabilir.
-
-Ziyaretler ekranında isteğe bağlı `date=YYYY-MM-DD` filtresi İstanbul takvimindeki tek günü kapsar. Gün başlangıcı dahil, ertesi günün başlangıcı hariçtir. Geçersiz tarih `400` döndürür. `total` ve sayfalama yalnızca seçili güne ve oturumun üye kapsamına uyan kayıtları kullanır.
+- En az bir işletmede sahip rolü olan kullanıcıya izin sorulur. Bildirim tıklamasında işletme için sahip erişimi doğrulanır, ardından `week_start` ile ilgili haftanın tahmin raporu açılır. İzin reddedildiğinde uygulama içi uyarılar kullanılabilir.
