@@ -144,7 +144,9 @@ function WorkspaceScreen({ route, navigation }) {
 
   function go(target, details = {}) {
     if (target === 'reports' || target === 'visits-tab') {
-      navigation.getParent('WorkspaceTabs').navigate(target === 'visits-tab' ? 'visits' : 'reports');
+      const tabs = navigation.getParent('WorkspaceTabs');
+      if (target === 'visits-tab') tabs.navigate('visits', { screen: 'Root', pop: true });
+      else tabs.navigate('reports');
       return;
     }
     const destination = target === 'customers' ? (details.customerID ? 'customer-detail' : 'customers-list')

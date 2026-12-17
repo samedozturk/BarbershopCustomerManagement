@@ -251,8 +251,10 @@ export function Visits({ prefix, go, message, shortcut, dataVersion, refreshWork
     <Title>Ziyaretler</Title>
     <Banner message={message} />
     <Row>
-      <DateField label="Ziyaret günü" value={date} onChange={setDate} />
-      {date && <Button title="Tüm günler" variant="ghost" onPress={() => setDate('')} />}
+      <DateField label={date ? 'Ziyaret günü' : 'Ziyaret günü · Tüm günler'} value={date} onChange={setDate} />
+      {date
+        ? <Button title="Tüm günler" variant="ghost" onPress={() => setDate('')} />
+        : <Button title="Bugün" variant="ghost" onPress={() => setDate(today())} />}
     </Row>
   </>} />;
 }
