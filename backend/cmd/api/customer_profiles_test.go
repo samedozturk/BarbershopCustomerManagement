@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/http/httptest"
 	"os"
+	"reflect"
 	"strconv"
 	"strings"
 	"testing"
@@ -75,6 +76,10 @@ func TestCustomerProfiles(t *testing.T) {
 	request("GET", profile, "", "", 401)
 	request("GET", profile, owner, "", 200)
 	request("GET", profile, colleague, "", 404)
+	if forecast := request("GET", profile+"/forecasts/return", employee, "", 200); forecast["status"] != "unavailable" {
+		t.Fatal("employee must be able to open a forecast for a customer they created")
+	}
+	request("GET", profile+"/forecasts/return", colleague, "", 404)
 	request("GET", profile+"/visits", colleague, "", 404)
 	request("GET", foreignShop+suffix, colleague, "", 404)
 	for _, token := range []string{employee, colleague} {
@@ -266,6 +271,22 @@ func TestCustomerProfiles(t *testing.T) {
 	readCandidates(foreignShop+"/customers/return-candidates", employee, 404)
 	readCandidates(candidates+"?horizon=15", owner, 400)
 	readCandidates(candidates+"?limit=51", owner, 400)
+	for _, raw := range items {
+		item := raw.(map[string]any)
+		path := fmt.Sprintf("%s/%v/forecasts/return", customers, item["customer_id"])
+		if item["name"] == "Frequent" {
+			got := request("GET", path, employee, "", 200)
+			expected := request("GET", path, owner, "", 200)
+			if got["status"] != "available" || !reflect.DeepEqual(got, expected) {
+				t.Fatal("employee must see the customer-specific forecast for a customer they served")
+			}
+			request("GET", path, colleague, "", 404)
+			request("GET", foreignShop+strings.TrimPrefix(path, shop), employee, "", 404)
+		} else {
+			request("GET", path, employee, "", 404)
+		}
+	}
+
 	request("POST", customers, owner, `{"name":"Reused phone","phone":"+90 (555) 123 45 67"}`, 201)
 	request("POST", customers, owner, `{"name":"Duplicate","phone":"05551234567"}`, 409)
 	request("POST", foreignShop+"/customers", colleague, `{"name":"Independent","phone":"5551234567"}`, 201)

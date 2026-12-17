@@ -164,6 +164,26 @@ func TestVisitStatistics(t *testing.T) {
 		}
 	}
 
+	revenue := fmt.Sprintf("/businesses/%d/revenue-summary?from=2026-03-01T00:00:00%%2B03:00&to=2026-03-05T00:00:00%%2B03:00", businessID)
+	for _, tc := range []struct {
+		token  string
+		count  int
+		amount string
+	}{
+		{owner.Token, 4, "410.00"},
+		{employee.Token, 1, "140.00"},
+	} {
+		var summary struct {
+			Count  int    `json:"visit_count"`
+			Amount string `json:"total_amount"`
+		}
+		body := request("GET", revenue, "", tc.token, 200)
+		if err := json.Unmarshal(body, &summary); err != nil || summary.Count != tc.count || summary.Amount != tc.amount {
+			t.Fatalf("revenue summary escaped membership scope: %+v, %v", summary, err)
+		}
+	}
+	request("GET", revenue, "", formerEmployee.Token, 404)
+
 	path := fmt.Sprintf("/businesses/%d/visit-statistics", businessID)
 	period := "?from=2026-03-01&to=2026-03-05"
 	comparison := "&compare_from=2026-01-01&compare_to=2026-02-01"

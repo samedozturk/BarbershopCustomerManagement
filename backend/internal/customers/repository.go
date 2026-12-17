@@ -24,7 +24,8 @@ type faceCandidate struct {
 	Distance   float64 `json:"distance"`
 }
 
-const visibleCustomer = `(m.role = 'owner' OR c.created_by_membership_id = m.id OR EXISTS (
+// VisibleCustomerSQL scopes a customer (c) to an active member (m) of the same business.
+const VisibleCustomerSQL = `(m.role = 'owner' OR c.created_by_membership_id = m.id OR EXISTS (
 	SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
 	AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL))`
 
@@ -52,7 +53,7 @@ func (h *Handler) get(ctx context.Context, businessID, userID, customerID int64)
 		FROM customers c JOIN business_memberships m ON m.business_id = c.business_id
 		`+segmentSQL+`
 		WHERE c.business_id = $1 AND m.user_id = $2 AND c.id = $3
-		AND m.removed_at IS NULL AND c.deleted_at IS NULL AND `+visibleCustomer, businessID, userID, customerID).
+		AND m.removed_at IS NULL AND c.deleted_at IS NULL AND `+VisibleCustomerSQL, businessID, userID, customerID).
 		Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt, &item.Segment, &item.LastVisitAt, &item.DaysSinceLastVisit)
 	return item, err
 }
@@ -67,7 +68,7 @@ func (h *Handler) search(ctx context.Context, businessID, userID int64, query, s
 			SELECT c.* FROM customers c JOIN member m USING (business_id)
 			WHERE c.deleted_at IS NULL
 			AND ($3 = '' OR c.name ILIKE '%' || $3 || '%' OR COALESCE(c.phone, '') ILIKE '%' || $3 || '%')
-			AND `+visibleCustomer+`
+			AND `+VisibleCustomerSQL+`
 		), candidates AS (
 			SELECT * FROM visible ORDER BY name, id
 			LIMIT CASE WHEN $4 = '' THEN $6::bigint END

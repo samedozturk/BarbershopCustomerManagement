@@ -36,7 +36,7 @@ func (h *Handler) ChangeCustomer() http.Handler {
 				)
 				UPDATE customers c SET name = $4, phone = NULLIF($5::text, '')
 				WHERE c.business_id = $1 AND c.id = $3 AND c.deleted_at IS NULL
-				AND EXISTS (SELECT 1 FROM member m WHERE `+visibleCustomer+`)
+				AND EXISTS (SELECT 1 FROM member m WHERE `+VisibleCustomerSQL+`)
 				RETURNING c.id`, businessID, userID, customerID, input.Name, input.Phone).Scan(&id)
 		}
 		switch {

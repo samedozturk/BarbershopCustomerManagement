@@ -4,8 +4,7 @@
 
 ## Açık işler
 
-1. **Hesap ekranı UI sadeleştirmesi (çalışan + işletme sahibi).** Yönetim → Hesap ekranındaki “Çalışan berber / İşletme sahibi” altındaki yan yana Ayarlar ve Çıkış yap butonları ile ayrı “Kalıcı işlemler” kutusu kaldırılsın. Ayarlar butonu bu ekrandan silinsin (Yönetim menüsündeki Ayarlar ve işletme seçici menüsündeki Ayarlar kalsın). Çıkış yap, Hesabı sil ve patron için İşletmeyi sil aynı dikey listede alt alta gösterilsin; sadece Hesabı sil (patron için ayrıca İşletmeyi sil) kırmızı kalsın. Ortak bileşen kullanıldığı için değişiklik hem çalışan hem patron hesabında geçerli olmalı; işletme seçicideki Hesap paneli de aynı düzene uymalı.
-2. **Çalışan hesabı veri kapsamını doğrula ve düzelt.** Çalışan hesabında Özet, Raporlar, Müşteriler, Ziyaretler ve varsa tahmin ekranları yalnızca çalışanın kendi gelir/ziyaret/müşteri verisini ve kendi müşterileriyle ilgili AI tahminlerini göstermeli; işletme geneli başka çalışan/patron verisi görünmemeli. Backend’deki `employee_membership_id` / görünür müşteri filtrelerini tüm ilgili uçlarda ve mobil ekranlarda kontrol et; eksik kapsam olan yerler için gerekli API/UI düzeltmelerini yap ve test ekle. Bu değişiklik yalnızca çalışan kapsamına yönelik; ortak UI değişiklikleri patron hesabında da korunmalı.
+Bu listede açık iş yok.
 
 ## Tasarım koruma kuralı
 

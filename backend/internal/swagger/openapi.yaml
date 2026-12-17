@@ -766,7 +766,7 @@ paths:
     get:
       tags: [Forecasts]
       summary: İşletme üyesine müşterinin tahmini dönüş tarihini ve aralığını döndürür
-      description: Bu uç işletme sahibine açıktır.
+      description: Sahip tüm aktif müşteri profillerine erişebilir. Çalışan yalnızca oluşturduğu veya iptal edilmemiş bir ziyaretinde yer alan müşteri profillerine erişebilir.
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: businessID, in: path, required: true, schema: { type: integer, format: int64, minimum: 1 } }
@@ -795,7 +795,7 @@ paths:
                       probabilities: { $ref: '#/components/schemas/ReturnProbabilities' }
         '400': { $ref: '#/components/responses/BadRequest' }
         '401': { description: Giriş gerekli veya token geçersiz }
-        '404': { description: Müşteri bulunamadı veya aynı işletmede aktif üyelik gerekli }
+        '404': { description: Müşteri bulunamadı veya üyelik ya da müşteri erişimi gerekli }
         '500': { $ref: '#/components/responses/ServerError' }
   /api/businesses/{businessID}/revenue-summary:
     get:

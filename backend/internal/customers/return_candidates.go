@@ -45,7 +45,7 @@ func (h *Handler) ReturnCandidates() http.Handler {
 				WHERE f.revision = COALESCE(r.revision, 0) AND f.result->>'status' = 'available'
 					AND (f.result->>'through')::date >= (statement_timestamp() AT TIME ZONE 'Europe/Istanbul')::date
 					AND jsonb_typeof(f.result->'probabilities'->$3::text) = 'number'
-					AND `+visibleCustomer+`
+					AND `+VisibleCustomerSQL+`
 				ORDER BY probability DESC, c.id
 				LIMIT $4
 			)

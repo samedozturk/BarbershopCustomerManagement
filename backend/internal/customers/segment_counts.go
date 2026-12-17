@@ -31,7 +31,7 @@ func (h *Handler) SegmentCounts() http.Handler {
 				count(c.id) FILTER (WHERE s.segment = 'lost'),
 				count(c.id) FILTER (WHERE s.segment = 'insufficient')
 			FROM business_memberships m
-			LEFT JOIN customers c ON c.business_id = m.business_id AND c.deleted_at IS NULL AND `+visibleCustomer+`
+			LEFT JOIN customers c ON c.business_id = m.business_id AND c.deleted_at IS NULL AND `+VisibleCustomerSQL+`
 			`+segmentSQL+`
 			WHERE m.business_id = $1 AND m.user_id = $2 AND m.removed_at IS NULL
 			GROUP BY m.id`, businessID, userID).

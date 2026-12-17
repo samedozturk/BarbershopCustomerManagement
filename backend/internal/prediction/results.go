@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"barbershop/internal/auth"
+	"barbershop/internal/customers"
 	"barbershop/internal/platform/database"
 
 	"github.com/jackc/pgx/v5"
@@ -68,7 +69,7 @@ func CustomerReturn(db *database.DB) http.Handler {
 			AND f.revision = COALESCE(rev.revision, 0)
 			AND (f.result->>'status' <> 'available' OR
 				(f.result->>'through')::date >= (now() AT TIME ZONE 'Europe/Istanbul')::date)
-		WHERE m.business_id = $1 AND m.user_id = $2 AND m.role = 'owner' AND m.removed_at IS NULL`,
+		WHERE m.business_id = $1 AND m.user_id = $2 AND m.removed_at IS NULL AND `+customers.VisibleCustomerSQL,
 		func(r *http.Request) ([]any, bool) {
 			customerID, err := strconv.ParseInt(r.PathValue("customerID"), 10, 64)
 			return []any{customerID}, err == nil && customerID > 0

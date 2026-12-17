@@ -201,7 +201,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
   const api = useContext(Api);
   const action = useAction();
   const path = prefix + '/customers/' + profile.customer_id;
-  const forecast = useLoad(owner ? path + '/forecasts/return' : null, dataVersion);
+  const forecast = useLoad(path + '/forecasts/return', dataVersion);
   useAutoRefresh(forecast);
   const feedback = <ActionFeedback action={action} checkTitle="Profili yeniden yükle" onCheck={() => {
     action.clearError();
@@ -220,14 +220,14 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
       </Row>
     </Box>
     {feedback}
-    {owner && <Section title="Dönüş tahmini">
+    <Section title="Dönüş tahmini">
       <Result load={forecast}>{data => data.forecast ? <Box>
         {data.forecast.estimated_date && <Label>Tahmini tarih · {data.forecast.estimated_date}</Label>}
         <Label>Beklenen aralık · {data.forecast.from} – {data.forecast.through}</Label>
         <Label muted>{data.forecast.method === 'median' ? 'Geçmiş ziyaret aralıklarına göre' : 'Dönüş zamanlama modeline göre'}</Label>
         <ReturnProbabilities probabilities={data.forecast.probabilities} />
       </Box> : <Label muted>{returnStates[data.status] ?? returnStates.unavailable}</Label>}</Result>
-    </Section>}
+    </Section>
     <Section title="Ziyaret geçmişi"><VisitList prefix={prefix} path={path + '/visits'} go={go} profile={profile}
       refreshWorkspace={refreshWorkspace} dataVersion={dataVersion} /></Section>
     {owner && <Button title="Müşteri profilini sil" danger disabled={action.busy || action.uncertain || refreshing} onPress={() => confirm(
