@@ -1,0 +1,119 @@
+<!doctype html>
+<html lang="tr">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Kamera testi · Berber Yönetimi</title>
+<style>
+*{box-sizing:border-box}body{margin:auto;padding:28px 4%;max-width:1440px;background:#0b1017;color:#edf2fa;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+header,.line,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+small,dt,time,footer{color:#9eaec3;font-size:13px}h1,h2,p,dl,ol{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:17px;margin-bottom:14px}
+select,article{background:#131c28;border:1px solid #283548;border-radius:16px;color:inherit;padding:20px;min-width:0}
+select{padding:12px;font:inherit;border-radius:10px;max-width:100%}header{margin-bottom:20px}
+main,.stack{display:grid;gap:16px;align-content:start;min-width:0}main{grid-template-columns:1.5fr 1fr}
+[hidden]{display:none!important}#video{aspect-ratio:16/10;background:#080d13;border-radius:10px;display:grid;place-items:center;overflow:hidden;margin:16px 0;position:relative}
+img{position:absolute;width:100%;height:100%;object-fit:contain}footer{justify-content:start;gap:18px}
+i{display:inline-block;width:11px;height:11px;border:2px solid;margin-right:6px}
+#state{color:#ffd269;border-radius:8px;background:#ffffff08;padding:6px 12px;font-weight:700}
+#state[data-value=empty]{color:#59e99f}#state[data-value=occupied]{color:#ff757d}
+progress{width:100%;accent-color:#73caff;height:10px;margin:12px 0}
+#clock{font-size:24px;font-weight:600}dl{display:grid;grid-template-columns:auto 1fr;gap:9px 16px}dd{margin:0;text-align:right;overflow-wrap:anywhere}
+ol{padding:0;list-style:none;max-height:254px;overflow:auto}li{display:flex;gap:18px;border-top:1px solid #263244;padding:9px 0}
+#notice{color:#ffd269;margin-bottom:16px}#link{font-size:14px;color:#aac0da}
+@media(max-width:850px){main{grid-template-columns:1fr}body{padding:16px}article{padding:14px}}
+</style>
+<header><div><small>BERBER YÖNETİMİ &nbsp; / &nbsp; YEREL TEST</small><h1>Kamera testi</h1></div>
+<select id="camera" aria-label="Kamera seç"></select></header>
+<p id="notice" role="status">Kamera listesi alınıyor…</p>
+<main hidden id="screen">
+<div class="stack">
+<article>
+<div class="line"><span id="link"></span><span id="state"></span></div>
+<div id="video"><small>Görüntü bekleniyor…</small><img hidden id="view" alt="Seçili kameranın son karesi"></div>
+<footer><span><i style="color:#30b8ff"></i>Koltuk alanı</span><span><i style="color:#28e9a0"></i>Kişi</span><span><i style="color:#f176ef"></i>Yüz</span></footer>
+</article>
+<article><h2>Son olaylar</h2><ol id="events"></ol></article>
+</div>
+<div class="stack">
+<article><div class="line"><b id="action"></b><span id="clock"></span></div><progress id="bar"></progress><dl id="session"></dl></article>
+<article><h2>Atama</h2><dl id="identity"></dl></article>
+<article><h2>Yüz ve eşleşme</h2><dl id="match"></dl></article>
+<article><h2>Tanılama</h2><dl id="health"></dl></article>
+</div>
+</main>
+<script>
+const el = id => document.getElementById(id)
+const camera = el('camera'), view = el('view')
+const text = (id,value) => el(id).textContent = value
+const node = (tag,value) => {
+  const n = document.createElement(tag)
+  n.textContent = value ?? '—'
+  return n
+}
+function fields(id,rows) {
+  el(id).replaceChildren(...Object.entries(rows).flatMap(([label,value])=>[node('dt',label),node('dd',value)]))
+}
+const duration = seconds => seconds == null ? '—' : Math.floor(seconds/60)+' dk '+seconds%60+' sn'
+const states = {empty:'BOŞ',occupied:'DOLU',unknown:'BELİRSİZ'}
+const status = {pending:'Onay bekliyor',confirmed:'Onaylandı',dismissed:'Reddedildi'}
+function render(c) {
+  text('link',c.connected?'● Bağlı':'○ Bağlantı yok')
+  text('state','● '+states[c.state])
+  el('state').dataset.value = c.state
+  text('action',c.action)
+  text('clock',c.total ? Math.max(0,Math.ceil(c.total-c.elapsed))+' sn' : '')
+  el('bar').max = c.total || 1
+  el('bar').value = c.elapsed || 0
+  el('bar').style.visibility = c.total?'visible':'hidden'
+  fields('session',{'Aktif süre':duration(c.active),'Son oturum':c.latest?'#'+c.latest.id+' · '+status[c.latest.status]:null})
+  fields('identity',{'İşletme':(c.business || '')+' #'+c.business_id,'Hesap':c.email,
+    'Rol':({owner:'İşletme sahibi',employee:'Çalışan'})[c.role],'Kamera anahtarı':c.key})
+  fields('match',{'Kayıt işi':c.job,'Örnek sayısı':c.samples??0,
+    'Son aday':c.match?.id?(c.match.name||'')+' #'+c.match.id:null,
+    'Mesafe (düşük daha iyi)':c.match?.distance?.toFixed(3),
+    'Son 5 oy':c.votes?.map(v=>v?'#'+v:'∅').join(' · ')||'—',
+    'Öneri':c.conflict?'Çelişkili oylar':c.suggestion?'Sabit · #'+c.suggestion:'Bekleniyor'})
+  const model = ready => ready==null?'—':ready?'Hazır':'Kullanılamıyor'
+  fields('health',{'Son kare yaşı':c.age==null?null:c.age+' sn','Örnekleme':c.fps+' kare/sn',
+    'Kişi modeli':model(c.person),'Yüz modeli':model(c.face),'Hata kodu':c.error})
+  el('events').replaceChildren(...c.events.map(([at,message])=>{
+    const li = node('li','')
+    li.append(node('time',at),node('span',message))
+    return li
+  }))
+}
+function show(blob) {
+  if (view.src) URL.revokeObjectURL(view.src)
+  view.hidden = !blob
+  if (blob) view.src = URL.createObjectURL(blob)
+  else view.removeAttribute('src')
+}
+camera.onchange = () => {show(null); el('screen').hidden=true}
+let options
+async function poll() {
+  const id = camera.value, query = '?id='+encodeURIComponent(id)
+  try {
+    const get = path => fetch(path+query,{cache:'no-store',signal:AbortSignal.timeout(2500)})
+    const data = await (await get('/state')).json()
+    if (camera.value !== id) return
+    const list = JSON.stringify(data.cameras)
+    if (options !== list) {
+      options = list
+      camera.replaceChildren(...data.cameras.map(c=>new Option(c.label,c.id)))
+      if (data.camera) camera.value = id
+    }
+    text('notice',data.error || (data.cameras.length?'':'Kamera atanmadı. Mobilde Yönetim → Kamera atamaları ekranını açın.'))
+    el('screen').hidden = !data.camera
+    if (!data.camera) return show(null)
+    render(data.camera)
+    const frame = data.camera.connected ? await get('/frame') : null
+    const blob = frame?.status===200 ? await frame.blob() : null
+    if (id===camera.value) show(blob)
+  } catch {
+    show(null)
+    el('screen').hidden = true
+    text('notice','Panel bağlantısı kesildi. Yeniden deneniyor…')
+  } finally {setTimeout(poll,500)}
+}
+poll()
+</script>
+</html>

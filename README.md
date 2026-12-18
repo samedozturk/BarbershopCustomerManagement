@@ -81,6 +81,14 @@ VISION_CAMERA_URL=192.168.1.50 vision/.venv/bin/python -m vision.probe --seconds
 vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
 ```
 
+### Yerel kamera test paneli
+
+Kurulumdan sonra proje kökünde `VISION_PANEL=1 ./scripts/start.sh` çalıştırıp aynı bilgisayarda [kamera test panelini](http://127.0.0.1:8765) aç. Kamera listesi boşsa mobilde **Yönetim → Kamera atamaları** üzerinden telefonun yayın adresini kaydet. Panel varsayılan olarak kapalıdır. Test bitince `./scripts/start.sh` ile normal başlat veya `./scripts/start.sh stop` ile durdur.
+
+- Tek kamerayı seç. Mavi çerçeve koltuk alanını, yeşil kişi kutusunu, pembe yüzü gösterir. Boş koltuk yeşil, dolu kırmızı, belirsiz sarıdır. Sayaçlar doğrudan servisin 5, 25 ve 45 saniyelik ölçümlerini izler. Eski kare 3 saniyede gizlenir.
+- Hesap e-postası ve rolü, yüz kaydı, son beş oy (∅ eşleşme yok), kosinüs mesafesi ve teslim sonucunu kontrol et. Son oturumun onay durumu yaklaşık iki saniyede bir sunucudan alınır. Bu durum mobil ekranın açıldığını göstermez. Deneme sırasında gerçek oturumlar oluşabilir.
+- Panel yalnızca 127.0.0.1 üzerinde çalışır. Bilgisayardaki diğer kullanıcılar da işletme ve müşteri bilgilerini görebileceği için yalnız güvenilir geliştirme bilgisayarında test verisiyle kullan. Panel görüntüyü ve son 32 olayı bellekte tutar. Normal kayıt ve teslim kuyruğu çalışmaya devam eder.
+
 ### Haftalık push bildirimleri
 
 - Expo Go ile push içermeyen akışları deneyebilirsin. Gerçek push için development build veya imzalı Android APK kullan. Derleme, bir EAS projesine ve platform gönderim kimlik bilgilerine (Android FCM v1 ve `expo.android.googleServicesFile`, iOS APNs) bağlı olmalı. Proje kimliğini `mobile/.env` içinde `EXPO_PUBLIC_EAS_PROJECT_ID` ile veya Expo yapılandırmasında `extra.eas.projectId` ile tanımla. Kimlik tanımsızsa cihaz kaydı devre dışı kalır.

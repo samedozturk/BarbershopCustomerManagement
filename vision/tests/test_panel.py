@@ -1,0 +1,118 @@
+from datetime import datetime, timedelta, timezone
+from http.client import HTTPConnection
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from time import monotonic
+import unittest
+from unittest.mock import Mock, patch
+
+from PIL import Image
+
+from vision.camera import Frame
+from vision.delivery import Outbox
+from vision.detection import DEFAULT_ROI
+from vision.panel import Panel, serve
+from vision.session import Observation
+from vision.worker import CameraTask
+
+
+class PanelTests(unittest.TestCase):
+    def setUp(self):
+        self.panel = Panel()
+        self.camera = dict(business_id=7, assignment_id="test", camera_key="key", stream_url="private",
+                           panel=dict(business="Test", role="owner", email="test@example.org"))
+        self.key = 7, "test"
+        self.panel.sync({self.key: self.camera})
+        self.panel.snapshot("test")
+        self.client = Mock()
+        self.client.request.return_value = dict(name="Test", suggested_customer_id=2, distance=0.24)
+        self.models = Mock()
+        self.models.boxes.return_value = None
+        self.models.encode.return_value = ((100, 1, [1.0]), None)
+        with patch("vision.worker.Thread"):
+            self.task = CameraTask(self.camera, None, DEFAULT_ROI, self.client, None,
+                                   self.models, Mock(), self.panel)
+        self.start = monotonic()
+        self.utc = datetime.now(timezone.utc)
+
+    def observe(self, n, state=Observation.EMPTY):
+        body = (.3, .2, .7, .9) if state == Observation.OCCUPIED else None
+        self.task.detector.detect.return_value = (state, body)
+        frame = Frame(n, self.utc + timedelta(seconds=n), self.start+n, Image.new("RGB", (160, 120)))
+        with patch("vision.panel.monotonic", return_value=self.start+n):
+            self.panel.snapshot("test")
+            self.task._observe(frame, self.start+n, self.task.detector)
+            return self.panel.snapshot("test")["camera"]
+
+    def test_real_thresholds_votes_and_delivery(self):
+        for n in range(6):
+            row = self.observe(n)
+            self.assertEqual(row["total"], 5 if n < 5 else 0)
+        for n in range(6, 34):
+            row = self.observe(n, Observation.OCCUPIED)
+            if n < 31:
+                self.assertEqual(row["total"]-row["elapsed"], 31-n)
+        self.assertEqual(row["suggestion"], 2)
+        self.assertEqual(row["votes"], [2, 2, 2])
+        self.assertEqual(row["match"]["name"], "Test")
+        self.assertEqual(row["match"]["distance"], 0.24)
+        self.assertNotIn("embedding", json.dumps(row))
+        for n in range(34, 79):
+            row = self.observe(n)
+            self.assertEqual(row["total"]-row["elapsed"], 79-n)
+            self.assertEqual(row["active"], 28)
+        self.observe(79)
+        with TemporaryDirectory() as directory:
+            queue = Outbox(Path(directory)/"outbox")
+            queue.add(7, self.task.pending)
+            self.client.request.return_value = {"session_id": 8}
+            queue.deliver(self.client, self.panel)
+        self.camera["panel"]["latest"] = {"id": 8, "status": "pending"}
+        self.panel.sync({self.key: self.camera})
+        events = self.panel.snapshot("test")["camera"]["events"]
+        self.assertIn("Onay bekliyor", events[0][1])
+        self.assertIn("Oturum #8", events[1][1])
+
+    def test_unknown_interrupts_countdown(self):
+        for n in range(6):
+            self.observe(n)
+        self.observe(6, Observation.OCCUPIED)
+        row = self.observe(7, Observation.UNKNOWN)
+        self.assertEqual(row["total"], 0)
+        self.assertEqual(self.observe(8, Observation.OCCUPIED)["elapsed"], 0)
+
+    def test_loopback_no_cache_no_stale_frame(self):
+        self.observe(0)
+        server = serve(self.panel, 0)
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        self.assertEqual(server.server_address[0], "127.0.0.1")
+
+        def get(path, status=200, **headers):
+            conn = HTTPConnection(*server.server_address, timeout=2)
+            try:
+                conn.request("GET", path, headers=headers)
+                response = conn.getresponse()
+                self.assertEqual(response.status, status)
+                if status == 200:
+                    self.assertEqual(response.getheader("Cache-Control"), "no-store")
+                return response.read()
+            finally:
+                conn.close()
+
+        get("/")
+        get("/state", 403, Host="outside.example")
+        get("/frame?id=test", 403, Origin="https://outside.example")
+        get("/../worker.py", 404)
+        state = get("/state?id=test")
+        self.assertNotIn(b"private", state)
+        self.assertEqual(json.loads(state)["camera"]["state"], "empty")
+        self.assertTrue(get("/frame?id=test").startswith(b"\xff\xd8"))
+        get("/frame?id=unknown", 204)
+        with patch("vision.panel.monotonic", return_value=self.start+4):
+            self.assertFalse(json.loads(get("/state?id=test"))["camera"]["connected"])
+            get("/frame?id=test", 204)
+        self.panel.sync({})
+        self.assertNotIn("camera", json.loads(get("/state?id=test")))
+        get("/frame?id=test", 204)

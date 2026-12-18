@@ -74,7 +74,7 @@ class FaceEncoder:
         self.detector = cv2.FaceDetectorYN.create(verified_model("yunet.onnx"), "", (320, 320), 0.9)
         self.encoder = cv2.FaceRecognizerSF.create(verified_model("sface.onnx"), "")
 
-    def encode(self, bgr, body, roi):
+    def locate(self, bgr, body, roi):
         height, width = bgr.shape[:2]
         self.detector.setInputSize((width, height))
         _, faces = self.detector.detect(bgr)
@@ -85,6 +85,12 @@ class FaceEncoder:
             cx, cy = (x + w / 2) / width, (y + h / 2) / height
             if in_box(cx, cy, roi) and in_box(cx, cy, face_area):
                 candidates.append(face)
+        return candidates
+
+    def encode(self, bgr, body, roi, boxes=None):
+        candidates = self.locate(bgr, body, roi)
+        if boxes is not None:
+            boxes.extend(face[:4].tolist() for face in candidates)
         if len(candidates) != 1:
             return None, "ambiguous_face" if candidates else "no_face"
         face = candidates[0]

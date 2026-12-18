@@ -82,7 +82,7 @@ class WorkerTests(unittest.TestCase):
             stop.set()
             return {"cameras": cameras, "jobs": jobs}
 
-        def create_task(camera, address, roi, client, outbox, face, detector):
+        def create_task(camera, address, roi, client, outbox, face, detector, panel=None):
             task = Mock()
             tasks.append((task, address, detector))
             return task

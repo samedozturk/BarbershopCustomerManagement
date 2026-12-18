@@ -148,7 +148,7 @@ wait_ready Frontend "$frontend_pid" http://127.0.0.1:5173/
 if [[ -x vision/.venv/bin/python ]]; then
     (
         source .env
-        export VISION_SOCKET_PATH VISION_OUTBOX_PATH VISION_ROI_PATH
+        export VISION_SOCKET_PATH VISION_OUTBOX_PATH VISION_ROI_PATH VISION_PANEL
         exec nohup vision/.venv/bin/python -m vision
     ) </dev/null >"$runtime/vision.log" 2>&1 9>&- &
     vision_pid=$!
@@ -160,6 +160,11 @@ if [[ -x vision/.venv/bin/python ]]; then
     done
     grep -q 'vision_ready' "$runtime/vision.log" || fail 'Kamera servisi yanıt vermedi. .run/vision.log dosyasını kontrol et.'
     printf 'Kamera servisi hazır.\n'
+    if grep -q 'vision_panel http' "$runtime/vision.log"; then
+        printf 'Kamera testi   http://127.0.0.1:8765\n'
+    elif grep -q 'vision_panel_unavailable' "$runtime/vision.log"; then
+        printf 'Kamera test paneli açılamadı. 8765 portunu kontrol et.\n' >&2
+    fi
 else
     printf 'Kamera desteğini kurmak için ./scripts/setup-vision.sh çalıştır.\n'
 fi

@@ -74,7 +74,7 @@ class Outbox:
         with closing(sqlite3.connect(self.path)) as db:
             return db.execute("SELECT count(*) FROM outbox").fetchone()[0]
 
-    def deliver(self, client):
+    def deliver(self, client, panel=None):
         now = time()
         with closing(sqlite3.connect(self.path)) as db, db:
             expired = db.execute("DELETE FROM outbox WHERE created < ?", (now - 86400,)).rowcount
@@ -85,8 +85,9 @@ class Outbox:
             return expired, None
         business, event, body, attempts = row
         error = None
+        payload = json.loads(body)
         try:
-            client.request("POST", "/v1/sessions", json.loads(body), business=business)
+            result = client.request("POST", "/v1/sessions", payload, business=business)
         except APIError as exc:
             error = exc.status
         with closing(sqlite3.connect(self.path)) as db, db:
@@ -96,4 +97,8 @@ class Outbox:
                            (time() + delay, attempts + 1, business, event))
             else:
                 db.execute("DELETE FROM outbox WHERE business=? AND event=?", (business, event))
+        if panel:
+            message = (f"Go API hatası · HTTP {error}" if error else
+                       f"Go API teslim aldı · Oturum #{result['session_id']}")
+            panel.event((business, payload["assignment_id"]), message)
         return expired, error

@@ -5,6 +5,9 @@ from enum import Enum
 from uuid import uuid4
 
 
+ARM_SECONDS, START_SECONDS, END_SECONDS = 5, 25, 45
+
+
 class Observation(Enum):
     EMPTY = "empty"
     OCCUPIED = "occupied"
@@ -52,15 +55,15 @@ class ChairSession:
         elapsed = now - self.since
 
         if not self.armed:
-            if state is Observation.EMPTY and elapsed >= 5:
+            if state is Observation.EMPTY and elapsed >= ARM_SECONDS:
                 self.armed = True
             return None
         if self.event_id is None:
-            if state is Observation.OCCUPIED and elapsed >= 25:
+            if state is Observation.OCCUPIED and elapsed >= START_SECONDS:
                 self.event_id = str(uuid4())
                 self.started_at = self.first_at
             return None
-        if state is Observation.EMPTY and elapsed >= 45:
+        if state is Observation.EMPTY and elapsed >= END_SECONDS:
             event = CompletedSession(self.event_id, self.assignment_id, self.started_at, self.first_at)
             self.event_id = self.started_at = None
             return event
