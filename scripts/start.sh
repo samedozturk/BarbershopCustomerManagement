@@ -27,7 +27,7 @@ stop_process() {
     local pid=$1 stamp=$2
     [[ $(process_stamp "$pid") == "$stamp" ]] || return 0
     kill -TERM "$pid" 2>/dev/null || true
-    for ((i=0; i<30; i++)); do
+    for ((i=0; i<100; i++)); do
         [[ $(process_stamp "$pid") == "$stamp" ]] || return 0
         sleep 0.1
     done
@@ -45,7 +45,7 @@ stop_managed() {
 }
 
 if [[ ${1:-start} == stop ]]; then
-    stop_managed frontend && stop_managed backend || fail 'Uygulama süreci durdurulamadı.'
+    stop_managed vision && stop_managed frontend && stop_managed backend || fail 'Uygulama süreci durdurulamadı.'
     printf 'Backend ve frontend durduruldu. PostgreSQL çalışmaya devam ediyor.\n'
     exit 0
 fi
@@ -84,7 +84,7 @@ stop_legacy_listener() {
     [[ -z $(ss -Hltn "sport = :$port") ]] || fail "$port portu başka bir süreç tarafından kullanılıyor."
 }
 
-stop_managed frontend && stop_managed backend || fail 'Önceki uygulama süreci durdurulamadı.'
+stop_managed vision && stop_managed frontend && stop_managed backend || fail 'Önceki uygulama süreci durdurulamadı.'
 stop_legacy_listener 8080 backend
 stop_legacy_listener 5173 frontend
 
@@ -100,6 +100,7 @@ mv -f -- "$runtime/api.next" "$runtime/api"
 cleanup_on_error() {
     local exit_status=$?
     if (( exit_status != 0 )); then
+        stop_managed vision || true
         stop_managed frontend || true
         stop_managed backend || true
     fi
@@ -136,4 +137,22 @@ wait_ready() {
 }
 wait_ready Backend "$backend_pid" http://127.0.0.1:8080/api/health
 wait_ready Frontend "$frontend_pid" http://127.0.0.1:5173/
+if [[ -x vision/.venv/bin/python ]]; then
+    (
+        source .env
+        export VISION_SOCKET_PATH VISION_OUTBOX_PATH VISION_ROI_PATH
+        exec nohup vision/.venv/bin/python -m vision
+    ) </dev/null >"$runtime/vision.log" 2>&1 9>&- &
+    vision_pid=$!
+    printf '%s %s\n' "$vision_pid" "$(process_stamp "$vision_pid")" > "$runtime/vision.pid"
+    for ((i=0; i<80; i++)); do
+        process_stamp "$vision_pid" >/dev/null || fail 'Kamera servisi başlatılamadı. .run/vision.log dosyasını kontrol et.'
+        grep -q 'vision_ready' "$runtime/vision.log" && break
+        sleep 0.1
+    done
+    grep -q 'vision_ready' "$runtime/vision.log" || fail 'Kamera servisi yanıt vermedi. .run/vision.log dosyasını kontrol et.'
+    printf 'Kamera servisi hazır.\n'
+else
+    printf 'Kamera desteğini kurmak için ./scripts/setup-vision.sh çalıştır.\n'
+fi
 printf 'Backend   http://localhost:8080\nFrontend  http://localhost:5173\nSwagger   http://localhost:8080/swagger/\nPostgreSQL %s\n' "$(docker compose port db 5432)"

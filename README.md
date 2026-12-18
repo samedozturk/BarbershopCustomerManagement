@@ -63,39 +63,21 @@ Günlük müşteri tahmininin referans ölçümü şimdilik `analytics/` içinde
 
 Push token kaydı ve müşteri telefonu çakışması örneklerini denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Test hesabından aldığın Bearer token’ı ve ilgili test işletmesi, müşteri, hizmet ve oturum kimliklerini koleksiyon değişkenlerine gir.
 
-### IP Webcam bağlantı prototipi
+### Kamera kurulumu ve günlük kullanım
 
-Telefonda IP Webcam yayınını başlat ve bilgisayarı aynı yerel ağa bağla. Proje kökünden çalıştır. Örnek IP ve alt ağı kendi kamera ağına göre değiştir.
+İlk kurulumda Python 3.11 veya 3.12 ile proje kökünde `./scripts/setup-vision.sh` çalıştır. Komut sanal ortamı hazırlar, bağımlılıkları ve doğrulanmış modelleri kurar. Sonraki açılışlarda `./scripts/start.sh` Go API ile birlikte tek kamera servisini başlatır. Terminalde “Kamera servisi hazır” mesajını bekle. Tümünü durdurmak için `./scripts/start.sh stop` kullan.
 
-```bash
-python3 -m venv vision/.venv
-vision/.venv/bin/python -m pip install -r vision/requirements.txt
-VISION_CAMERA_URL=http://192.168.1.50:8080/video VISION_CAMERA_CIDR=192.168.1.0/24 \
-  vision/.venv/bin/python -m vision.probe --seconds 15
-```
+1. Telefonda IP Webcam yayınını başlat. Bilgisayarın telefonun yerel adresine ulaşabildiğini kontrol et.
+2. Mobilde işletme sahibi olarak **Yönetim → Kamera atamaları** ekranını aç. Üyeyi seç, telefonun adresini gir ve **Kaydet** düğmesine bas.
+3. IP Webcam için `192.168.1.50` girişi `http://192.168.1.50:8080/video` olarak kaydedilir. Özel port için `192.168.1.50:9000`, farklı bir yol için tam HTTP/MJPEG veya H.264 RTSP adresi kullan. Örnek RTSP adresi `rtsp://192.168.1.50:554/live`.
+4. Müşteri kartından **Kameradan yüz kaydet** seçeneğini kullan. Koltuk başlangıçta 5 saniye boş kalmalı. Oturum 25 saniye doluluk ve hizmet sonunda 45 saniye boşlukla doğrulanır. Berber öneriyi **Bekleyen oturumlar** ekranında kontrol eder.
 
-Varsayılan izinli port 8080. Farklı bir portta yayın yapıyorsan `VISION_CAMERA_PORTS` ile belirt. Komut alınan ve örneklenen kare sayısını, saniyedeki örnek sayısını, en yüksek örnek yaşını ve bağlantı hatalarını gösterir. Sıfır güncel örnek alınırsa çıkış kodu 1 olur. Telefonun HTTP/MJPEG akışını veya H.264 yayınlayan bir RTSP adresini kullan. RTSP için örnek adres `rtsp://192.168.1.50:554/live`. RTSP portunu da izinli portlara ekle. Koltuk alanını görmek için `--preview --roi 0.25 0.15 0.75 0.95` ekle. Önizleme yerel Tk penceresi açar. `--detect` koltuk ölçümlerini sayar.
+Tek servis tüm işletmelerin atamalarını yaklaşık iki saniyede bir yeniler. İşletmeyi mobil oturum ve seçilen atama belirler. Telefonların özel IPv4 adreslerine bilgisayardan erişim gerekir. Ayrı ağlarda aynı IP ve portu kullanan telefonlar için bilgisayardan ayırt edilebilir yayın adresleri gerekir.
 
-Koltuk tespiti ve yüz kaydı için modelleri doğrula ve yerel worker’ı aç.
+Bağlantı sorununda `.run/vision.log` dosyasını kontrol et. İsteğe bağlı yerel kamera testi için aşağıdaki komutta telefon adresini değiştir. `--preview` yerel Tk penceresinde koltuk alanını gösterir.
 
 ```bash
-vision/.venv/bin/python -m vision.install_models
-mkdir -p -m 700 vision/.local
-```
-
-`.env` dosyasında `VISION_ENABLED=true` yap. Geçici işletmenin sayısal kimliğini `VISION_BUSINESS_ID` alanına yaz. `VISION_SOCKET_PATH` için `vision/.local/api.sock` dosyasının mutlak yolunu kullan. Kamera alt ağını ve portlarını `VISION_CAMERA_CIDR` ile `VISION_CAMERA_PORTS` üzerinden ayarla. İsteğe bağlı `VISION_ROI_PATH` ilk ayardan sonra kamera anahtarlarını ROI dizileriyle eşleyen yerel JSON dosyasını gösterir. Go API ve Python aynı Linux veya macOS kullanıcı hesabıyla çalışır.
-
-```bash
-./scripts/start.sh
-set -a
-source .env
-set +a
-vision/.venv/bin/python -m vision
-```
-
-Mobil Yönetim ekranında kamerayı aktif üyeye ata. Müşteri kartından yüz kaydını al ve kayıt sonucunu bekle. Koltukta hizmet tamamlanınca atanmış üyenin Bekleyen oturumlar ekranını aç. Telefon yayını yoksa bilgisayardan yerel ağ erişimini, yayın yolunu ve portu probla kontrol et. Worker ve model hataları terminalde sayısal durum veya hata koduyla görünür. Worker’ı Ctrl+C ile kapat. Go API için `./scripts/start.sh stop` kullan.
-
-```bash
+VISION_CAMERA_URL=192.168.1.50 vision/.venv/bin/python -m vision.probe --seconds 15 --detect
 vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
 ```
 

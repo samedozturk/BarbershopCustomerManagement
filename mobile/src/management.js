@@ -12,7 +12,6 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
   const confirm = useConfirm();
   const api = useContext(Api);
   const deletion = useAction();
-  const cameraAccess = useLoad(owner && section === 'management' ? prefix + '/service-chairs' : null);
   if (section === 'management') return <Screen>
     <Title>Yönetim</Title>
     <Box>
@@ -24,7 +23,7 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
       <Divider />
       <NavigationRow title="Hizmetler" icon="cut-outline" onPress={() => go('services')} />
       {owner && <><Divider /><NavigationRow title="Ekip ve davetler" icon="people-outline" onPress={() => go('team')} /></>}
-      {owner && cameraAccess.data && <><Divider /><NavigationRow title="Kamera atamaları" icon="videocam-outline" onPress={() => go('cameras')} /></>}
+      {owner && <><Divider /><NavigationRow title="Kamera atamaları" icon="videocam-outline" onPress={() => go('cameras')} /></>}
       <Divider />
       <NavigationRow title="Hesap" icon="person-outline" onPress={() => go('account')} />
       <Divider />

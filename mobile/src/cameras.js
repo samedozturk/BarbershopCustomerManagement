@@ -61,7 +61,7 @@ export function CameraAssignments({ prefix }) {
       {chair && <>
         {chair.camera_key && !chair.stream_url && <Label muted>Adres gerekli</Label>}
         <Field label="Kamera IP veya yayın adresi" value={address} editable={canEdit} autoCapitalize="none"
-          autoCorrect={false} placeholder="192.168.1.50" onChangeText={setAddress} />
+          autoCorrect={false} placeholder="192.168.1.50" help="IP Webcam için IP adresi yeterli. Özel port örneği 192.168.1.50:9000" onChangeText={setAddress} />
         <Row>
           <Button primary title="Kaydet" disabled={!canEdit || !address.trim()} onPress={() => action.run(() => save(false))} />
           {chair.assignment_id && <Button title="Kaldır" danger disabled={!canEdit} onPress={() => confirm(

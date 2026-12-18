@@ -122,7 +122,7 @@ Aktif müşterilerde telefon, işletme içinde rakam dışı karakterler çıkar
 
 ## Kamera atamaları ve yüz kaydı
 
-Kamera entegrasyonu etkin işletmede mevcut Bearer oturumuyla aşağıdaki yollar kullanılır. Önek `/api/businesses/{businessID}`.
+Her işletmede mevcut Bearer oturumuyla aşağıdaki yollar kullanılır. Önek `/api/businesses/{businessID}`.
 
 | Yöntem ve yol | İstek ve yanıt |
 |---|---|

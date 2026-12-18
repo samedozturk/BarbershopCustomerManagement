@@ -10,6 +10,6 @@
 
 ## Yerel görüntü işleme bağlantısı
 
-- Go API üyelik, kamera ataması, kayıt, aday arama ve oturum verisini yönetir. Python worker aynı işletmeyi aynı makinede özel Unix socket üzerinden işler. Socket dizini 0700, dosya 0600 izinleriyle çalışır. Worker işletme kimliğini eşleşme koşulu olarak gönderir. İşletme kapsamını Go yapılandırması belirler.
+- Go API üyelik, kamera ataması, kayıt, aday arama ve oturum verisini yönetir. Tek Python worker tüm işletmelerin aktif kameralarını aynı makinede özel Unix socket üzerinden alır. Socket dizini 0700, dosya 0600 izinleriyle çalışır. Worker işletme kimliğini eşleşme koşulu olarak gönderir. Go her istekte kamera atamasını ilgili işletme ve aktif üyelikle doğrular. Kamera görevleri işletme ve atama kimliğiyle, teslim kuyruğu işletme ve olay kimliğiyle ayrılır.
 - Yeni olaylarda kamera sürümü ve UUIDv4 olay kimliği kullanılır. Aynı olayın tekrarı aynı oturumu döndürür. Atama değişince önceki sürümden yeni olay kabul edilmez.
 - Worker müşteri önerisini atanmış üyenin erişimiyle sınırlar. API oturum ekleme, listeleme ve onay anında erişimi yeniden denetler.

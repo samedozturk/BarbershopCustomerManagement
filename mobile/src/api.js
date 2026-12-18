@@ -74,7 +74,7 @@ export async function request(path, { method = 'GET', body, signal, token, expir
     const details = [400, 409].includes(response.status) ? await response.json().catch(() => null) : null;
     const conflict = response.status === 409 ? details?.error : null;
     const visionErrors = {
-      invalid_camera_address: 'İzinli yerel ağdan bir kamera adresi ve portu girin.',
+      invalid_camera_address: 'Telefonun yerel IP adresini veya HTTP/RTSP yayın adresini girin.',
       camera_in_use: 'Bu kamera başka bir üyeye atanmış.',
       assignment_changed: 'Kamera ataması değişti. Güncel atamayı kontrol edin.',
       enrollment_busy: 'Bu kamera veya müşteri için yüz kaydı sürüyor.',
