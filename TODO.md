@@ -4,7 +4,7 @@
 
 ## Açık işler
 
-1. **Kamera panelini fiziksel telefonla doğrula.** `VISION_PANEL=1 ./scripts/start.sh` ile başlat. http://127.0.0.1:8765 üzerinde seçilen kameranın kutularını, renkli durumunu, 5/25/45 saniye sayaçlarını ve ekran kilidinde yayın sürekliliğini kontrol et. Test müşterisiyle yüz kaydı, eşleşme ve olay teslimini izle. Oturum numarasını ve onayı mobilde atanmış hesabın **Bekleyen oturumlar** ekranıyla karşılaştır.
+1. **Kamera panelini fiziksel telefonla doğrula.** `./scripts/start.sh` ile başlat. http://127.0.0.1:8765 üzerinde seçilen kameranın kutularını, renkli durumunu, 5/25/45 saniye sayaçlarını ve ekran kilidinde yayın sürekliliğini kontrol et. Test müşterisiyle yüz kaydı, eşleşme ve olay teslimini izle. Oturum numarasını ve onayı mobilde atanmış hesabın **Bekleyen oturumlar** ekranıyla karşılaştır.
 
 2. **Üretim sunucusu kurulduğunda tahmin operasyonunu doğrula.** Üretim veritabanına `016_daily_activity_forecasts.sql` migration'ını uygula; gerçek işletme verisiyle `analytics/publish_predictions.py --business-id <id> --history-from <tarih>` komutunu çalıştır. `daily_activity_forecasts`, `intraday_forecasts`, `weekly_forecasts` ve `customer_return_forecasts` tablolarında güncel satırları, `deploy/systemd` günlük/haftalık zamanlayıcılarının aktifliğini ve son çalışma günlüklerini doğrula.
 

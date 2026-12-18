@@ -66,6 +66,12 @@ fi
     : "${DATABASE_URL:?DATABASE_URL .env içinde tanımlı olmalı}"
 )
 
+if [[ ! -x vision/.venv/bin/python || ! -s vision/models/yolox_tiny.onnx ||
+      ! -s vision/models/yunet.onnx || ! -s vision/models/sface.onnx ]]; then
+    printf 'Kamera servisi kuruluyor. İlk kurulum internet bağlantısı gerektirir.\n'
+    ./scripts/setup-vision.sh
+fi
+
 if [[ ! -x frontend/node_modules/.bin/vite ]]; then
     (cd frontend && npm ci --no-audit --no-fund >/dev/null)
 fi
@@ -145,27 +151,25 @@ wait_ready() {
 }
 wait_ready Backend "$backend_pid" http://127.0.0.1:8080/api/health
 wait_ready Frontend "$frontend_pid" http://127.0.0.1:5173/
-if [[ -x vision/.venv/bin/python ]]; then
-    (
-        source .env
-        export VISION_SOCKET_PATH VISION_OUTBOX_PATH VISION_ROI_PATH VISION_PANEL
-        exec nohup vision/.venv/bin/python -m vision
-    ) </dev/null >"$runtime/vision.log" 2>&1 9>&- &
-    vision_pid=$!
-    printf '%s %s\n' "$vision_pid" "$(process_stamp "$vision_pid")" > "$runtime/vision.pid"
-    for ((i=0; i<80; i++)); do
-        process_stamp "$vision_pid" >/dev/null || fail 'Kamera servisi başlatılamadı. .run/vision.log dosyasını kontrol et.'
-        grep -q 'vision_ready' "$runtime/vision.log" && break
-        sleep 0.1
-    done
-    grep -q 'vision_ready' "$runtime/vision.log" || fail 'Kamera servisi yanıt vermedi. .run/vision.log dosyasını kontrol et.'
-    printf 'Kamera servisi hazır.\n'
-    if grep -q 'vision_panel http' "$runtime/vision.log"; then
-        printf 'Kamera testi   http://127.0.0.1:8765\n'
-    elif grep -q 'vision_panel_unavailable' "$runtime/vision.log"; then
-        printf 'Kamera test paneli açılamadı. 8765 portunu kontrol et.\n' >&2
-    fi
-else
-    printf 'Kamera desteğini kurmak için ./scripts/setup-vision.sh çalıştır.\n'
+(
+    source .env
+    export VISION_SOCKET_PATH VISION_OUTBOX_PATH VISION_ROI_PATH
+    export VISION_PANEL="${VISION_PANEL:-1}"
+    exec nohup vision/.venv/bin/python -m vision
+) </dev/null >"$runtime/vision.log" 2>&1 9>&- &
+vision_pid=$!
+printf '%s %s\n' "$vision_pid" "$(process_stamp "$vision_pid")" > "$runtime/vision.pid"
+for ((i=0; i<80; i++)); do
+    process_stamp "$vision_pid" >/dev/null || fail 'Kamera servisi başlatılamadı. .run/vision.log dosyasını kontrol et.'
+    grep -q 'vision_ready' "$runtime/vision.log" && break
+    sleep 0.1
+done
+grep -q 'vision_ready' "$runtime/vision.log" || fail 'Kamera servisi yanıt vermedi. .run/vision.log dosyasını kontrol et.'
+printf 'Kamera servisi hazır.\n'
+if grep -q 'vision_panel http' "$runtime/vision.log"; then
+    wait_ready "Kamera testi" "$vision_pid" http://127.0.0.1:8765/
+    printf 'Kamera testi   http://127.0.0.1:8765\n'
+elif grep -q 'vision_panel_unavailable' "$runtime/vision.log"; then
+    printf 'Kamera test paneli açılamadı. 8765 portunu kontrol et.\n' >&2
 fi
 printf 'Backend   http://localhost:8080\nFrontend  http://localhost:5173\nSwagger   http://localhost:8080/swagger/\nPostgreSQL %s\n' "$(docker compose port db 5432)"

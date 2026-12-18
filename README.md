@@ -65,7 +65,7 @@ Push token kaydı ve müşteri telefonu çakışması örneklerini denemek için
 
 ### Kamera kurulumu ve günlük kullanım
 
-İlk kurulumda Python 3.11 veya 3.12 ile proje kökünde `./scripts/setup-vision.sh` çalıştır. Komut sanal ortamı hazırlar, bağımlılıkları ve doğrulanmış modelleri kurar. Sonraki açılışlarda `./scripts/start.sh` Go API ile birlikte tek kamera servisini başlatır. Terminalde “Kamera servisi hazır” mesajını bekle. Tümünü durdurmak için `./scripts/start.sh stop` kullan.
+Python 3.11 veya 3.12 kurulu olmalı. Proje kökünde `./scripts/start.sh` çalıştır. İlk açılışta betik kamera bağımlılıklarını ve doğrulanmış modelleri internetten kurar. Her açılışta Go API ile birlikte kamera servisini ve yerel test panelini başlatır. Terminalde “Kamera servisi hazır” mesajını bekle. Tümünü durdurmak için `./scripts/start.sh stop` kullan.
 
 1. Telefonda IP Webcam yayınını başlat. Bilgisayarın telefonun yerel adresine ulaşabildiğini kontrol et.
 2. Mobilde işletme sahibi olarak **Yönetim → Kamera atamaları** ekranını aç. Üyeyi seç, telefonun adresini gir ve **Kaydet** düğmesine bas.
@@ -83,7 +83,7 @@ vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
 
 ### Yerel kamera test paneli
 
-Kurulumdan sonra proje kökünde `VISION_PANEL=1 ./scripts/start.sh` çalıştırıp aynı bilgisayarda [kamera test panelini](http://127.0.0.1:8765) aç. Kamera listesi boşsa mobilde **Yönetim → Kamera atamaları** üzerinden telefonun yayın adresini kaydet. Panel varsayılan olarak kapalıdır. Test bitince `./scripts/start.sh` ile normal başlat veya `./scripts/start.sh stop` ile durdur.
+Terminalde “Kamera testi” adresi göründüğünde aynı bilgisayarda [kamera test panelini](http://127.0.0.1:8765) aç. Kamera listesi boşsa mobilde **Yönetim → Kamera atamaları** üzerinden telefonun yayın adresini kaydet. Tarayıcıyı kapatsan da mobil uygulama ve kamera takibi çalışır. Paneli kapalı başlatmak istersen `VISION_PANEL=0 ./scripts/start.sh` kullan. Tüm servisleri `./scripts/start.sh stop` ile durdur.
 
 - Tek kamerayı seç. Mavi çerçeve koltuk alanını, yeşil kişi kutusunu, pembe yüzü gösterir. Boş koltuk yeşil, dolu kırmızı, belirsiz sarıdır. Sayaçlar doğrudan servisin 5, 25 ve 45 saniyelik ölçümlerini izler. Eski kare 3 saniyede gizlenir.
 - Hesap e-postası ve rolü, yüz kaydı, son beş oy (∅ eşleşme yok), kosinüs mesafesi ve teslim sonucunu kontrol et. Son oturumun onay durumu yaklaşık iki saniyede bir sunucudan alınır. Bu durum mobil ekranın açıldığını göstermez. Deneme sırasında gerçek oturumlar oluşabilir.
