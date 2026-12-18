@@ -63,6 +63,23 @@ Günlük müşteri tahmininin referans ölçümü şimdilik `analytics/` içinde
 
 Push token kaydı ve müşteri telefonu çakışması örneklerini denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Test hesabından aldığın Bearer token’ı ve ilgili test işletmesi, müşteri, hizmet ve oturum kimliklerini koleksiyon değişkenlerine gir.
 
+### IP Webcam bağlantı prototipi
+
+Telefonda IP Webcam yayınını başlat ve bilgisayarı aynı yerel ağa bağla. Proje kökünden çalıştır. Örnek IP ve alt ağı kendi kamera ağına göre değiştir.
+
+```bash
+python3 -m venv vision/.venv
+vision/.venv/bin/python -m pip install -r vision/requirements.txt
+VISION_CAMERA_URL=http://192.168.1.50:8080/video VISION_CAMERA_CIDR=192.168.1.0/24 \
+  vision/.venv/bin/python -m vision.probe --seconds 15
+```
+
+Varsayılan izinli port 8080. Farklı bir portta yayın yapıyorsan `VISION_CAMERA_PORTS` ile belirt. Komut alınan ve örneklenen kare sayısını, saniyedeki örnek sayısını, en yüksek örnek yaşını ve bağlantı hatalarını gösterir. Sıfır güncel örnek alınırsa çıkış kodu 1 olur. Prototip HTTP/MJPEG bağlantısını ve kare alımını ölçer. Koltuk tespiti, yüz işleme ve RTSP TODO’daki sonraki adımlardır.
+
+```bash
+vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
+```
+
 ### Haftalık push bildirimleri
 
 - Expo Go ile push içermeyen akışları deneyebilirsin. Gerçek push için development build veya imzalı Android APK kullan. Derleme, bir EAS projesine ve platform gönderim kimlik bilgilerine (Android FCM v1 ve `expo.android.googleServicesFile`, iOS APNs) bağlı olmalı. Proje kimliğini `mobile/.env` içinde `EXPO_PUBLIC_EAS_PROJECT_ID` ile veya Expo yapılandırmasında `extra.eas.projectId` ile tanımla. Kimlik tanımsızsa cihaz kaydı devre dışı kalır.

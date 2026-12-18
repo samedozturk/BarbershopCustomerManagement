@@ -15,3 +15,8 @@
 /mobile/dist/
 /mobile/android/
 /mobile/ios/
+
+/vision/.venv/
+/vision/models/
+/vision/.env
+/vision/**/__pycache__/

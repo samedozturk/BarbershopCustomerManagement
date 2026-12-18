@@ -27,6 +27,8 @@
 6. [ ] Yüz için OpenCV Zoo YuNet ve SFace kullan. Aynı hizalama ve özellik çıkarma kodunu kayıt ve tanımada çağır. Yüz merkezi seçilen kişinin üst yarısında ve ROI içinde olsun. Birden çok uygun yüz varsa o kareyi at. Başlangıç filtreleri: tespit ≥0,90, özgün karede yüz genişliği ≥80 px, hizalanmış 112×112 gri kırpımda Laplacian varyansı ≥60 ve ortalama parlaklık 40–215. Beş yüz işaretiyle hizala. Sonlu, sıfırdan farklı 128 boyutlu vektörü L2 normalize et. Sürüm `sface-2021dec-yunet-2023mar-v1`. Ağırlık veya ön işleme değişirse yeni sürüm kullan.
 7. [ ] Prototipte kayıt vektörünü yalnız RAM’de tutup aynı kişi, farklı kişi ve yüzü kapalı kişi dene. Boş koltuk, arkada çalışan berber, oturan müşteri ve kısa kalkış için durum geçişlerini izle. Sayısal süre, işlenen kare/s, gecikme ve hata sayısı ölç. Hedef kamera başına en az 2 güncel ölçüm/sn. Yetişmiyorsa önce kişi tespit girişini küçült ve yüz çıkarma sıklığını azalt, birikmiş kareleri işleme. Gerçek cihaz sonuçlarını 1.8’e işle.
 
+**İlk uygulama dilimi:** HTTP/MJPEG probu, tek güncel kare tutan okuyucu, bağlantı zaman aşımı ve yeniden bağlanma eklendi. Sentetik HTTP yayınıyla kare alımı ve kopma doğrulandı. Gerçek telefon, RTSP, ROI/önizleme ve model çalıştırma kontrolleri açık.
+
 #### 1.2 Oturum durum makinesi
 
 - [ ] Kameradan bağımsız, sahte saatle test edilebilir bir sınıf yaz. Süreleri monoton saatle ölç, gözlem anlarını UTC olarak tut. API zamanı RFC3339. Kamera başına ayrı durum, aday, sayaç ve kimlik belleği kullan. İlk açılışta ve uzun kesintiden sonra 5 sn kesintisiz BOŞ görmeden sistemi kurma. Böylece devam eden bir hizmetin ortasından eksik kayıt başlamaz. Önizlemede “Boş koltuk bekleniyor” göster.
