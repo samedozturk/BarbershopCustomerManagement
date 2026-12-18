@@ -7,6 +7,9 @@ from time import monotonic
 import unittest
 from unittest.mock import Mock, patch
 
+from io import BytesIO
+
+import numpy as np
 from PIL import Image
 
 from vision.camera import Frame
@@ -28,7 +31,6 @@ class PanelTests(unittest.TestCase):
         self.client = Mock()
         self.client.request.return_value = dict(name="Test", suggested_customer_id=2, distance=0.24)
         self.models = Mock()
-        self.models.boxes.return_value = None
         self.models.encode.return_value = ((100, 1, [1.0]), None)
         with patch("vision.worker.Thread"):
             self.task = CameraTask(self.camera, None, DEFAULT_ROI, self.client, None,
@@ -40,6 +42,7 @@ class PanelTests(unittest.TestCase):
         body = (.3, .2, .7, .9) if state == Observation.OCCUPIED else None
         self.task.detector.detect.return_value = (state, body)
         frame = Frame(n, self.utc + timedelta(seconds=n), self.start+n, Image.new("RGB", (160, 120)))
+        self.task.reader.latest = frame
         with patch("vision.panel.monotonic", return_value=self.start+n):
             self.panel.snapshot("test")
             self.task._observe(frame, self.start+n, self.task.detector)
@@ -81,6 +84,28 @@ class PanelTests(unittest.TestCase):
         row = self.observe(7, Observation.UNKNOWN)
         self.assertEqual(row["total"], 0)
         self.assertEqual(self.observe(8, Observation.OCCUPIED)["elapsed"], 0)
+
+    def test_preview_uses_newest_frame_and_draws_faces_without_body(self):
+        self.observe(1)
+        detector = Mock()
+        detector.detect.return_value = (1, np.array([[6, 10, 20, 35]], dtype=float))
+        self.panel.preview.detector = detector
+        reader = self.task.reader
+        reader.latest = Frame(8, self.utc, self.start+1.2, Image.new("RGB", (160, 120), "white"))
+        number, data = self.panel.jpeg("test", "1")
+        self.assertEqual(number, "8")
+        with Image.open(BytesIO(data)) as image:
+            red, green, blue = image.getpixel((6, 20))
+            self.assertGreater(min(red, blue), green+50)
+            # The chair ROI starts at (40,18). No blue rectangle should remain.
+            self.assertGreater(min(image.getpixel((40, 60))), 235)
+        self.assertEqual(self.panel.jpeg("test", "8"), ("8", None))
+        self.models.encode.assert_not_called()
+        self.assertEqual(self.task.sampled, 1)
+        self.assertEqual(self.panel.snapshot("test")["camera"]["state"], "empty")
+        reader.latest = None
+        self.assertEqual(self.panel.jpeg("test", ""), (None, None))
+        self.assertFalse(self.panel.snapshot("test")["camera"]["connected"])
 
     def test_loopback_no_cache_no_stale_frame(self):
         self.observe(0)

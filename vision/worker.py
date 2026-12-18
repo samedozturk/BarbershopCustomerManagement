@@ -145,9 +145,7 @@ class CameraTask:
 
     def _observe(self, frame, now, model):
         job = self._get_enrollment(now)
-        boxes = []
         error = "camera_offline" if frame is None else None
-        watching = self.panel and self.panel.watching(self.key)
         state, body, bgr = Observation.UNKNOWN, None, None
         if frame is not None and model is not None:
             try:
@@ -182,19 +180,17 @@ class CameraTask:
                 if fresh_job_frame:
                     job.sample(None, "ambiguous_face" if state is Observation.UNKNOWN else "no_face")
             else:
-                face, error = self.models.encode(bgr, body, self.roi, boxes if watching else None)
+                face, error = self.models.encode(bgr, body, self.roi)
                 if fresh_job_frame and job.result is None:
                     job.sample(face, error)
                 elif not job and face is not None:
                     self._recognize(face, now)
-        elif watching and body is not None:
-            error = self.models.boxes(bgr, body, self.roi, boxes)
         if job:
             if model is None:
                 job.result = {"error_code": "model_unavailable"}
             self._send_enrollment(job, now)
         if self.panel:
-            self.panel.update(self.key, self, state, frame, bgr, body, boxes, error)
+            self.panel.update(self.key, self, state, frame, body, error)
 
     def run(self):
         last_frame = last_errors = 0
@@ -239,20 +235,11 @@ class FaceModel:
             self.model = None
             logging.error("face_model_unavailable")
 
-    def boxes(self, image, body, roi, boxes):
-        if self.model is None:
-            return "model_unavailable"
-        try:
-            with self.lock:
-                boxes.extend(face[:4].tolist() for face in self.model.locate(image, body, roi))
-        except (cv2.error, ValueError):
-            return "face_inference_error"
-
-    def encode(self, image, body, roi, boxes=None):
+    def encode(self, image, body, roi):
         if self.model is not None:
             try:
                 with self.lock:
-                    return self.model.encode(image, body, roi, boxes)
+                    return self.model.encode(image, body, roi)
             except (cv2.error, ValueError):
                 logging.warning("face_inference_error")
         return None, "model_unavailable"

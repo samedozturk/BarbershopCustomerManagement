@@ -6,7 +6,7 @@ import unittest
 
 from PIL import Image
 
-from vision.camera import MAX_JPEG_BYTES, CameraAddress, CameraReader, camera_address, jpeg_frames
+from vision.camera import MAX_JPEG_BYTES, READ_TIMEOUT, CameraAddress, CameraReader, camera_address, jpeg_frames
 
 
 def jpeg(color, size=(32, 24)):
@@ -44,8 +44,13 @@ class CameraTests(unittest.TestCase):
         stream = BytesIO(b"\xff\xd8" + b"x" * MAX_JPEG_BYTES + jpeg("green"))
         self.assertEqual(len(list(jpeg_frames(stream))), 1)
 
+    def test_portrait_frame_survives_brief_wifi_stall(self):
+        times = iter((0, 3.5, 3.5))
+        stream = BytesIO(jpeg("green", (720, 1280)))
+        self.assertEqual(next(jpeg_frames(stream, clock=lambda: next(times))).size, (720, 1280))
+
     def test_garbage_stream_times_out(self):
-        times = iter((0, 3))
+        times = iter((0, READ_TIMEOUT))
         with self.assertRaises(TimeoutError):
             list(jpeg_frames(BytesIO(b"garbage"), clock=lambda: next(times)))
 

@@ -29,7 +29,7 @@ ol{padding:0;list-style:none;max-height:254px;overflow:auto}li{display:flex;gap:
 <article>
 <div class="line"><span id="link"></span><span id="state"></span></div>
 <div id="video"><small>Görüntü bekleniyor…</small><img hidden id="view" alt="Seçili kameranın son karesi"></div>
-<footer><span><i style="color:#30b8ff"></i>Koltuk alanı</span><span><i style="color:#28e9a0"></i>Kişi</span><span><i style="color:#f176ef"></i>Yüz</span></footer>
+<footer><span><i style="color:#28e9a0"></i>Kişi</span><span><i style="color:#f176ef"></i>Yüz tespiti</span><span id="speed"></span></footer>
 </article>
 <article><h2>Son olaylar</h2><ol id="events"></ol></article>
 </div>
@@ -73,7 +73,7 @@ function render(c) {
     'Son 5 oy':c.votes?.map(v=>v?'#'+v:'∅').join(' · ')||'—',
     'Öneri':c.conflict?'Çelişkili oylar':c.suggestion?'Sabit · #'+c.suggestion:'Bekleniyor'})
   const model = ready => ready==null?'—':ready?'Hazır':'Kullanılamıyor'
-  fields('health',{'Son kare yaşı':c.age==null?null:c.age+' sn','Örnekleme':c.fps+' kare/sn',
+  fields('health',{'Son kare yaşı':c.age==null?null:c.age+' sn','Kesinti sayısı':c.interruptions,'Analiz':c.fps+' kare/sn',
     'Kişi modeli':model(c.person),'Yüz modeli':model(c.face),'Hata kodu':c.error})
   el('events').replaceChildren(...c.events.map(([at,message])=>{
     const li = node('li','')
@@ -81,13 +81,58 @@ function render(c) {
     return li
   }))
 }
-function show(blob) {
-  if (view.src) URL.revokeObjectURL(view.src)
-  view.hidden = !blob
-  if (blob) view.src = URL.createObjectURL(blob)
+function show(url) {
+  const previous = view.src
+  view.hidden = !url
+  if (url) view.src = url
   else view.removeAttribute('src')
+  if (previous) URL.revokeObjectURL(previous)
 }
-camera.onchange = () => {show(null); el('screen').hidden=true}
+let active = '', last = '', count = 0, since = performance.now()
+function select(id) {
+  if (active === id) return
+  active = id
+  last = ''
+  count = 0
+  since = performance.now()
+  text('speed','')
+  show(null)
+}
+camera.onchange = () => {select(''); el('screen').hidden=true}
+async function video() {
+  const start = performance.now(), id = active
+  try {
+    if (!id || document.hidden) return
+    const query = new URLSearchParams({id,after:last})
+    const response = await fetch('/frame?'+query,{cache:'no-store',signal:AbortSignal.timeout(1500)})
+    const blob = response.status===200 ? await response.blob() : null
+    if (active !== id) return
+    last = response.headers.get('X-Frame') || ''
+    if (blob) {
+      const image = new Image()
+      image.src = URL.createObjectURL(blob)
+      try {
+        await image.decode()
+        if (active !== id) return
+        show(image.src)
+        count++
+      } finally {
+        if (view.src !== image.src) URL.revokeObjectURL(image.src)
+      }
+    } else if (!last) show(null)
+    if (start-since >= 1000) {
+      text('speed',Math.round(count*1000/(start-since))+' kare/sn')
+      count = 0
+      since = start
+    }
+  } catch {
+    if (active===id) {last=''; show(null)}
+  } finally {
+    // One request at a time. Never queue frames behind a slow response.
+    setTimeout(video,active && !document.hidden ? Math.max(0,50-(performance.now()-start)) : 150)
+  }
+}
+video()
 let options
 async function poll() {
   const id = camera.value, query = '?id='+encodeURIComponent(id)
@@ -103,13 +148,11 @@ async function poll() {
     }
     text('notice',data.error || (data.cameras.length?'':'Kamera atanmadı. Mobilde Yönetim → Kamera atamaları ekranını açın.'))
     el('screen').hidden = !data.camera
-    if (!data.camera) return show(null)
+    if (!data.camera) return select('')
     render(data.camera)
-    const frame = data.camera.connected ? await get('/frame') : null
-    const blob = frame?.status===200 ? await frame.blob() : null
-    if (id===camera.value) show(blob)
+    select(data.camera.connected ? id : '')
   } catch {
-    show(null)
+    select('')
     el('screen').hidden = true
     text('notice','Panel bağlantısı kesildi. Yeniden deneniyor…')
   } finally {setTimeout(poll,500)}

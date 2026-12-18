@@ -87,10 +87,8 @@ class FaceEncoder:
                 candidates.append(face)
         return candidates
 
-    def encode(self, bgr, body, roi, boxes=None):
+    def encode(self, bgr, body, roi):
         candidates = self.locate(bgr, body, roi)
-        if boxes is not None:
-            boxes.extend(face[:4].tolist() for face in candidates)
         if len(candidates) != 1:
             return None, "ambiguous_face" if candidates else "no_face"
         face = candidates[0]

@@ -11,7 +11,8 @@ from urllib.parse import urlsplit
 
 from PIL import Image
 
-TIMEOUT = 3
+TIMEOUT = 3  # Never use an older frame for observations or preview.
+READ_TIMEOUT = 5  # Allow brief Wi-Fi stalls before reopening the stream.
 MAX_JPEG_BYTES = 2 * 1024 * 1024
 PRIVATE_NETWORKS = tuple(map(IPv4Network, ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")))
 
@@ -46,11 +47,15 @@ def camera_address(url):
     return CameraAddress(str(host), port, path, parsed.scheme)
 
 
+def valid_size(width, height):
+    return max(width, height) <= 1920 and min(width, height) <= 1080
+
+
 def jpeg_frames(response, clock=monotonic):
     buffer = bytearray()
     last_frame = clock()
     while chunk := response.read1(16 * 1024):
-        if clock() - last_frame >= TIMEOUT:
+        if clock() - last_frame >= READ_TIMEOUT:
             raise TimeoutError
         buffer.extend(chunk)
         while buffer:
@@ -70,7 +75,7 @@ def jpeg_frames(response, clock=monotonic):
             if end <= MAX_JPEG_BYTES:
                 try:
                     with Image.open(BytesIO(buffer[:end]), formats=["JPEG"]) as image:
-                        if image.width <= 1920 and image.height <= 1080:
+                        if valid_size(image.width, image.height):
                             frame = image.convert("RGB")
                             last_frame = clock()
                             del buffer[:end]
@@ -106,7 +111,7 @@ class CameraReader:
 
     def __exit__(self, *_):
         self.stop.set()
-        self.thread.join(TIMEOUT + 1)
+        self.thread.join(READ_TIMEOUT + 1)
 
     def snapshot(self):
         with self.lock:
@@ -116,11 +121,12 @@ class CameraReader:
         address = self.address
         if address.scheme == "rtsp":
             from .rtsp import frames
-            yield from frames(address, TIMEOUT)
+            yield from frames(address, READ_TIMEOUT)
             return
         connection = HTTPConnection(address.host, address.port, timeout=TIMEOUT)
         try:
             connection.request("GET", address.path, headers={"Accept": "multipart/x-mixed-replace"})
+            connection.sock.settimeout(READ_TIMEOUT)
             with connection.getresponse() as response:
                 if response.status != 200 or response.headers.get_content_type() != "multipart/x-mixed-replace":
                     raise ValueError("Invalid camera response")
@@ -131,7 +137,7 @@ class CameraReader:
     def _run(self):
         from contextlib import closing
 
-        delay = 1
+        delay = 0.25
         while not self.stop.is_set():
             try:
                 with closing(self._stream()) as stream:
@@ -141,7 +147,7 @@ class CameraReader:
                         with self.lock:
                             self.received += 1
                             self.latest = Frame(self.received, datetime.now(timezone.utc), monotonic(), image)
-                        delay = 1
+                        delay = 0.25
             except (EOFError, KeyError, OSError, HTTPException, ValueError):
                 pass
             finally:
@@ -150,4 +156,4 @@ class CameraReader:
                     if not self.stop.is_set():
                         self.errors += 1
             self.stop.wait(delay)
-            delay = min(delay * 2, 15)
+            delay = min(delay * 2, 4)

@@ -1,16 +1,19 @@
-"""Read-only diagnostics. Keep one preview in memory while a browser watches."""
+"""Read-only diagnostics. Render the latest camera frame on demand."""
 from collections import deque
 from datetime import datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
+import logging
 from pathlib import Path
 from threading import Lock, Thread
 from time import monotonic
 from urllib.parse import parse_qs, urlsplit
 
 import cv2
+import numpy as np
 
 from .camera import TIMEOUT
+from .install_models import verified_model
 from .session import ARM_SECONDS, END_SECONDS, START_SECONDS, Observation
 
 STATUS = {"pending": "Bekleyen oturumlar · Onay bekliyor",
@@ -30,23 +33,52 @@ def timers(machine, state, at):
     return "Müşteri bekleniyor", 0, 0
 
 
-def preview(image, roi, person, faces):
-    h, w = image.shape[:2]
-    scale = min(1, 960 / w)
-    canvas = cv2.resize(image, (round(w * scale), max(1, round(h * scale))))
+class Preview:
+    """Draw diagnostics without using or changing recognition candidates."""
+    def __init__(self):
+        self.lock = Lock()
+        self.detector = None
+        self.failed = False
+        self.source = None
+        self.faces = []
+        self.checked = float("-inf")
 
-    def box(x, y, right, bottom, color):
-        cv2.rectangle(canvas, (round(x * scale), round(y * scale)),
-                      (round(right * scale), round(bottom * scale)), color, 2)
-
-    for rect, color in [(roi, (255, 184, 48)), (person, (160, 233, 40))]:
-        if rect:
-            x, y, r, b = rect
-            box(x*w, y*h, r*w, b*h, color)
-    for x, y, width, height in faces:
-        box(x, y, x+width, y+height, (239, 118, 241))
-    ok, jpeg = cv2.imencode(".jpg", canvas, [cv2.IMWRITE_JPEG_QUALITY, 78])
-    return jpeg.tobytes() if ok else None
+    def render(self, key, frame, body):
+        rgb = np.asarray(frame.image)
+        h, w = rgb.shape[:2]
+        scale = min(1, 960 / max(w, h))
+        if scale < 1:
+            rgb = cv2.resize(rgb, (max(1, round(w*scale)), max(1, round(h*scale))))
+        canvas = cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+        h, w = canvas.shape[:2]
+        with self.lock:
+            source = key, w, h
+            if self.source != source or frame.received_monotonic - self.checked >= 1/3:
+                self.source, self.checked = source, frame.received_monotonic
+                self.faces = []
+                try:
+                    if self.detector is None:
+                        self.detector = cv2.FaceDetectorYN.create(verified_model("yunet.onnx"), "", (320, 320), 0.75)
+                    ratio = min(1, 480 / max(w, h))
+                    size = max(1, round(w*ratio)), max(1, round(h*ratio))
+                    self.detector.setInputSize(size)
+                    _, faces = self.detector.detect(cv2.resize(canvas, size))
+                    if faces is not None:
+                        self.faces = np.rint(faces[:, :4] / ratio).astype(int).tolist()
+                    self.failed = False
+                except (cv2.error, OSError, ValueError):
+                    if not self.failed:
+                        logging.warning("preview_face_unavailable")
+                    self.failed = True
+                    self.detector = None
+            faces = self.faces
+        if body:
+            x, y, r, b = body
+            cv2.rectangle(canvas, (round(x*w), round(y*h)), (round(r*w), round(b*h)), (160, 233, 40), 2)
+        for x, y, width, height in faces:
+            cv2.rectangle(canvas, (x, y), (x+width, y+height), (239, 118, 241), 3)
+        ok, jpeg = cv2.imencode(".jpg", canvas, [cv2.IMWRITE_JPEG_QUALITY, 78])
+        return jpeg.tobytes() if ok else None
 
 
 class Panel:
@@ -55,7 +87,7 @@ class Panel:
         self.entries = {}
         self.selected = None
         self.until = 0
-        self.frame = None
+        self.preview = Preview()
         self.error = None
 
     def unavailable(self, clear):
@@ -63,7 +95,7 @@ class Panel:
             self.error = "Kamera listesi alınamadı"
             if clear:
                 self.entries.clear()
-                self.selected = self.frame = None
+                self.selected = None
 
     def sync(self, cameras):
         with self.lock:
@@ -79,7 +111,7 @@ class Panel:
                 entries[key] = row
             self.entries = entries
             if self.selected not in entries:
-                self.selected = self.frame = None
+                self.selected = None
 
     @staticmethod
     def _append(row, message):
@@ -90,11 +122,7 @@ class Panel:
             if key in self.entries:
                 self._append(self.entries[key], message)
 
-    def watching(self, key):
-        with self.lock:
-            return self.selected == key and monotonic() < self.until
-
-    def update(self, key, task, state, frame, image, body, faces, error):
+    def update(self, key, task, state, frame, body, error):
         machine = task.machine
         at = frame.received_monotonic if frame else monotonic()
         action, total, elapsed = timers(machine, state, at)
@@ -119,9 +147,8 @@ class Panel:
                        job=job.id if job else None, samples=len(job.samples) if job else 0,
                        votes=list(task.matches), suggestion=task.suggestion, conflict=task.identity_conflict,
                        match=task.last_candidate, error=error, connected=frame is not None)
-            if key == self.selected:
-                watching = image is not None and monotonic() < self.until
-                self.frame = (image, task.roi, body, faces) if watching else None
+            row["reader"] = task.reader
+            row["body"] = body
 
     def snapshot(self, assignment):
         now = monotonic()
@@ -133,34 +160,58 @@ class Panel:
             if not key:
                 return result
             if key != self.selected:
-                self.selected, self.frame = key, None
+                self.selected = key
             self.until = now + 3
             row = self.entries[key].copy()
             ticks = [t for t in row.pop("ticks") if now - t <= 5]
             row["fps"] = round((len(ticks)-1)/(ticks[-1]-ticks[0]), 1) if len(ticks)>1 and ticks[-1]>ticks[0] else 0
             row["events"] = list(row["events"])
             last = row.pop("last", None)
-            row["age"] = round(max(0, now-last), 1) if last is not None else None
-            if not row.get("connected") or last is None or now-last >= TIMEOUT:
-                row.update(connected=False, state="unknown", action="Kamera bekleniyor", total=0, fps=0)
+            reader = row.pop("reader", None)
+            row.pop("body", None)
+            frame, _, errors = reader.snapshot() if reader else (None, 0, 0)
+            row["interruptions"] = errors
+            if self.preview.failed and not row.get("error"):
+                row["error"] = "preview_face_unavailable"
+            row["age"] = round(max(0, now-frame.received_monotonic), 2) if frame else None
+            row["connected"] = frame is not None and now-frame.received_monotonic < TIMEOUT
+            if not row["connected"] or last is None or now-last >= TIMEOUT:
+                action = "Analiz bekleniyor" if row["connected"] else "Kamera bekleniyor"
+                row.update(state="unknown", action=action, total=0, fps=0)
             result["camera"] = row
             return result
 
-    def jpeg(self, assignment):
+    def jpeg(self, assignment, after):
         with self.lock:
-            if not self.selected or assignment != self.selected[1] or not self.frame:
-                return None
-            row = self.entries[self.selected]
-            if monotonic() - row["last"] >= TIMEOUT or monotonic() >= self.until:
-                return None
-            data = self.frame
-        return preview(*data)
+            key = self.selected
+            if not key or assignment != key[1] or monotonic() >= self.until:
+                return None, None
+            row = self.entries[key]
+            reader = row.get("reader")
+            frame = reader.snapshot()[0] if reader else None
+            if not frame or monotonic() - frame.received_monotonic >= TIMEOUT:
+                return None, None
+            number = str(frame.number)
+            if number == after:
+                return number, None
+            body = row["body"] if frame.received_monotonic - row.get("last", 0) < 1 else None
+        return number, self.preview.render(key, frame, body)
 
 
 def serve(panel, port=8765):
     page = Path(__file__).with_name("panel.html").read_bytes()
 
     class Handler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+        timeout = 5
+
+        def handle(self):
+            try:
+                super().handle()
+            except ConnectionError:
+                # Closing the tab can interrupt a frame write or a keep-alive read.
+                pass
+
         def log_message(self, *_):
             pass
 
@@ -170,17 +221,24 @@ def serve(panel, port=8765):
                     or self.headers.get("Sec-Fetch-Site", "none") not in ("same-origin", "none")):
                 return self.send_error(403)
             url = urlsplit(self.path)
-            assignment = parse_qs(url.query).get("id", [""])[0]
+            query = parse_qs(url.query)
+            assignment = query.get("id", [""])[0]
+            number = None
             if url.path == "/":
                 mime, content = "text/html; charset=utf-8", page
             elif url.path == "/state":
                 mime, content = "application/json", json.dumps(panel.snapshot(assignment)).encode()
             elif url.path == "/frame":
-                mime, content = "image/jpeg", panel.jpeg(assignment)
+                mime = "image/jpeg"
+                number, content = panel.jpeg(assignment, query.get("after", [""])[0])
             else:
                 return self.send_error(404)
             self.send_response(200 if content else 204)
+            if number:
+                self.send_header("X-Frame", number)
             self.send_header("Content-Type", mime)
+            if content:
+                self.send_header("Content-Length", str(len(content)))
             self.send_header("Cache-Control", "no-store")
             self.send_header("Cross-Origin-Resource-Policy", "same-origin")
             self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'unsafe-inline'; "

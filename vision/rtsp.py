@@ -7,6 +7,8 @@ from urllib.parse import urljoin, urlsplit
 
 import av
 
+from .camera import valid_size
+
 ANNEX_B = b"\x00\x00\x00\x01"
 MAX_UNIT = 2 * 1024 * 1024
 
@@ -217,6 +219,6 @@ def frames(address, timeout):
                     continue
                 raise OSError("RTSP video decoder failed") from exc
             for frame in decoded:
-                if frame.width <= 1920 and frame.height <= 1080:
+                if valid_size(frame.width, frame.height):
                     last_frame = monotonic()
                     yield frame.to_image()
