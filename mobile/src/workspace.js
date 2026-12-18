@@ -1,4 +1,4 @@
-import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -29,7 +29,7 @@ const tabs = [
   ['management', 'Yönetim', 'settings-outline'],
 ];
 
-const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-edit', 'customer-form', 'form', 'sessions', 'alerts', 'weekly-report', 'services', 'service-edit', 'team', 'account'];
+const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-edit', 'customer-form', 'form', 'sessions', 'alerts', 'weekly-report', 'services', 'service-edit', 'team', 'cameras', 'account'];
 
 export function Workspace({ business, changeBusiness, signOut, openSettings, openMenu, pushAlert, consumePushAlert, reduced, dark }) {
   const palette = useContext(Theme);
@@ -51,10 +51,11 @@ export function Workspace({ business, changeBusiness, signOut, openSettings, ope
   const refreshWorkspace = useCallback(() => setDataVersion(version => version + 1), []);
   const owner = business.role === 'owner';
   const prefix = '/businesses/' + business.business_id;
+  const enrollmentJobs = useMemo(() => new Map(), [prefix]);
   const alerts = useLoad(owner ? prefix + '/alerts' : null, dataVersion);
   useRefreshOnForeground(alerts);
   const workspace = {
-    business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace, prefix, owner, alerts,
+    business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace, prefix, owner, alerts, enrollmentJobs,
   };
 
   useEffect(() => { recordDiagnostic('workspace_ready'); }, []);

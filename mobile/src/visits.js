@@ -1,6 +1,8 @@
-import React, { useContext, useEffect, useState } from 'react';
-import { Pressable, StyleSheet, View } from 'react-native';
+import React, { useContext, useEffect, useRef, useState } from 'react';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
+import { useIsFocused } from '@react-navigation/native';
+import { FaceEnrollment } from './cameras';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAutoRefresh, useDraftGuard } from './navigation';
 import { formatPhone, addDays, istanbulDateTime, money, query, time, today, visitHistoryPath, visitTime } from './api';
@@ -112,12 +114,12 @@ function CustomerSearch({ prefix, select, header, disabled, dataVersion }) {
   return <Screen refresh={[list]}>{header}{contents}</Screen>;
 }
 
-export function Customers({ prefix, owner, go, customerID, message, done, dataVersion, refreshWorkspace, allowCreate = true }) {
+export function Customers({ prefix, owner, go, customerID, message, done, dataVersion, refreshWorkspace, enrollmentJobs, allowCreate = true }) {
   const detail = useLoad(customerID ? prefix + '/customers/' + customerID : null, dataVersion);
   useAutoRefresh(customerID ? detail : null);
   if (customerID) return <Screen refresh={[detail]} onRefresh={refreshWorkspace}>
     <Result load={detail}>{customer => <CustomerDetail key={customer.customer_id}
-      {...{ prefix, owner, go, customer, message, done, refreshWorkspace, dataVersion }} reload={detail.reload} refreshing={detail.loading} />}</Result>
+      {...{ prefix, owner, go, customer, message, done, refreshWorkspace, dataVersion, enrollmentJobs }} reload={detail.reload} refreshing={detail.loading} />}</Result>
   </Screen>;
   return <CustomerSearch prefix={prefix} dataVersion={dataVersion} header={<>
     <Title>Müşteriler</Title>
@@ -179,7 +181,7 @@ const returnStates = {
   unavailable: 'Dönüş tahmini henüz hazır değil.',
 };
 
-function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, refreshing, done, refreshWorkspace, dataVersion }) {
+function CustomerDetail({ prefix, owner, go, customer: profile, message, reload, refreshing, done, refreshWorkspace, dataVersion, enrollmentJobs }) {
   const confirm = useConfirm();
   const api = useContext(Api);
   const action = useAction();
@@ -210,6 +212,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
       )} />}
     </Box>
     {feedback}
+    {enrollmentJobs && <FaceEnrollment prefix={prefix} customerID={profile.customer_id} jobs={enrollmentJobs} />}
     <Section title="Dönüş tahmini">
       {forecast.error?.status === 404 ? <Label muted>{returnStates.unavailable}</Label>
         : <Result load={forecast} retry={false}>{data => data.forecast ? <Box>
@@ -445,6 +448,19 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
   const list = useLoad(prefix + '/service-sessions', dataVersion);
   useAutoRefresh(list);
   const action = useAction();
+  const focused = useIsFocused();
+  const latest = useRef(null);
+  latest.current = { list, action };
+  useEffect(() => {
+    if (!focused) return;
+    const timer = setInterval(() => {
+      const current = latest.current;
+      if (AppState.currentState === 'active' && !current.list.loading && !current.action.busy && !current.action.uncertain) {
+        current.list.refresh();
+      }
+    }, 10000);
+    return () => clearInterval(timer);
+  }, [focused]);
   return <Screen refresh={[list]}>
     <Title>Bekleyen oturumlar</Title>
     <Label muted>Sana atanan oturumlar</Label>

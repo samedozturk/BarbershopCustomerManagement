@@ -123,3 +123,17 @@ test('duplicate phone conflicts stay distinct from closed service sessions', asy
     status: 409, duplicatePhone: false,
   });
 });
+
+test('camera assignment conflicts preserve the code used to refresh a draft', async () => {
+  const original = globalThis.fetch;
+  try {
+    globalThis.fetch = async () => new Response(JSON.stringify({
+      code: 'assignment_changed', error: 'assignment_changed',
+    }), { status: 409, headers: { 'Content-Type': 'application/json' } });
+    await assert.rejects(request('/businesses/1/service-chairs/3', {
+      method: 'PUT', server: 'http://192.168.1.1',
+    }), { status: 409, code: 'assignment_changed' });
+  } finally {
+    globalThis.fetch = original;
+  }
+});
