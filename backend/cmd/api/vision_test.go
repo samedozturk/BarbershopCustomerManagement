@@ -9,14 +9,13 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
-	"net/netip"
+
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
 
-	"barbershop/internal/auth"
 	"barbershop/internal/platform/database"
 	"barbershop/internal/vision"
 )
@@ -68,9 +67,7 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if err := os.Chmod(dir, 0700); err != nil {
 		t.Fatal(err)
 	}
-	config := vision.Config{BusinessID: business, SocketPath: filepath.Join(dir, "api.sock"),
-		Subnet: netip.MustParsePrefix("192.168.55.0/24"), Ports: map[int]bool{8080: true}}
-	vision.Register(mux, db, config, auth.NewHandler(db, secret).RequireAuth)
+	config := vision.Config{SocketPath: filepath.Join(dir, "api.sock")}
 	stop, err := vision.Start(db, config)
 	if err != nil {
 		t.Fatal(err)
@@ -81,13 +78,16 @@ func TestCameraWorkerFlow(t *testing.T) {
 	}}
 	defer transport.CloseIdleConnections()
 	client := http.Client{Transport: &transport, Timeout: 3 * time.Second}
+	scope := business
 	worker := func(method, path, body string, status int) map[string]any {
 		t.Helper()
 		request, err := http.NewRequestWithContext(t.Context(), method, "http://socket"+path, strings.NewReader(body))
 		if err != nil {
 			t.Fatal(err)
 		}
-		request.Header.Set("X-Vision-Business", fmt.Sprint(business))
+		if method != "GET" {
+			request.Header.Set("X-Vision-Business", fmt.Sprint(scope))
+		}
 		response, err := client.Do(request)
 		if err != nil {
 			t.Fatal(err)
@@ -149,10 +149,40 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if match["suggested_customer_id"] != customer {
 		t.Fatal("worker did not find enrolled customer")
 	}
+	otherOwner, _ := register("second-owner")
+	other := int64(call("POST", "/api/businesses", otherOwner, `{"name":"Other shop"}`, 201)["business_id"].(float64))
+	var secondMember int64
+	if err := db.QueryRow(t.Context(), "SELECT id FROM business_memberships WHERE business_id=$1", other).Scan(&secondMember); err != nil {
+		t.Fatal(err)
+	}
+	secondPath := fmt.Sprintf("/api/businesses/%d/service-chairs/%d", other, secondMember)
+	call("PUT", secondPath, owner, `{"stream_url":"10.4.3.2:9623"}`, 403)
+	second := call("PUT", secondPath, otherOwner, `{"stream_url":"10.4.3.2:9623"}`, 200)
+	all := worker("GET", "/v1/work", "", 200)["cameras"].([]any)
+	if len(all) != 2 || all[0].(map[string]any)["business_id"] != float64(business) || all[1].(map[string]any)["business_id"] != float64(other) {
+		t.Fatal("incomplete multi-business discovery")
+	}
+	scope = other
+	worker("POST", "/v1/match", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 409)
+	secondBody := strings.Replace(faceBody, assignment["assignment_id"].(string), second["assignment_id"].(string), 1)
+	if worker("POST", "/v1/match", fmt.Sprintf(`{"camera_key":%q,%s}`, second["camera_key"], secondBody), 200)["suggested_customer_id"] != nil {
+		t.Fatal("cross-business match")
+	}
+	scope = business
 	now := time.Now().UTC()
 	event := fmt.Sprintf(`{"event_id":"880f8d2d-7f99-4e50-8b89-19f3597bb75a","camera_key":%q,
 		"assignment_id":%q,"started_at":%q,"ended_at":%q,"suggested_customer_id":%v}`,
 		key, assignment["assignment_id"], now.Add(-time.Minute).Format(time.RFC3339), now.Format(time.RFC3339), customer)
+	scope = other
+	worker("POST", "/v1/sessions", event, 409)
+	secondEvent := strings.Replace(strings.Replace(event, key.(string), second["camera_key"].(string), 1), assignment["assignment_id"].(string), second["assignment_id"].(string), 1)
+	otherSession := worker("POST", "/v1/sessions", secondEvent, 201)
+	var isolated bool
+	if err := db.QueryRow(t.Context(), "SELECT suggested_customer_id IS NULL AND assigned_membership_id=$1 FROM service_sessions WHERE business_id=$2 AND id=$3", secondMember, other, int64(otherSession["session_id"].(float64))).Scan(&isolated); err != nil || !isolated {
+		t.Fatal("wrong tenant or customer", err)
+	}
+	call("DELETE", secondPath+"?assignment_id="+second["assignment_id"].(string), otherOwner, "", 204)
+	scope = business
 	session := worker("POST", "/v1/sessions", event, 201)
 	if worker("POST", "/v1/sessions", event, 200)["session_id"] != session["session_id"] {
 		t.Fatal("duplicate session")

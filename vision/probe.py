@@ -20,11 +20,9 @@ def main():
     if not isfinite(args.seconds) or args.seconds <= 0:
         parser.error("--seconds must be finite and positive")
     try:
-        ports = set(map(int, environ.get("VISION_CAMERA_PORTS", "8080").split(",")))
-        address = camera_address(environ["VISION_CAMERA_URL"], environ["VISION_CAMERA_CIDR"], ports)
+        address = camera_address(environ["VISION_CAMERA_URL"])
     except (KeyError, ValueError):
-        parser.error("Set VISION_CAMERA_URL and VISION_CAMERA_CIDR to a private camera address and subnet.")
-
+        parser.error("Set VISION_CAMERA_URL to a local IP Webcam or RTSP address.")
     counts = Counter()
     detector, window = None, None
     if args.detect or args.preview:

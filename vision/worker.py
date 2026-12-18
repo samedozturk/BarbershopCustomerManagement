@@ -46,11 +46,13 @@ class Enrollment:
 
 
 class CameraTask:
-    def __init__(self, camera, address, roi, client, outbox, models):
+    def __init__(self, camera, address, roi, client, outbox, models, detector):
         self.camera = camera
+        self.business = camera["business_id"]
         self.client = client
         self.outbox = outbox
         self.models = models
+        self.detector = detector
         self.roi = roi
         self.machine = ChairSession(camera["assignment_id"])
         self.reader = CameraReader(address)
@@ -95,7 +97,7 @@ class CameraTask:
         try:
             self.client.request("POST", f"/v1/enrollments/{job.id}/result", {
                 **job.result, "assignment_id": self.camera["assignment_id"],
-            })
+            }, business=self.business)
         except APIError as exc:
             if exc.status == 429 or exc.status >= 500:
                 return
@@ -108,7 +110,7 @@ class CameraTask:
             response = self.client.request("POST", "/v1/match", {
                 "camera_key": self.camera["camera_key"], "assignment_id": self.camera["assignment_id"],
                 "model_version": MODEL_VERSION, "embedding": face[2],
-            })
+            }, business=self.business)
         except APIError:
             return
         self.matches.append(response["suggested_customer_id"])
@@ -164,11 +166,6 @@ class CameraTask:
             self._send_enrollment(job, now)
 
     def run(self):
-        try:
-            model = PersonDetector()
-        except Exception:
-            logging.error("person_model_unavailable")
-            model = None
         last_frame = last_errors = 0
         with self.reader:
             tick = monotonic()
@@ -176,7 +173,7 @@ class CameraTask:
                 tick = max(tick + 0.5, monotonic())
                 if self.pending is not None:
                     try:
-                        self.outbox.add(self.pending)
+                        self.outbox.add(self.business, self.pending)
                         self.pending = None
                     except (OSError, sqlite3.Error):
                         logging.error("outbox_write_failed")
@@ -188,13 +185,13 @@ class CameraTask:
                     last_errors = errors
                     self.machine.observe(Observation.UNKNOWN, now, datetime.now(timezone.utc))
                 if frame is None or now - frame.received_monotonic >= TIMEOUT:
-                    self._observe(None, now, model)
+                    self._observe(None, now, self.detector)
                 elif frame.number != last_frame:
                     last_frame = frame.number
-                    self._observe(frame, now, model)
+                    self._observe(frame, now, self.detector)
             if self.pending is not None:
                 try:
-                    self.outbox.add(self.pending)
+                    self.outbox.add(self.business, self.pending)
                 except (OSError, sqlite3.Error):
                     logging.error("outbox_write_failed")
 
@@ -218,8 +215,10 @@ class FaceModel:
         return None, "model_unavailable"
 
 
-def run(client, outbox, subnet, ports, roi_path, stop):
+def run(client, outbox, roi_path, stop):
     cameras = {}
+    # ONNX Runtime supports concurrent inference. Per-camera inputs stay local to detect().
+    detector = PersonDetector()
     face = FaceModel()
     last_config = float("-inf")
     health_at = monotonic()
@@ -232,21 +231,25 @@ def run(client, outbox, subnet, ports, roi_path, stop):
                 work = client.request("GET", "/v1/work")
                 requested = {}
                 config = read_rois(roi_path)
+                jobs = {(job["business_id"], job["assignment_id"]): job for job in work["jobs"]}
                 for camera in work["cameras"]:
                     try:
-                        address = camera_address(camera["stream_url"], subnet, ports)
+                        address = camera_address(camera["stream_url"])
                         roi = validate_roi(config.get(camera["camera_key"], DEFAULT_ROI))
                     except (TypeError, ValueError):
                         logging.warning("camera_configuration_invalid")
                         continue
-                    requested[camera["assignment_id"]] = (camera, address, roi)
+                    requested[camera["business_id"], camera["assignment_id"]] = (camera, address, roi)
                 for assignment in tuple(cameras):
-                    if assignment not in requested or cameras[assignment].roi != requested[assignment][2]:
+                    if (assignment not in requested or cameras[assignment].roi != requested[assignment][2]
+                            or not cameras[assignment].thread.is_alive()):
                         cameras.pop(assignment).close()
                 for assignment, (camera, address, roi) in requested.items():
                     if assignment not in cameras:
-                        cameras[assignment] = CameraTask(camera, address, roi, client, outbox, face)
-                    cameras[assignment].update_jobs([j for j in work["jobs"] if j["assignment_id"] == assignment])
+                        cameras[assignment] = CameraTask(camera, address, roi, client, outbox, face, detector)
+                    cameras[assignment].update_jobs([jobs[assignment]] if assignment in jobs else [])
+                if last_config == float("-inf"):
+                    logging.info("vision_ready")
                 last_config = monotonic()
             except (APIError, OSError, ValueError):
                 if monotonic() - last_config >= 10:

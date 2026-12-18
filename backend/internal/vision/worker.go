@@ -36,35 +36,37 @@ func embedding(version string, values []float64) (string, bool) {
 	return "[" + strings.Join(parts, ",") + "]", true
 }
 
-func (h handler) work(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, _ member) (result, error) {
+func (h handler) work(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, _ int64, _ member) (result, error) {
 	ctx := r.Context()
-	if err := expireJobs(ctx, tx, business); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE face_enrollment_jobs SET status='expired',error_code='expired',finished_at=now()
+        WHERE status='pending' AND expires_at<=now()`); err != nil {
 		return result{}, err
 	}
-	_, err := tx.Exec(ctx, `DELETE FROM face_enrollment_jobs WHERE business_id=$1 AND finished_at<now()-interval '24 hours'`, business)
-	if err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM face_enrollment_jobs WHERE finished_at<now()-interval '24 hours'`); err != nil {
 		return result{}, err
 	}
 	type camera struct {
-		Key string `json:"camera_key"`
-		ID  string `json:"assignment_id"`
-		URL string `json:"stream_url"`
+		Business int64  `json:"business_id"`
+		Key      string `json:"camera_key"`
+		ID       string `json:"assignment_id"`
+		URL      string `json:"stream_url"`
 	}
 	type pending struct {
+		Business   int64     `json:"business_id"`
 		ID         string    `json:"id"`
 		Assignment string    `json:"assignment_id"`
 		Expires    time.Time `json:"expires_at"`
 	}
 	cameras, jobs := []camera{}, []pending{}
-	rows, err := tx.Query(ctx, `SELECT c.camera_key,c.assignment_id::text,c.stream_url FROM service_chairs c
+	rows, err := tx.Query(ctx, `SELECT c.business_id,c.camera_key,c.assignment_id::text,c.stream_url FROM service_chairs c
 		JOIN business_memberships m ON m.business_id=c.business_id AND m.id=c.membership_id
-		WHERE c.business_id=$1 AND c.stream_url IS NOT NULL AND m.removed_at IS NULL ORDER BY c.membership_id`, business)
+		WHERE c.stream_url IS NOT NULL AND m.removed_at IS NULL ORDER BY c.business_id,c.membership_id`)
 	if err != nil {
 		return result{}, err
 	}
 	for rows.Next() {
 		var c camera
-		if err := rows.Scan(&c.Key, &c.ID, &c.URL); err != nil {
+		if err := rows.Scan(&c.Business, &c.Key, &c.ID, &c.URL); err != nil {
 			rows.Close()
 			return result{}, err
 		}
@@ -73,18 +75,18 @@ func (h handler) work(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, busines
 	if err = rows.Err(); err != nil {
 		return result{}, err
 	}
-	rows, err = tx.Query(ctx, `SELECT j.id::text,j.assignment_id::text,j.expires_at FROM face_enrollment_jobs j
+	rows, err = tx.Query(ctx, `SELECT j.business_id,j.id::text,j.assignment_id::text,j.expires_at FROM face_enrollment_jobs j
 		JOIN service_chairs c ON c.assignment_id=j.assignment_id AND c.business_id=j.business_id
 		JOIN business_memberships m ON m.business_id=c.business_id AND m.id=c.membership_id
-		WHERE j.business_id=$1 AND j.status='pending' AND j.expires_at>now() AND m.removed_at IS NULL
-		AND c.stream_url IS NOT NULL ORDER BY j.created_at,j.id`, business)
+		WHERE j.status='pending' AND j.expires_at>now() AND m.removed_at IS NULL
+		AND c.stream_url IS NOT NULL ORDER BY j.created_at,j.id`)
 	if err != nil {
 		return result{}, err
 	}
 	defer rows.Close()
 	for rows.Next() {
 		var j pending
-		if err := rows.Scan(&j.ID, &j.Assignment, &j.Expires); err != nil {
+		if err := rows.Scan(&j.Business, &j.ID, &j.Assignment, &j.Expires); err != nil {
 			return result{}, err
 		}
 		jobs = append(jobs, j)

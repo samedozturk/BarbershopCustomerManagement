@@ -21,8 +21,8 @@ class RTSPTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             track_url("rtsp://192.168.1.2:554/live", "rtsp://192.168.1.3:554/other", "192.168.1.2", 554)
         with self.assertRaises(ValueError):
-            camera_address("rtsp://192.168.1.2", "192.168.1.0/24", {554})
-        self.assertEqual(camera_address("rtsp://192.168.1.2/live", "192.168.1.0/24", {554}).port, 554)
+            camera_address("rtsp://192.168.1.2")
+        self.assertEqual(camera_address("rtsp://192.168.1.2/live").port, 554)
 
     def test_reassembles_fragmented_nal_and_rejects_gaps(self):
         units = H264Units(96)

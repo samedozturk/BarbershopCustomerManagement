@@ -24,12 +24,11 @@ class CameraAddress:
     scheme: str = "http"
 
 
-def camera_address(url, cidr, ports):
+def camera_address(url):
     if any(char.isspace() or not 32 <= ord(char) < 127 for char in url):
         raise ValueError("Invalid camera address")
     parsed = urlsplit(url if "://" in url else "http://" + url)
     host = IPv4Address(parsed.hostname or "")
-    network = IPv4Network(cidr)
     port = parsed.port
     if port is None:
         port = {"http": 80, "rtsp": 554}.get(parsed.scheme, 0) if "://" in url else 8080
@@ -39,9 +38,9 @@ def camera_address(url, cidr, ports):
         or (parsed.scheme == "rtsp" and parsed.path in ("", "/"))
         or "?" in url or "#" in url or "%" in path or "\\" in path
         or path.startswith("//") or {"..", "."}.intersection(path.split("/"))
-        or not any(network.subnet_of(private) for private in PRIVATE_NETWORKS)
-        or host not in network or host in (network.network_address, network.broadcast_address)
-        or not 1 <= port <= 65535 or port not in ports
+        or not any(host in private for private in PRIVATE_NETWORKS)
+        or parsed.netloc.endswith(":")
+        or not 1 <= port <= 65535
     ):
         raise ValueError("Invalid camera address")
     return CameraAddress(str(host), port, path, parsed.scheme)

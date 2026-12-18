@@ -89,7 +89,7 @@ func (h handler) changeChair(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 	if err := decode(w, r, &input); err != nil {
 		return result{}, err
 	}
-	url, err := h.config.streamURL(input.URL)
+	url, err := streamURL(input.URL)
 	if err != nil {
 		return result{}, apiError{400, "invalid_camera_address"}
 	}

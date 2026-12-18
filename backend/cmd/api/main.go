@@ -71,7 +71,7 @@ func run() error {
 	}()
 	slog.Info("api started", "address", "http://localhost:8080")
 	mux := newMux(ctx, db, secret, sendResetMail)
-	vision.Register(mux, db, visionConfig, auth.NewHandler(db, secret).RequireAuth)
+
 	server := &http.Server{Addr: ":8080", Handler: logRequests(mux)}
 	shutdownDone := make(chan error, 1)
 	go func() {
@@ -92,6 +92,7 @@ func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail f
 	mux.Handle("GET /api/health", health.NewHandler(db))
 	mux.Handle("GET /swagger/", http.StripPrefix("/swagger/", swagger.NewHandler()))
 	authHandler := auth.NewHandler(db, secret)
+	vision.Register(mux, db, authHandler.RequireAuth)
 	businessHandler := business.NewHandler(db)
 	serviceHandler := services.NewHandler(db)
 	visitHandler := visits.NewHandler(db)

@@ -19,8 +19,7 @@ import (
 )
 
 type handler struct {
-	db     *database.DB
-	config Config
+	db *database.DB
 }
 
 type apiError struct {
@@ -104,21 +103,14 @@ type operation func(http.ResponseWriter, *http.Request, pgx.Tx, int64, member) (
 
 func (h handler) route(internal bool, op operation) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		business := h.config.BusinessID
-		if internal && id(r.Header.Get("X-Vision-Business")) != business {
-			writeError(w, r, apiError{503, "worker_business_changed"})
-			return
+		business := id(r.PathValue("businessID"))
+		discovery := internal && r.Method == http.MethodGet
+		if internal && !discovery {
+			business = id(r.Header.Get("X-Vision-Business"))
 		}
-		if !internal {
-			business = id(r.PathValue("businessID"))
-			if business <= 0 {
-				writeError(w, r, badInput)
-				return
-			}
-			if business != h.config.BusinessID {
-				writeError(w, r, notFound)
-				return
-			}
+		if !discovery && business <= 0 {
+			writeError(w, r, badInput)
+			return
 		}
 		ctx := r.Context()
 		err := func() error {
@@ -127,8 +119,10 @@ func (h handler) route(internal bool, op operation) http.HandlerFunc {
 				return err
 			}
 			defer tx.Rollback(context.Background())
-			if err := lockBusiness(ctx, tx, business); err != nil {
-				return err
+			if !discovery {
+				if err := lockBusiness(ctx, tx, business); err != nil {
+					return err
+				}
 			}
 			var m member
 			if !internal {
@@ -161,11 +155,8 @@ func (h handler) route(internal bool, op operation) http.HandlerFunc {
 	}
 }
 
-func Register(mux *http.ServeMux, db *database.DB, config Config, requireAuth func(http.Handler) http.Handler) {
-	if config.BusinessID == 0 {
-		return
-	}
-	h := handler{db, config}
+func Register(mux *http.ServeMux, db *database.DB, requireAuth func(http.Handler) http.Handler) {
+	h := handler{db}
 	const prefix = " /api/businesses/{businessID}"
 	for path, op := range map[string]operation{
 		"GET" + prefix + "/service-chairs":                               h.listChairs,

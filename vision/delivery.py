@@ -17,7 +17,7 @@ class UnixHTTP(http.client.HTTPConnection):
     def connect(self):
         with closing(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)) as candidate:
             candidate.settimeout(self.timeout)
-            candidate.connect(self.path)
+            candidate.connect(os.fspath(self.path))
             self.sock = candidate.dup()
             self.sock.settimeout(self.timeout)
 
@@ -29,15 +29,17 @@ class APIError(Exception):
 
 
 class Client:
-    def __init__(self, path, business):
+    def __init__(self, path):
         self.path = path
-        self.business = business
 
-    def request(self, method, route, payload=None):
+    def request(self, method, route, payload=None, *, business=None):
         try:
             with closing(UnixHTTP(self.path)) as connection:
                 data = json.dumps(payload) if payload is not None else None
-                connection.request(method, route, data, {"Content-Type": "application/json", "X-Vision-Business": str(self.business)})
+                headers = {"Content-Type": "application/json"}
+                if business is not None:
+                    headers["X-Vision-Business"] = str(business)
+                connection.request(method, route, data, headers)
                 response = connection.getresponse()
                 if not 200 <= response.status < 300:
                     raise APIError(response.status)
@@ -47,9 +49,8 @@ class Client:
 
 
 class Outbox:
-    def __init__(self, path, business):
+    def __init__(self, path):
         self.path = Path(path)
-        self.business = business
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.path.parent.stat().st_mode & 0o777 != 0o700:
             raise ValueError("Outbox directory requires mode 0700")
@@ -62,37 +63,37 @@ class Outbox:
                 next REAL, attempts INTEGER, PRIMARY KEY(business,event)
             )""")
 
-    def add(self, body):
+    def add(self, business, body):
         now = time()
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("INSERT OR IGNORE INTO outbox VALUES(?,?,?,?,?,0)", (
-                self.business, body["event_id"], json.dumps(body), now, now,
+                business, body["event_id"], json.dumps(body), now, now,
             ))
 
     def pending_count(self):
         with closing(sqlite3.connect(self.path)) as db:
-            return db.execute("SELECT count(*) FROM outbox WHERE business=?", (self.business,)).fetchone()[0]
+            return db.execute("SELECT count(*) FROM outbox").fetchone()[0]
 
     def deliver(self, client):
         now = time()
         with closing(sqlite3.connect(self.path)) as db, db:
             expired = db.execute("DELETE FROM outbox WHERE created < ?", (now - 86400,)).rowcount
         with closing(sqlite3.connect(self.path)) as db:
-            row = db.execute("""SELECT event,body,attempts FROM outbox
-                WHERE business=? AND next<=? ORDER BY next LIMIT 1""", (self.business, now)).fetchone()
+            row = db.execute("""SELECT business,event,body,attempts FROM outbox
+                WHERE next<=? ORDER BY next LIMIT 1""", (now,)).fetchone()
         if row is None:
             return expired, None
-        event, body, attempts = row
+        business, event, body, attempts = row
         error = None
         try:
-            client.request("POST", "/v1/sessions", json.loads(body))
+            client.request("POST", "/v1/sessions", json.loads(body), business=business)
         except APIError as exc:
             error = exc.status
         with closing(sqlite3.connect(self.path)) as db, db:
             if error == 429 or (error is not None and error >= 500):
                 delay = min(2 ** min(attempts, 5), 30)
                 db.execute("UPDATE outbox SET next=?,attempts=? WHERE business=? AND event=?",
-                           (time() + delay, attempts + 1, self.business, event))
+                           (time() + delay, attempts + 1, business, event))
             else:
-                db.execute("DELETE FROM outbox WHERE business=? AND event=?", (self.business, event))
+                db.execute("DELETE FROM outbox WHERE business=? AND event=?", (business, event))
         return expired, error

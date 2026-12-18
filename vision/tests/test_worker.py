@@ -36,26 +36,66 @@ class WorkerTests(unittest.TestCase):
                 self.error = error
                 self.events = []
 
-            def request(self, method, path, payload):
-                self.events.append((method, path, payload))
+            def request(self, method, path, payload, *, business):
+                self.events.append((business, method, path, payload))
                 if self.error:
                     raise APIError(self.error)
 
         with TemporaryDirectory() as directory:
             path = Path(directory) / "events.sqlite"
             row = {"event_id": "event", "assignment_id": "chair"}
-            first = Outbox(path, 1)
-            first.add(row)
-            first.add(row)
+            first = Outbox(path)
+            first.add(1, row)
+            first.add(1, row)
             client = Client()
-            self.assertEqual(Outbox(path, 2).deliver(client), (0, None))
-            self.assertEqual(client.events, [])
-            self.assertEqual(Outbox(path, 1).deliver(client), (0, None))
-            self.assertEqual(client.events, [("POST", "/v1/sessions", row)])
+            first.add(2, row)
+            self.assertEqual(Outbox(path).deliver(client), (0, None))
+            self.assertEqual(client.events, [(1, "POST", "/v1/sessions", row)])
             first.deliver(client)
-            self.assertEqual(len(client.events), 1)
-            first.add(row)
+            self.assertEqual(client.events[-1], (2, "POST", "/v1/sessions", row))
+            self.assertEqual(first.pending_count(), 0)
+            first.add(1, row)
             failure = Client(503)
             self.assertEqual(first.deliver(failure), (0, 503))
             first.deliver(failure)
             self.assertEqual(len(failure.events), 1)
+
+    def test_one_worker_routes_two_cameras_and_jobs_independently(self):
+        from threading import Event
+        from unittest.mock import Mock, patch
+        from vision.worker import run
+
+        stop = Event()
+        tasks = []
+        cameras = [
+            {"business_id": 1, "assignment_id": "a", "camera_key": "same", "stream_url": "192.168.1.10"},
+            {"business_id": 2, "assignment_id": "b", "camera_key": "same", "stream_url": "10.0.0.4:9245"},
+        ]
+        jobs = [
+            {"business_id": 2, "assignment_id": "b", "id": "second"},
+            {"business_id": 1, "assignment_id": "a", "id": "first"},
+            {"business_id": 1, "assignment_id": "b", "id": "mismatch"},
+        ]
+
+        def discover(method, path):
+            self.assertEqual((method, path), ("GET", "/v1/work"))
+            stop.set()
+            return {"cameras": cameras, "jobs": jobs}
+
+        def create_task(camera, address, roi, client, outbox, face, detector):
+            task = Mock()
+            tasks.append((task, address, detector))
+            return task
+
+        client = Mock()
+        client.request.side_effect = discover
+        with patch("vision.worker.CameraTask", side_effect=create_task), patch("vision.worker.PersonDetector"), \
+                patch("vision.worker.FaceModel"), patch("vision.worker.deliver_events"):
+            run(client, Mock(), None, stop)
+        self.assertEqual(len(tasks), 2)
+        self.assertIs(tasks[0][2], tasks[1][2])
+        self.assertEqual(tasks[1][1].port, 9245)
+        tasks[0][0].update_jobs.assert_called_once_with([jobs[1]])
+        tasks[1][0].update_jobs.assert_called_once_with([jobs[0]])
+        for task, _, _ in tasks:
+            task.close.assert_called_once()

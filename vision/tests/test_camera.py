@@ -17,18 +17,19 @@ def jpeg(color, size=(32, 24)):
 
 class CameraTests(unittest.TestCase):
     def test_camera_address(self):
-        network = "192.168.1.0/24"
+        self.assertEqual(camera_address("10.11.12.13:9412").port, 9412)
+        self.assertEqual(camera_address("172.16.2.1").port, 8080)
         self.assertEqual(
-            camera_address("192.168.1.50", network, {8080}),
+            camera_address("192.168.1.50"),
             CameraAddress("192.168.1.50", 8080, "/video"),
         )
         for url in (
-            "127.0.0.1", "192.168.2.1", "example.com", "192.168.1.255",
+            "127.0.0.1", "169.254.1.1", "example.com", "8.8.8.8",
             "http://user@192.168.1.50:8080/video", "http://192.168.1.50:0/video",
             "http://192.168.1.50:8080/../video", "http://192.168.1.50:8080/video?",
         ):
             with self.subTest(url=url), self.assertRaises(ValueError):
-                camera_address(url, network, {8080})
+                camera_address(url)
 
     def test_decode_rejects_corrupt_and_oversized_frames(self):
         valid = jpeg("green")
