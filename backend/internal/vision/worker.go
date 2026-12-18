@@ -1,0 +1,187 @@
+package vision
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"math"
+	"net/http"
+	"strconv"
+	"strings"
+	"time"
+
+	"barbershop/internal/customers"
+	"github.com/jackc/pgx/v5"
+)
+
+const modelVersion = "sface-2021dec-yunet-2023mar-v1"
+
+func embedding(version string, values []float64) (string, bool) {
+	if version != modelVersion || len(values) != 128 {
+		return "", false
+	}
+	var norm float64
+	parts := make([]string, len(values))
+	for i, v := range values {
+		if math.IsNaN(v) || math.IsInf(v, 0) {
+			return "", false
+		}
+		norm += v * v
+		parts[i] = strconv.FormatFloat(v, 'g', -1, 64)
+	}
+	if math.Abs(math.Sqrt(norm)-1) > 0.01 {
+		return "", false
+	}
+	return "[" + strings.Join(parts, ",") + "]", true
+}
+
+func (h handler) work(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, _ member) (result, error) {
+	ctx := r.Context()
+	if err := expireJobs(ctx, tx, business); err != nil {
+		return result{}, err
+	}
+	_, err := tx.Exec(ctx, `DELETE FROM face_enrollment_jobs WHERE business_id=$1 AND finished_at<now()-interval '24 hours'`, business)
+	if err != nil {
+		return result{}, err
+	}
+	type camera struct {
+		Key string `json:"camera_key"`
+		ID  string `json:"assignment_id"`
+		URL string `json:"stream_url"`
+	}
+	type pending struct {
+		ID         string    `json:"id"`
+		Assignment string    `json:"assignment_id"`
+		Expires    time.Time `json:"expires_at"`
+	}
+	cameras, jobs := []camera{}, []pending{}
+	rows, err := tx.Query(ctx, `SELECT c.camera_key,c.assignment_id::text,c.stream_url FROM service_chairs c
+		JOIN business_memberships m ON m.business_id=c.business_id AND m.id=c.membership_id
+		WHERE c.business_id=$1 AND c.stream_url IS NOT NULL AND m.removed_at IS NULL ORDER BY c.membership_id`, business)
+	if err != nil {
+		return result{}, err
+	}
+	for rows.Next() {
+		var c camera
+		if err := rows.Scan(&c.Key, &c.ID, &c.URL); err != nil {
+			rows.Close()
+			return result{}, err
+		}
+		cameras = append(cameras, c)
+	}
+	if err = rows.Err(); err != nil {
+		return result{}, err
+	}
+	rows, err = tx.Query(ctx, `SELECT j.id::text,j.assignment_id::text,j.expires_at FROM face_enrollment_jobs j
+		JOIN service_chairs c ON c.assignment_id=j.assignment_id AND c.business_id=j.business_id
+		JOIN business_memberships m ON m.business_id=c.business_id AND m.id=c.membership_id
+		WHERE j.business_id=$1 AND j.status='pending' AND j.expires_at>now() AND m.removed_at IS NULL
+		AND c.stream_url IS NOT NULL ORDER BY j.created_at,j.id`, business)
+	if err != nil {
+		return result{}, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var j pending
+		if err := rows.Scan(&j.ID, &j.Assignment, &j.Expires); err != nil {
+			return result{}, err
+		}
+		jobs = append(jobs, j)
+	}
+	return result{200, map[string]any{"cameras": cameras, "jobs": jobs}}, rows.Err()
+}
+
+func (h handler) match(w http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, _ member) (result, error) {
+	var input struct {
+		Key        string    `json:"camera_key"`
+		Assignment string    `json:"assignment_id"`
+		Version    string    `json:"model_version"`
+		Embedding  []float64 `json:"embedding"`
+	}
+	if decode(w, r, &input) != nil || !uuidPattern.MatchString(input.Assignment) {
+		return result{}, badInput
+	}
+	vector, valid := embedding(input.Version, input.Embedding)
+	if !valid {
+		return result{}, badInput
+	}
+	ctx := r.Context()
+	a, err := lockAssignment(ctx, tx, business, input.Assignment)
+	if err != nil {
+		return result{}, err
+	}
+	if a.Key != input.Key {
+		return result{}, changed
+	}
+	candidates, err := customers.ClosestFaces(ctx, tx, business, a.Membership.ID, a.Membership.Role, vector, input.Version)
+	if err != nil {
+		return result{}, err
+	}
+	var suggested *int64
+	if len(candidates) > 0 && candidates[0].Distance <= 0.55 &&
+		(len(candidates) == 1 || candidates[1].Distance-candidates[0].Distance >= 0.10) {
+		suggested = &candidates[0].CustomerID
+	}
+	return result{200, map[string]*int64{"suggested_customer_id": suggested}}, nil
+}
+
+func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, _ member) (result, error) {
+	var input struct {
+		Event      string    `json:"event_id"`
+		Key        string    `json:"camera_key"`
+		Assignment string    `json:"assignment_id"`
+		Start      time.Time `json:"started_at"`
+		End        time.Time `json:"ended_at"`
+		Suggested  *int64    `json:"suggested_customer_id"`
+	}
+	if decode(w, r, &input) != nil || !uuidPattern.MatchString(input.Event) ||
+		!uuidPattern.MatchString(input.Assignment) || input.Start.IsZero() || !input.Start.Before(input.End) ||
+		input.End.After(time.Now().Add(5*time.Second)) || (input.Suggested != nil && *input.Suggested <= 0) {
+		return result{}, badInput
+	}
+	input.Start, input.End = input.Start.UTC(), input.End.UTC()
+	body, _ := json.Marshal(input)
+	hash := sha256.Sum256(body)
+	digest := hex.EncodeToString(hash[:])
+	ctx := r.Context()
+	existing := func() (result, error) {
+		var sessionID int64
+		var previous string
+		err := tx.QueryRow(ctx, `SELECT id,event_hash FROM service_sessions WHERE business_id=$1 AND event_id=$2`, business, input.Event).Scan(&sessionID, &previous)
+		if err != nil {
+			return result{}, err
+		}
+		if previous != digest {
+			return result{}, apiError{409, "event_conflict"}
+		}
+		return result{200, map[string]int64{"session_id": sessionID}}, nil
+	}
+	previous, err := existing()
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return previous, err
+	}
+	a, err := lockAssignment(ctx, tx, business, input.Assignment)
+	if err != nil {
+		return result{}, err
+	}
+	if a.Key != input.Key {
+		return result{}, changed
+	}
+	if input.Suggested != nil {
+		err = checkCustomer(ctx, tx, business, a.Membership, *input.Suggested)
+		if errors.Is(err, notFound) {
+			input.Suggested = nil
+		} else if err != nil {
+			return result{}, err
+		}
+	}
+	var sessionID int64
+	err = tx.QueryRow(ctx, `INSERT INTO service_sessions(business_id,assigned_membership_id,started_at,ended_at,suggested_customer_id,event_id,source_assignment_id,event_hash)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8) ON CONFLICT(business_id,event_id) DO NOTHING RETURNING id`,
+		business, a.Membership.ID, input.Start, input.End, input.Suggested, input.Event, input.Assignment, digest).Scan(&sessionID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return existing()
+	}
+	return result{201, map[string]int64{"session_id": sessionID}}, err
+}

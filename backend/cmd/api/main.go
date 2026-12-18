@@ -21,6 +21,7 @@ import (
 	"barbershop/internal/prediction"
 	"barbershop/internal/services"
 	"barbershop/internal/swagger"
+	"barbershop/internal/vision"
 	"barbershop/internal/visits"
 )
 
@@ -48,6 +49,16 @@ func run() error {
 	}
 	defer db.Close()
 
+	visionConfig, err := vision.LoadConfig()
+	if err != nil {
+		return err
+	}
+	stopVision, err := vision.Start(db, visionConfig)
+	if err != nil {
+		return err
+	}
+	defer stopVision()
+
 	ctx, cancel := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	workerDone := make(chan struct{})
 	go func() {
@@ -59,7 +70,9 @@ func run() error {
 		<-workerDone
 	}()
 	slog.Info("api started", "address", "http://localhost:8080")
-	server := &http.Server{Addr: ":8080", Handler: logRequests(newMux(ctx, db, secret, sendResetMail))}
+	mux := newMux(ctx, db, secret, sendResetMail)
+	vision.Register(mux, db, visionConfig, auth.NewHandler(db, secret).RequireAuth)
+	server := &http.Server{Addr: ":8080", Handler: logRequests(mux)}
 	shutdownDone := make(chan error, 1)
 	go func() {
 		<-ctx.Done()
@@ -176,7 +189,7 @@ func logRequests(next http.Handler) http.Handler {
 		}
 		slog.LogAttrs(r.Context(), level, "http request",
 			slog.String("method", r.Method),
-			slog.String("path", r.URL.Path),
+			slog.String("path", r.Pattern),
 			slog.Int("status", status),
 			slog.Duration("duration", time.Since(started)),
 		)

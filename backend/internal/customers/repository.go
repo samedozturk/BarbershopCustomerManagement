@@ -106,14 +106,16 @@ func (h *Handler) matchFace(ctx context.Context, businessID, userID int64, model
 	rows, err := h.db.Query(ctx, `
 		SELECT customer_id, distance
 		FROM (
-			SELECT DISTINCT ON (customer_id) customer_id, embedding <=> $2::vector AS distance
+			SELECT DISTINCT ON (customer_id) customer_id, CASE WHEN vector_dims(embedding) = vector_dims($2::vector) THEN embedding <=> $2::vector END AS distance
 			FROM face_embeddings
 			WHERE business_id = $1 AND EXISTS (
 				SELECT 1 FROM business_memberships m WHERE m.business_id = face_embeddings.business_id
 				AND m.user_id = $4 AND m.removed_at IS NULL AND (m.role = 'owner' OR EXISTS (
 					SELECT 1 FROM visits v WHERE v.business_id = m.business_id AND v.customer_id = face_embeddings.customer_id
 					AND v.employee_membership_id = m.id AND v.cancelled_at IS NULL)))
-				AND model_version = $3 AND vector_dims(embedding) = vector_dims($2::vector) AND revoked_at IS NULL AND consented_at IS NOT NULL
+				AND model_version = $3 AND vector_dims(embedding) = vector_dims($2::vector) AND revoked_at IS NULL AND COALESCE(enrolled_at,consented_at) IS NOT NULL
+                AND EXISTS (SELECT 1 FROM customers c WHERE c.business_id=face_embeddings.business_id
+                    AND c.id=face_embeddings.customer_id AND c.deleted_at IS NULL)
 			ORDER BY customer_id, distance
 		) ranked
 		ORDER BY distance, customer_id

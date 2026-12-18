@@ -1,0 +1,162 @@
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net"
+	"net/http"
+	"net/http/httptest"
+	"net/netip"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+
+	"barbershop/internal/auth"
+	"barbershop/internal/platform/database"
+	"barbershop/internal/vision"
+)
+
+func TestCameraWorkerFlow(t *testing.T) {
+	url := os.Getenv("BARBERSHOP_TEST_DATABASE_URL")
+	if url == "" {
+		t.Skip("disposable PostgreSQL required")
+	}
+	db, err := database.New(url)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	secret := strings.Repeat("test", 8)
+	mux := newMux(t.Context(), db, secret, nil)
+	call := func(method, path, token, body string, status int) map[string]any {
+		t.Helper()
+		req := httptest.NewRequest(method, path, strings.NewReader(body))
+		req.Header.Set("Authorization", "Bearer "+token)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, req)
+		if rec.Code != status {
+			t.Fatalf("%s %s: status %d, want %d (%s)", method, path, rec.Code, status, rec.Body.String())
+		}
+		value := map[string]any{}
+		if bytes.HasPrefix(rec.Body.Bytes(), []byte("{")) {
+			if err := json.Unmarshal(rec.Body.Bytes(), &value); err != nil {
+				t.Fatal(err)
+			}
+		}
+		return value
+	}
+	register := func(role string) (string, int64) {
+		data := call("POST", "/api/auth/register", "", fmt.Sprintf(`{"email":"vision-%s@example.test","password":"CameraTest123!"}`, role), 201)
+		return data["token"].(string), int64(data["user_id"].(float64))
+	}
+	owner, _ := register("owner")
+	clerk, clerkID := register("clerk")
+	business := int64(call("POST", "/api/businesses", owner, `{"name":"Camera test"}`, 201)["business_id"].(float64))
+	prefix := fmt.Sprintf("/api/businesses/%d", business)
+	invite := call("POST", prefix+"/invitations", owner, "", 201)["token"]
+	call("POST", "/api/invitations/accept", clerk, fmt.Sprintf(`{"token":%q}`, invite), 200)
+	var membership int64
+	if err := db.QueryRow(t.Context(), "SELECT id FROM business_memberships WHERE business_id=$1 AND user_id=$2", business, clerkID).Scan(&membership); err != nil {
+		t.Fatal(err)
+	}
+	dir := t.TempDir()
+	if err := os.Chmod(dir, 0700); err != nil {
+		t.Fatal(err)
+	}
+	config := vision.Config{BusinessID: business, SocketPath: filepath.Join(dir, "api.sock"),
+		Subnet: netip.MustParsePrefix("192.168.55.0/24"), Ports: map[int]bool{8080: true}}
+	vision.Register(mux, db, config, auth.NewHandler(db, secret).RequireAuth)
+	stop, err := vision.Start(db, config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer stop()
+	transport := http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", config.SocketPath)
+	}}
+	defer transport.CloseIdleConnections()
+	client := http.Client{Transport: &transport, Timeout: 3 * time.Second}
+	worker := func(method, path, body string, status int) map[string]any {
+		t.Helper()
+		request, err := http.NewRequestWithContext(t.Context(), method, "http://socket"+path, strings.NewReader(body))
+		if err != nil {
+			t.Fatal(err)
+		}
+		response, err := client.Do(request)
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer response.Body.Close()
+		data, err := io.ReadAll(response.Body)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if response.StatusCode != status {
+			t.Fatalf("%s: got %d, want %d (%s)", path, response.StatusCode, status, data)
+		}
+		var value map[string]any
+		if err := json.Unmarshal(data, &value); err != nil {
+			t.Fatal(err)
+		}
+		return value
+	}
+	chairs := prefix + "/service-chairs"
+	chair := fmt.Sprintf("%s/%d", chairs, membership)
+	call("GET", chairs, clerk, "", 403)
+	call("GET", "/v1/work", owner, "", 404)
+	call("PUT", chair, owner, `{"stream_url":"127.0.0.1"}`, 400)
+	assignment := call("PUT", chair, owner, `{"stream_url":"192.168.55.50"}`, 200)
+	if assignment["stream_url"] != "http://192.168.55.50:8080/video" {
+		t.Fatal("URL was not normalized")
+	}
+	if call("PUT", chair, owner, `{"stream_url":"http://192.168.55.50:8080/video"}`, 200)["assignment_id"] != assignment["assignment_id"] {
+		t.Fatal("same URL rotated assignment")
+	}
+	work := worker("GET", "/v1/work", "", 200)
+	if len(work["cameras"].([]any)) != 1 {
+		t.Fatal("worker did not see camera")
+	}
+	customer := call("POST", prefix+"/customers", clerk, `{"name":"Camera fixture"}`, 201)["customer_id"]
+	jobID := "e76324af-6e30-405c-8ce4-3e7b54364854"
+	jobPath := fmt.Sprintf("%s/customers/%v/face-enrollments", prefix, customer)
+	jobBody := fmt.Sprintf(`{"assignment_id":%q,"request_id":%q}`, assignment["assignment_id"], jobID)
+	call("POST", jobPath, clerk, jobBody, 202)
+	call("POST", jobPath, clerk, jobBody, 200)
+	vector := make([]float64, 128)
+	vector[0] = 1
+	embedding, _ := json.Marshal(vector)
+	faceBody := fmt.Sprintf(`"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embedding":%s`, assignment["assignment_id"], embedding)
+	outcome := worker("POST", "/v1/enrollments/"+jobID+"/result", "{"+faceBody+"}", 200)
+	if outcome["status"] != "succeeded" {
+		t.Fatal("enrollment did not succeed")
+	}
+	worker("POST", "/v1/enrollments/"+jobID+"/result", "{"+faceBody+"}", 200)
+	key := assignment["camera_key"]
+	match := worker("POST", "/v1/match", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 200)
+	if match["suggested_customer_id"] != customer {
+		t.Fatal("worker did not find enrolled customer")
+	}
+	now := time.Now().UTC()
+	event := fmt.Sprintf(`{"event_id":"880f8d2d-7f99-4e50-8b89-19f3597bb75a","camera_key":%q,
+		"assignment_id":%q,"started_at":%q,"ended_at":%q,"suggested_customer_id":%v}`,
+		key, assignment["assignment_id"], now.Add(-time.Minute).Format(time.RFC3339), now.Format(time.RFC3339), customer)
+	session := worker("POST", "/v1/sessions", event, 201)
+	if worker("POST", "/v1/sessions", event, 200)["session_id"] != session["session_id"] {
+		t.Fatal("duplicate session")
+	}
+	service := call("POST", prefix+"/services", owner, `{"name":"Test cut","current_price":100}`, 201)["service_id"]
+	confirm := fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, session["session_id"])
+	confirmBody := fmt.Sprintf(`{"customer_id":%v,"service_ids":[%v]}`, customer, service)
+	call("POST", confirm, owner, confirmBody, 404)
+	call("POST", confirm, clerk, confirmBody, 201)
+	call("POST", confirm, clerk, confirmBody, 409)
+	call("DELETE", fmt.Sprintf("%s/employees/%d", prefix, membership), owner, "", 204)
+	if len(worker("GET", "/v1/work", "", 200)["cameras"].([]any)) != 0 {
+		t.Fatal("removed employee left a camera")
+	}
+}

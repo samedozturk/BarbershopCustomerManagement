@@ -267,7 +267,12 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text
 		FROM service_sessions ss
 		LEFT JOIN customers c ON c.business_id = ss.business_id AND c.id = ss.suggested_customer_id AND c.deleted_at IS NULL
-		JOIN business_memberships m ON m.business_id = ss.business_id AND m.id = ss.assigned_membership_id
+            AND (ss.event_id IS NULL OR EXISTS (
+                SELECT 1 FROM business_memberships assigned WHERE assigned.id=ss.assigned_membership_id
+                AND assigned.business_id=ss.business_id AND (assigned.role='owner' OR c.created_by_membership_id=assigned.id
+                OR EXISTS (SELECT 1 FROM visits v WHERE v.business_id=c.business_id AND v.customer_id=c.id
+                    AND v.employee_membership_id=assigned.id AND v.cancelled_at IS NULL))))
+        JOIN business_memberships m ON m.business_id = ss.business_id AND m.id = ss.assigned_membership_id
 		WHERE ss.business_id = $1 AND ss.status = 'pending' AND m.user_id = $2 AND m.removed_at IS NULL
 		ORDER BY ss.created_at, ss.id`, businessID, userID)
 	if err != nil {
@@ -307,8 +312,9 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	var status string
 	var endedAt time.Time
 	var suggestedID *int64
-	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id FROM service_sessions
-		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID)
+	var workerEvent bool
+	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id, event_id IS NOT NULL FROM service_sessions
+		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID, &workerEvent)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errNotFound
 	}
@@ -319,7 +325,7 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 		return 0, errNotPending
 	}
 	var customerID int64
-	if input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
+	if !workerEvent && input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
 		// The inference service may link the assigned barber to a first-time customer.
 		err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE business_id = $1 AND id = $2
 			AND deleted_at IS NULL FOR SHARE`, businessID, *suggestedID).Scan(&customerID)
