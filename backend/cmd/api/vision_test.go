@@ -111,6 +111,9 @@ func TestCameraWorkerFlow(t *testing.T) {
 	call("GET", chairs, clerk, "", 403)
 	call("GET", "/v1/work", owner, "", 404)
 	call("PUT", chair, owner, `{"stream_url":"127.0.0.1"}`, 400)
+	call("PUT", chair, owner, `{"stream_url":"rtsp://192.168.55.50:8080"}`, 400)
+	rtsp := call("PUT", chair, owner, `{"stream_url":"rtsp://192.168.55.50:8080/live"}`, 200)
+	call("DELETE", chair+"?assignment_id="+rtsp["assignment_id"].(string), owner, "", 204)
 	assignment := call("PUT", chair, owner, `{"stream_url":"192.168.55.50"}`, 200)
 	if assignment["stream_url"] != "http://192.168.55.50:8080/video" {
 		t.Fatal("URL was not normalized")
@@ -137,6 +140,10 @@ func TestCameraWorkerFlow(t *testing.T) {
 		t.Fatal("enrollment did not succeed")
 	}
 	worker("POST", "/v1/enrollments/"+jobID+"/result", "{"+faceBody+"}", 200)
+	if err := db.QueryRow(t.Context(), `INSERT INTO face_embeddings(business_id,customer_id,model_version,embedding,consented_at)
+        VALUES($1,$2,'sface-2021dec-yunet-2023mar-v1','[1,0,0]',now()) RETURNING customer_id`, business, int64(customer.(float64))).Scan(new(int64)); err != nil {
+		t.Fatal(err)
+	}
 	key := assignment["camera_key"]
 	match := worker("POST", "/v1/match", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 200)
 	if match["suggested_customer_id"] != customer {
@@ -156,7 +163,18 @@ func TestCameraWorkerFlow(t *testing.T) {
 	call("POST", confirm, owner, confirmBody, 404)
 	call("POST", confirm, clerk, confirmBody, 201)
 	call("POST", confirm, clerk, confirmBody, 409)
+	var visits int
+	var revenue string
+	if err := db.QueryRow(t.Context(), `SELECT count(*),sum(vs.price)::text FROM visit_services vs
+        JOIN visits v ON v.business_id=vs.business_id AND v.id=vs.visit_id WHERE v.business_id=$1`, business).Scan(&visits, &revenue); err != nil {
+		t.Fatal(err)
+	}
+	if visits != 1 || revenue != "100.00" {
+		t.Fatalf("unexpected visits or revenue: %d %s", visits, revenue)
+	}
 	call("DELETE", fmt.Sprintf("%s/employees/%d", prefix, membership), owner, "", 204)
+	worker("POST", "/v1/sessions", event, 200)
+	worker("POST", "/v1/sessions", strings.Replace(event, "880f8d2d-7f99-4e50-8b89-19f3597bb75a", "775742a2-7aa3-4137-b890-91d74e73837b", 1), 409)
 	if len(worker("GET", "/v1/work", "", 200)["cameras"].([]any)) != 0 {
 		t.Fatal("removed employee left a camera")
 	}

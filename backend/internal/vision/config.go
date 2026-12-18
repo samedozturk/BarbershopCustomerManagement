@@ -57,7 +57,7 @@ func privateSubnet(subnet netip.Prefix) bool {
 
 func (c Config) streamURL(raw string) (string, error) {
 	raw = strings.TrimSpace(raw)
-	if strings.ContainsAny(raw, "?#%\\") || strings.ContainsFunc(raw, func(r rune) bool { return unicode.IsControl(r) || unicode.IsSpace(r) }) {
+	if strings.ContainsAny(raw, "?#%\\") || strings.ContainsFunc(raw, func(r rune) bool { return r > unicode.MaxASCII || unicode.IsControl(r) || unicode.IsSpace(r) }) {
 		return "", invalidAddress
 	}
 	explicit := strings.Contains(raw, "://")
@@ -65,18 +65,17 @@ func (c Config) streamURL(raw string) (string, error) {
 		raw = "http://" + raw
 	}
 	target, err := url.Parse(raw)
-	if err != nil || target.User != nil || target.Scheme != "http" || strings.HasSuffix(target.Host, ":") {
+	if err != nil || target.User != nil || (target.Scheme != "http" && target.Scheme != "rtsp") || strings.HasSuffix(target.Host, ":") {
 		return "", invalidAddress
 	}
 	ip, err := netip.ParseAddr(target.Hostname())
 	if err != nil || !ip.Is4() || !c.Subnet.Contains(ip) || ip == c.Subnet.Masked().Addr() {
 		return "", invalidAddress
 	}
-	base := c.Subnet.Masked().Addr().As4()
 	host := ip.As4()
-	var broadcast bool = true
+	broadcast := true
 	for bit := c.Subnet.Bits(); bit < 32; bit++ {
-		broadcast = broadcast && (host[bit/8]|base[bit/8])&(0x80>>uint(bit%8)) != 0
+		broadcast = broadcast && host[bit/8]&(0x80>>uint(bit%8)) != 0
 	}
 	if broadcast {
 		return "", invalidAddress
@@ -92,7 +91,12 @@ func (c Config) streamURL(raw string) (string, error) {
 		return "", err
 	}
 	port := 8080
-	if explicit {
+	if target.Scheme == "rtsp" {
+		if target.Path == "" || target.Path == "/" {
+			return "", invalidAddress
+		}
+		port = 554
+	} else if explicit {
 		port = 80
 	}
 	if target.Port() != "" {

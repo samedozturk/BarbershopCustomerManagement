@@ -10,7 +10,7 @@ from .camera import TIMEOUT, CameraReader, camera_address
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Measure a local IP Webcam MJPEG stream.")
+    parser = argparse.ArgumentParser(description="Measure a local IP Webcam stream.")
     parser.add_argument("--seconds", type=float, default=15)
     parser.add_argument("--sample-rate", type=int, choices=(2, 3), default=2)
     parser.add_argument("--detect", action="store_true", help="Measure chair occupancy with the installed model.")
@@ -23,7 +23,7 @@ def main():
         ports = set(map(int, environ.get("VISION_CAMERA_PORTS", "8080").split(",")))
         address = camera_address(environ["VISION_CAMERA_URL"], environ["VISION_CAMERA_CIDR"], ports)
     except (KeyError, ValueError):
-        parser.error("Set VISION_CAMERA_URL and VISION_CAMERA_CIDR to a private HTTP camera address and subnet.")
+        parser.error("Set VISION_CAMERA_URL and VISION_CAMERA_CIDR to a private camera address and subnet.")
 
     counts = Counter()
     detector, window = None, None

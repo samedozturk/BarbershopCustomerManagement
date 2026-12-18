@@ -21,20 +21,22 @@ class CameraAddress:
     host: str
     port: int
     path: str
+    scheme: str = "http"
 
 
 def camera_address(url, cidr, ports):
-    if any(char.isspace() or ord(char) < 32 for char in url):
+    if any(char.isspace() or not 32 <= ord(char) < 127 for char in url):
         raise ValueError("Invalid camera address")
     parsed = urlsplit(url if "://" in url else "http://" + url)
     host = IPv4Address(parsed.hostname or "")
     network = IPv4Network(cidr)
     port = parsed.port
     if port is None:
-        port = 80 if "://" in url else 8080
+        port = {"http": 80, "rtsp": 554}.get(parsed.scheme, 0) if "://" in url else 8080
     path = parsed.path or "/video"
     if (
-        parsed.scheme != "http" or parsed.username is not None
+        parsed.scheme not in ("http", "rtsp") or parsed.username is not None
+        or (parsed.scheme == "rtsp" and parsed.path in ("", "/"))
         or "?" in url or "#" in url or "%" in path or "\\" in path
         or path.startswith("//") or {"..", "."}.intersection(path.split("/"))
         or not any(network.subnet_of(private) for private in PRIVATE_NETWORKS)
@@ -42,7 +44,7 @@ def camera_address(url, cidr, ports):
         or not 1 <= port <= 65535 or port not in ports
     ):
         raise ValueError("Invalid camera address")
-    return CameraAddress(str(host), port, path)
+    return CameraAddress(str(host), port, path, parsed.scheme)
 
 
 def jpeg_frames(response, clock=monotonic):
@@ -111,27 +113,39 @@ class CameraReader:
         with self.lock:
             return self.latest, self.received, self.errors
 
+    def _stream(self):
+        address = self.address
+        if address.scheme == "rtsp":
+            from .rtsp import frames
+            yield from frames(address, TIMEOUT)
+            return
+        connection = HTTPConnection(address.host, address.port, timeout=TIMEOUT)
+        try:
+            connection.request("GET", address.path, headers={"Accept": "multipart/x-mixed-replace"})
+            with connection.getresponse() as response:
+                if response.status != 200 or response.headers.get_content_type() != "multipart/x-mixed-replace":
+                    raise ValueError("Invalid camera response")
+                yield from jpeg_frames(response)
+        finally:
+            connection.close()
+
     def _run(self):
+        from contextlib import closing
+
         delay = 1
         while not self.stop.is_set():
-            address = self.address
-            connection = HTTPConnection(address.host, address.port, timeout=TIMEOUT)
             try:
-                connection.request("GET", address.path, headers={"Accept": "multipart/x-mixed-replace"})
-                with connection.getresponse() as response:
-                    if response.status != 200 or response.headers.get_content_type() != "multipart/x-mixed-replace":
-                        raise ValueError("Invalid camera response")
-                    for image in jpeg_frames(response):
+                with closing(self._stream()) as stream:
+                    for image in stream:
                         if self.stop.is_set():
                             return
                         with self.lock:
                             self.received += 1
                             self.latest = Frame(self.received, datetime.now(timezone.utc), monotonic(), image)
                         delay = 1
-            except (OSError, HTTPException, ValueError):
+            except (EOFError, KeyError, OSError, HTTPException, ValueError):
                 pass
             finally:
-                connection.close()
                 with self.lock:
                     self.latest = None
                     if not self.stop.is_set():
