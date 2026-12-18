@@ -46,10 +46,11 @@ func (h handler) work(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, _ int64
 		return result{}, err
 	}
 	type camera struct {
-		Business int64  `json:"business_id"`
-		Key      string `json:"camera_key"`
-		ID       string `json:"assignment_id"`
-		URL      string `json:"stream_url"`
+		Business int64           `json:"business_id"`
+		Key      string          `json:"camera_key"`
+		ID       string          `json:"assignment_id"`
+		URL      string          `json:"stream_url"`
+		Panel    json.RawMessage `json:"panel,omitempty"`
 	}
 	type pending struct {
 		Business   int64     `json:"business_id"`
@@ -58,15 +59,24 @@ func (h handler) work(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, _ int64
 		Expires    time.Time `json:"expires_at"`
 	}
 	cameras, jobs := []camera{}, []pending{}
-	rows, err := tx.Query(ctx, `SELECT c.business_id,c.camera_key,c.assignment_id::text,c.stream_url FROM service_chairs c
-		JOIN business_memberships m ON m.business_id=c.business_id AND m.id=c.membership_id
-		WHERE c.stream_url IS NOT NULL AND m.removed_at IS NULL ORDER BY c.business_id,c.membership_id`)
+	details := "NULL::json"
+	if r.URL.Query().Get("panel") == "1" {
+		details = `(SELECT json_build_object('business',b.name,'email',u.email,'role',m.role,
+            'latest',(SELECT json_build_object('id',s.id,'status',s.status)
+                FROM service_sessions s WHERE s.business_id=c.business_id
+                AND s.assigned_membership_id=m.id AND s.source_assignment_id=c.assignment_id
+                ORDER BY s.id DESC LIMIT 1))
+            FROM businesses b JOIN users u ON u.id=m.user_id WHERE b.id=c.business_id)`
+	}
+	rows, err := tx.Query(ctx, `SELECT c.business_id,c.camera_key,c.assignment_id::text,c.stream_url,`+details+`
+        FROM service_chairs c JOIN business_memberships m ON m.business_id=c.business_id AND m.id=c.membership_id
+        WHERE c.stream_url IS NOT NULL AND m.removed_at IS NULL ORDER BY c.business_id,c.membership_id`)
 	if err != nil {
 		return result{}, err
 	}
 	for rows.Next() {
 		var c camera
-		if err := rows.Scan(&c.Business, &c.Key, &c.ID, &c.URL); err != nil {
+		if err := rows.Scan(&c.Business, &c.Key, &c.ID, &c.URL, &c.Panel); err != nil {
 			rows.Close()
 			return result{}, err
 		}
@@ -125,7 +135,23 @@ func (h handler) match(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busine
 		(len(candidates) == 1 || candidates[1].Distance-candidates[0].Distance >= 0.10) {
 		suggested = &candidates[0].CustomerID
 	}
-	return result{200, map[string]*int64{"suggested_customer_id": suggested}}, nil
+	response := map[string]any{"suggested_customer_id": suggested}
+	if r.URL.Query().Get("panel") == "1" && len(candidates) > 0 {
+		response["distance"] = candidates[0].Distance
+		if suggested != nil {
+			var name string
+			err = tx.QueryRow(ctx, `SELECT c.name FROM customers c JOIN business_memberships m
+                ON m.business_id=c.business_id AND m.id=$3 AND m.removed_at IS NULL
+                WHERE c.business_id=$1 AND c.id=$2 AND c.deleted_at IS NULL AND `+customers.VisibleCustomerSQL,
+				business, *suggested, a.Membership.ID).Scan(&name)
+			if err == nil {
+				response["name"] = name
+			} else if !errors.Is(err, pgx.ErrNoRows) {
+				return result{}, err
+			}
+		}
+	}
+	return result{200, response}, nil
 }
 
 func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, _ member) (result, error) {

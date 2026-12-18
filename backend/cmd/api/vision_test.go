@@ -125,6 +125,22 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if len(work["cameras"].([]any)) != 1 {
 		t.Fatal("worker did not see camera")
 	}
+	if _, ok := work["cameras"].([]any)[0].(map[string]any)["panel"]; ok {
+		t.Fatal("unexpected diagnostics")
+	}
+	panel := func() map[string]any {
+		for _, item := range worker("GET", "/v1/work?panel=1", "", 200)["cameras"].([]any) {
+			camera := item.(map[string]any)
+			if camera["assignment_id"] == assignment["assignment_id"] {
+				return camera["panel"].(map[string]any)
+			}
+		}
+		t.Fatal("missing assignment")
+		return nil
+	}
+	if info := panel(); info["role"] != "employee" || info["email"] == nil || info["latest"] != nil {
+		t.Fatal("wrong camera details")
+	}
 	customer := call("POST", prefix+"/customers", clerk, `{"name":"Camera fixture"}`, 201)["customer_id"]
 	jobID := "e76324af-6e30-405c-8ce4-3e7b54364854"
 	jobPath := fmt.Sprintf("%s/customers/%v/face-enrollments", prefix, customer)
@@ -146,6 +162,10 @@ func TestCameraWorkerFlow(t *testing.T) {
 	}
 	key := assignment["camera_key"]
 	match := worker("POST", "/v1/match", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 200)
+	details := worker("POST", "/v1/match?panel=1", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 200)
+	if details["name"] != "Camera fixture" || details["distance"] != float64(0) || match["name"] != nil {
+		t.Fatal("invalid match details")
+	}
 	if match["suggested_customer_id"] != customer {
 		t.Fatal("worker did not find enrolled customer")
 	}
@@ -187,12 +207,18 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if worker("POST", "/v1/sessions", event, 200)["session_id"] != session["session_id"] {
 		t.Fatal("duplicate session")
 	}
+	if latest := panel()["latest"].(map[string]any); latest["id"] != session["session_id"] || latest["status"] != "pending" {
+		t.Fatal("wrong pending session")
+	}
 	service := call("POST", prefix+"/services", owner, `{"name":"Test cut","current_price":100}`, 201)["service_id"]
 	confirm := fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, session["session_id"])
 	confirmBody := fmt.Sprintf(`{"customer_id":%v,"service_ids":[%v]}`, customer, service)
 	call("POST", confirm, owner, confirmBody, 404)
 	call("POST", confirm, clerk, confirmBody, 201)
 	call("POST", confirm, clerk, confirmBody, 409)
+	if panel()["latest"].(map[string]any)["status"] != "confirmed" {
+		t.Fatal("missing confirmation")
+	}
 	var visits int
 	var revenue string
 	if err := db.QueryRow(t.Context(), `SELECT count(*),sum(vs.price)::text FROM visit_services vs
