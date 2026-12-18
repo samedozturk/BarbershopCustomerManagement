@@ -119,3 +119,18 @@ Aktif müşterilerde telefon, işletme içinde rakam dışı karakterler çıkar
 - `POST /push-tokens` Bearer oturumuyla `{"token":"ExponentPushToken[...]","platform":"ios"}` alır ve `204` döndürür. Platform `ios` veya `android` olmalıdır. Aynı token yeni hesapla kaydedilirse cihaz yeni hesaba bağlanır.
 - `DELETE /push-tokens` Bearer oturumuyla `{"token":"ExponentPushToken[...]"}` alır. Yalnızca oturum hesabının kaydını kaldırır ve kayıt olmasa da `204` döndürür.
 - En az bir işletmede sahip rolü olan kullanıcıya izin sorulur. Bildirim tıklamasında işletme için sahip erişimi doğrulanır, ardından `week_start` ile ilgili haftanın tahmin raporu açılır. İzin reddedildiğinde uygulama içi uyarılar kullanılabilir.
+
+## Kamera atamaları ve yüz kaydı
+
+Kamera entegrasyonu etkin işletmede mevcut Bearer oturumuyla aşağıdaki yollar kullanılır. Önek `/api/businesses/{businessID}`.
+
+| Yöntem ve yol | İstek ve yanıt |
+|---|---|
+| GET `/service-chairs` | Sahip için aktif üyeler. Satırda `membership_id`, `email`, `camera_key`, `stream_url` ve `assignment_id` vardır. Atanmamış kayıtta son üç alan null olabilir. |
+| PUT `/service-chairs/{membershipID}` | Sahip `stream_url` ve önceki `assignment_id` ile ekler veya günceller. İlk atamada sürüm null. 200 güncel satır. |
+| DELETE `/service-chairs/{membershipID}?assignment_id=…` | Sahip sürümle kaldırır. 204. |
+| GET `/face-enrollment-sources` | Üye yetkili kameralarının `assignment_id` ve `label` alanlarını alır. |
+| POST `/customers/{customerID}/face-enrollments` | `assignment_id` ve istemci üretimli UUID `request_id`. İlk istekte 202, tekrarda 200. |
+| GET `/customers/{customerID}/face-enrollments/{id}` | İşi başlatan üye için 200 ve güncel kayıt durumu. |
+
+Yüz kaydı yanıtı `id`, `status`, `expires_at`, `error_code` içerir. Durumlar `pending`, `succeeded`, `failed` ve `expired`. Ağ nedeniyle başlatma sonucu belirsiz kalırsa aynı ID ile durum sorgulanabilir. Çakışma kodları `camera_in_use`, `assignment_changed`, `enrollment_busy` ve `request_conflict`. Bekleyen oturumları inceleme, onay ve ret mevcut yolları kullanır.

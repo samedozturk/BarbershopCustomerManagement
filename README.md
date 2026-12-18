@@ -74,7 +74,26 @@ VISION_CAMERA_URL=http://192.168.1.50:8080/video VISION_CAMERA_CIDR=192.168.1.0/
   vision/.venv/bin/python -m vision.probe --seconds 15
 ```
 
-Varsayılan izinli port 8080. Farklı bir portta yayın yapıyorsan `VISION_CAMERA_PORTS` ile belirt. Komut alınan ve örneklenen kare sayısını, saniyedeki örnek sayısını, en yüksek örnek yaşını ve bağlantı hatalarını gösterir. Sıfır güncel örnek alınırsa çıkış kodu 1 olur. Prototip HTTP/MJPEG bağlantısını ve kare alımını ölçer. Koltuk tespiti, yüz işleme ve RTSP TODO’daki sonraki adımlardır.
+Varsayılan izinli port 8080. Farklı bir portta yayın yapıyorsan `VISION_CAMERA_PORTS` ile belirt. Komut alınan ve örneklenen kare sayısını, saniyedeki örnek sayısını, en yüksek örnek yaşını ve bağlantı hatalarını gösterir. Sıfır güncel örnek alınırsa çıkış kodu 1 olur. Telefonun HTTP/MJPEG akışını veya H.264 yayınlayan bir RTSP adresini kullan. RTSP için örnek adres `rtsp://192.168.1.50:554/live`. RTSP portunu da izinli portlara ekle. Koltuk alanını görmek için `--preview --roi 0.25 0.15 0.75 0.95` ekle. Önizleme yerel Tk penceresi açar. `--detect` koltuk ölçümlerini sayar.
+
+Koltuk tespiti ve yüz kaydı için modelleri doğrula ve yerel worker’ı aç.
+
+```bash
+vision/.venv/bin/python -m vision.install_models
+mkdir -p -m 700 vision/.local
+```
+
+`.env` dosyasında `VISION_ENABLED=true` yap. Geçici işletmenin sayısal kimliğini `VISION_BUSINESS_ID` alanına yaz. `VISION_SOCKET_PATH` için `vision/.local/api.sock` dosyasının mutlak yolunu kullan. Kamera alt ağını ve portlarını `VISION_CAMERA_CIDR` ile `VISION_CAMERA_PORTS` üzerinden ayarla. İsteğe bağlı `VISION_ROI_PATH` ilk ayardan sonra kamera anahtarlarını ROI dizileriyle eşleyen yerel JSON dosyasını gösterir. Go API ve Python aynı Linux veya macOS kullanıcı hesabıyla çalışır.
+
+```bash
+./scripts/start.sh
+set -a
+source .env
+set +a
+vision/.venv/bin/python -m vision
+```
+
+Mobil Yönetim ekranında kamerayı aktif üyeye ata. Müşteri kartından yüz kaydını al ve kayıt sonucunu bekle. Koltukta hizmet tamamlanınca atanmış üyenin Bekleyen oturumlar ekranını aç. Telefon yayını yoksa bilgisayardan yerel ağ erişimini, yayın yolunu ve portu probla kontrol et. Worker ve model hataları terminalde sayısal durum veya hata koduyla görünür. Worker’ı Ctrl+C ile kapat. Go API için `./scripts/start.sh stop` kullan.
 
 ```bash
 vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'

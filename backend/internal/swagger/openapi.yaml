@@ -1294,13 +1294,151 @@ paths:
         '401': { description: Kimlik doğrulanamadı }
         '404': { description: Aktif ziyaret veya müşteri bulunamadı ya da erişim yok }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/service-chairs:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+    get:
+      tags: [AI integration]
+      summary: Aktif üyelerin kamera atamalarını listeler
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Üye ve kamera satırları
+          content:
+            application/json:
+              schema: { type: array, items: { $ref: '#/components/schemas/VisionChair' } }
+        '403': { description: İşletme sahibi yetkisi gerekli }
+        '404': { description: Kamera entegrasyonu bu işletmede etkin değil }
+  /api/businesses/{businessID}/service-chairs/{membershipID}:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+      - { name: membershipID, in: path, required: true, schema: { type: integer, format: int64 } }
+    put:
+      tags: [AI integration]
+      summary: Kamera adresini atar veya günceller
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [stream_url]
+              properties:
+                stream_url: { type: string, example: '192.168.1.50' }
+                assignment_id: { type: string, format: uuid, nullable: true }
+      responses:
+        '200':
+          description: Güncel atama
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisionChair' }
+        '400': { description: Geçersiz adres }
+        '403': { description: İşletme sahibi yetkisi gerekli }
+        '409': { description: Kamera kullanılıyor veya atama değişti }
+    delete:
+      tags: [AI integration]
+      summary: Kamera atamasını kaldırır
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: assignment_id, in: query, required: true, schema: { type: string, format: uuid } }
+      responses:
+        '204': { description: Atama kaldırıldı }
+        '403': { description: İşletme sahibi yetkisi gerekli }
+        '409': { description: Atama değişti }
+  /api/businesses/{businessID}/face-enrollment-sources:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+    get:
+      tags: [AI integration]
+      summary: Üyenin kayıt alabileceği kameraları listeler
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Erişilebilir kayıt kaynakları
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  type: object
+                  properties:
+                    assignment_id: { type: string, format: uuid }
+                    label: { type: string }
+        '403': { description: Aktif üyelik gerekli }
+  /api/businesses/{businessID}/customers/{customerID}/face-enrollments:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+      - $ref: '#/components/parameters/VisionCustomerID'
+    post:
+      tags: [AI integration]
+      summary: Kamera üzerinden yüz kaydı başlatır
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assignment_id, request_id]
+              properties:
+                assignment_id: { type: string, format: uuid }
+                request_id: { type: string, format: uuid }
+      responses:
+        '202':
+          description: Kayıt işi oluşturuldu
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisionJob' }
+        '200':
+          description: Aynı istek için mevcut kayıt
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisionJob' }
+        '403': { description: Kaynak erişimi gerekli }
+        '404': { description: Müşteri veya kayıt bulunamadı }
+        '409': { description: Kayıt çakışması }
+  /api/businesses/{businessID}/customers/{customerID}/face-enrollments/{id}:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+      - $ref: '#/components/parameters/VisionCustomerID'
+      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
+    get:
+      tags: [AI integration]
+      summary: Yüz kaydı durumunu getirir
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Kayıt durumu
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/VisionJob' }
+        '404': { description: Kayıt bulunamadı }
 components:
+  parameters:
+    VisionBusinessID: { name: businessID, in: path, required: true, schema: { type: integer, format: int64 } }
+    VisionCustomerID: { name: customerID, in: path, required: true, schema: { type: integer, format: int64 } }
   securitySchemes:
     bearerAuth:
       type: http
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    VisionChair:
+      type: object
+      properties:
+        membership_id: { type: integer, format: int64 }
+        email: { type: string }
+        camera_key: { type: string, nullable: true }
+        stream_url: { type: string, nullable: true }
+        assignment_id: { type: string, format: uuid, nullable: true }
+    VisionJob:
+      type: object
+      properties:
+        id: { type: string, format: uuid }
+        status: { type: string, enum: [pending, succeeded, failed, expired] }
+        expires_at: { type: string, format: date-time }
+        error_code: { type: string, nullable: true }
     ReturnProbabilities:
       type: object
       nullable: true

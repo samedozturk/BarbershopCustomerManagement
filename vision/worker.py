@@ -64,6 +64,8 @@ class CameraTask:
         self.identity_conflict = False
         self.last_match = float("-inf")
         self.pending = None
+        self.sampled = 0
+        self.unknown = 0
         self.thread = Thread(target=self.run, daemon=True)
         self.thread.start()
 
@@ -121,12 +123,14 @@ class CameraTask:
     def _observe(self, frame, now, model):
         job = self._get_enrollment(now)
         state, body, bgr = Observation.UNKNOWN, None, None
-        if frame is not None:
+        if frame is not None and model is not None:
             try:
                 bgr = cv2.cvtColor(np.asarray(frame.image), cv2.COLOR_RGB2BGR)
                 state, body = model.detect(bgr, self.roi)
             except (cv2.error, RuntimeError, ValueError):
                 logging.warning("person_inference_error")
+        self.sampled += frame is not None
+        self.unknown += state is Observation.UNKNOWN
         previous = self.machine.event_id
         event = self.machine.observe(state, frame.received_monotonic if frame else now,
                                      frame.received_at if frame else datetime.now(timezone.utc))
@@ -155,17 +159,21 @@ class CameraTask:
                 elif not job and face is not None:
                     self._recognize(face, now)
         if job:
+            if model is None:
+                job.result = {"error_code": "model_unavailable"}
             self._send_enrollment(job, now)
 
     def run(self):
         try:
             model = PersonDetector()
-        except (OSError, RuntimeError, ValueError):
+        except Exception:
             logging.error("person_model_unavailable")
-            return
-        last_frame = 0
+            model = None
+        last_frame = last_errors = 0
         with self.reader:
-            while not self.stop.wait(0.5):
+            tick = monotonic()
+            while not self.stop.wait(max(0.0, tick - monotonic())):
+                tick = max(tick + 0.5, monotonic())
                 if self.pending is not None:
                     try:
                         self.outbox.add(self.pending)
@@ -175,7 +183,10 @@ class CameraTask:
                         self.machine.reset()
                         continue
                 now = monotonic()
-                frame, _, _ = self.reader.snapshot()
+                frame, _, errors = self.reader.snapshot()
+                if errors != last_errors:
+                    last_errors = errors
+                    self.machine.observe(Observation.UNKNOWN, now, datetime.now(timezone.utc))
                 if frame is None or now - frame.received_monotonic >= TIMEOUT:
                     self._observe(None, now, model)
                 elif frame.number != last_frame:
@@ -211,6 +222,10 @@ def run(client, outbox, subnet, ports, roi_path, stop):
     cameras = {}
     face = FaceModel()
     last_config = float("-inf")
+    health_at = monotonic()
+    previous_samples = 0
+    deliver = Thread(target=deliver_events, args=(client, outbox, stop), daemon=True)
+    deliver.start()
     try:
         while not stop.is_set():
             try:
@@ -238,18 +253,41 @@ def run(client, outbox, subnet, ports, roi_path, stop):
                     for task in cameras.values():
                         task.close()
                     cameras.clear()
-            try:
-                expired, error = outbox.deliver(client)
-                if expired:
-                    logging.warning("outbox_expired count=%d", expired)
-                if error is not None:
-                    logging.warning("outbox_delivery_error status=%d", error)
-            except sqlite3.Error:
-                logging.error("outbox_unavailable")
+            now = monotonic()
+            if now - health_at >= 30:
+                snapshots = [task.reader.snapshot() for task in cameras.values()]
+                ages = [now - frame.received_monotonic for frame, _, _ in snapshots if frame is not None]
+                samples = sum(task.sampled for task in cameras.values())
+                try:
+                    logging.info(
+                        "vision_health cameras=%d connected=%d max_frame_age_ms=%d sampled_fps=%.2f "
+                        "unknown_observations=%d pending_deliveries=%d",
+                        len(cameras), len(ages), max(0, int(1000 * max(ages, default=0))),
+                        max(0, samples - previous_samples) / (now - health_at),
+                        sum(task.unknown for task in cameras.values()), outbox.pending_count(),
+                    )
+                except sqlite3.Error:
+                    logging.error("outbox_unavailable")
+                health_at, previous_samples = now, samples
             stop.wait(2)
     finally:
         for task in cameras.values():
             task.close()
+        stop.set()
+        deliver.join()
+
+
+def deliver_events(client, outbox, stop):
+    while not stop.is_set():
+        try:
+            expired, error = outbox.deliver(client)
+            if expired:
+                logging.warning("outbox_expired count=%d", expired)
+            if error is not None:
+                logging.warning("outbox_delivery_error status=%d", error)
+        except sqlite3.Error:
+            logging.error("outbox_unavailable")
+        stop.wait(0.25)
 
 
 def read_rois(path):

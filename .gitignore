@@ -18,5 +18,5 @@
 
 /vision/.venv/
 /vision/models/
-/vision/.env
+/vision/.local/
 /vision/**/__pycache__/

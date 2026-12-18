@@ -106,7 +106,7 @@ func (h handler) route(internal bool, op operation) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		business := h.config.BusinessID
 		if internal && id(r.Header.Get("X-Vision-Business")) != business {
-			writeError(w, r, apiError{409, "worker_business_changed"})
+			writeError(w, r, apiError{503, "worker_business_changed"})
 			return
 		}
 		if !internal {

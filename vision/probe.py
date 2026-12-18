@@ -45,8 +45,10 @@ def main():
     max_age = 0.0
     started = monotonic()
     with CameraReader(address) as reader:
+        tick = started
         while (remaining := args.seconds - (monotonic() - started)) > 0:
-            sleep(min(1 / args.sample_rate, remaining))
+            tick = max(tick + 1 / args.sample_rate, monotonic())
+            sleep(max(0.0, min(tick - monotonic(), remaining)))
             if window and not window.refresh():
                 break
             frame, _, _ = reader.snapshot()

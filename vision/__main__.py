@@ -25,7 +25,7 @@ def main():
         lock = os.open(socket_path.parent / "worker.lock", os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
         with closing(os.fdopen(lock, "w")) as worker_lock:
             fcntl.flock(worker_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            outbox = Outbox(os.environ.get("VISION_OUTBOX_PATH", socket_path.parent / "outbox.sqlite3"), business)
+            outbox = Outbox(os.environ.get("VISION_OUTBOX_PATH") or socket_path.parent / "outbox.sqlite3", business)
             run(Client(socket_path, business), outbox, subnet, ports, os.environ.get("VISION_ROI_PATH"), stop)
     except (KeyError, OSError, ValueError):
         logging.error("vision_startup_failed")

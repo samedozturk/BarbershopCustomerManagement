@@ -69,6 +69,10 @@ class Outbox:
                 self.business, body["event_id"], json.dumps(body), now, now,
             ))
 
+    def pending_count(self):
+        with closing(sqlite3.connect(self.path)) as db:
+            return db.execute("SELECT count(*) FROM outbox WHERE business=?", (self.business,)).fetchone()[0]
+
     def deliver(self, client):
         now = time()
         with closing(sqlite3.connect(self.path)) as db, db:

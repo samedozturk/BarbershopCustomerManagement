@@ -7,3 +7,9 @@
 - Tamamlanan kamera olayı işletme sahibi yetkisiyle gönderilir. API, olay geldiğinde `camera_key` ile koltuğun aktif üyesini bulup oturuma kaydeder. Aktif eşleşme yoksa `409` döner.
 - Yalnızca atanmış aktif üye oturumu görebilir, onaylayabilir veya reddedebilir. İşletme sahibi de kendi koltuğuna ait oturumlarda aynı akışı kullanır.
 - Hizmeti veren üye ve onaylayan üye ayrı alanlarda saklanır. Kamera ataması değişse bile kaydedilmiş oturum ve ziyaretlerin çalışanı korunur. Önceki atamasız oturumlar onay listesine alınmaz.
+
+## Yerel görüntü işleme bağlantısı
+
+- Go API üyelik, kamera ataması, kayıt, aday arama ve oturum verisini yönetir. Python worker aynı işletmeyi aynı makinede özel Unix socket üzerinden işler. Socket dizini 0700, dosya 0600 izinleriyle çalışır. Worker işletme kimliğini eşleşme koşulu olarak gönderir. İşletme kapsamını Go yapılandırması belirler.
+- Yeni olaylarda kamera sürümü ve UUIDv4 olay kimliği kullanılır. Aynı olayın tekrarı aynı oturumu döndürür. Atama değişince önceki sürümden yeni olay kabul edilmez.
+- Worker müşteri önerisini atanmış üyenin erişimiyle sınırlar. API oturum ekleme, listeleme ve onay anında erişimi yeniden denetler.
