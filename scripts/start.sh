@@ -44,9 +44,17 @@ stop_managed() {
     fi
 }
 
+stop_application() {
+    local stopped=0
+    stop_managed vision || stopped=1
+    stop_managed frontend || stopped=1
+    stop_managed backend || stopped=1
+    return "$stopped"
+}
+
 if [[ ${1:-start} == stop ]]; then
-    stop_managed vision && stop_managed frontend && stop_managed backend || fail 'Uygulama süreci durdurulamadı.'
-    printf 'Backend ve frontend durduruldu. PostgreSQL çalışmaya devam ediyor.\n'
+    stop_application || fail 'Uygulama süreci durdurulamadı.'
+    printf 'Backend, frontend ve varsa kamera servisi durduruldu. PostgreSQL çalışmaya devam ediyor.\n'
     exit 0
 fi
 
@@ -84,7 +92,7 @@ stop_legacy_listener() {
     [[ -z $(ss -Hltn "sport = :$port") ]] || fail "$port portu başka bir süreç tarafından kullanılıyor."
 }
 
-stop_managed vision && stop_managed frontend && stop_managed backend || fail 'Önceki uygulama süreci durdurulamadı.'
+stop_application || fail 'Önceki uygulama süreci durdurulamadı.'
 stop_legacy_listener 8080 backend
 stop_legacy_listener 5173 frontend
 
