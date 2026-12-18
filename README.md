@@ -87,13 +87,11 @@ mkdir -p -m 700 vision/.local
 
 ```bash
 ./scripts/start.sh
-set -a
-source .env
-set +a
-vision/.venv/bin/python -m vision
 ```
 
-Mobil Yönetim ekranında kamerayı aktif üyeye ata. Müşteri kartından yüz kaydını al ve kayıt sonucunu bekle. Koltukta hizmet tamamlanınca atanmış üyenin Bekleyen oturumlar ekranını aç. Telefon yayını yoksa bilgisayardan yerel ağ erişimini, yayın yolunu ve portu probla kontrol et. Worker ve model hataları terminalde sayısal durum veya hata koduyla görünür. Worker’ı Ctrl+C ile kapat. Go API için `./scripts/start.sh stop` kullan.
+`scripts/start.sh`, `VISION_ENABLED=true` olduğunda vision worker’ını backend ve frontend ile birlikte otomatik başlatır; durumunu `.run/vision.log` dosyasına yazar. Worker’ı ve uygulamayı durdurmak için `./scripts/start.sh stop` kullan. Worker’ı geçici olarak ayrı terminalde çalıştırmak gerekirse ortamı yükleyip `vision/.venv/bin/python -m vision` çalıştırılabilir; varsayılan akışta buna gerek yoktur.
+
+Mobil Yönetim ekranında kamerayı aktif üyeye ata. Müşteri kartından yüz kaydını al ve kayıt sonucunu bekle. Koltukta hizmet tamamlanınca atanmış üyenin Bekleyen oturumlar ekranını aç. Telefon yayını yoksa bilgisayardan yerel ağ erişimini, yayın yolunu ve portu probla kontrol et. Worker ve model hataları `.run/vision.log` dosyasında sayısal durum veya hata koduyla görünür.
 
 ```bash
 vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'

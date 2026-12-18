@@ -27,7 +27,7 @@ stop_process() {
     local pid=$1 stamp=$2
     [[ $(process_stamp "$pid") == "$stamp" ]] || return 0
     kill -TERM "$pid" 2>/dev/null || true
-    for ((i=0; i<30; i++)); do
+    for ((i=0; i<100; i++)); do
         [[ $(process_stamp "$pid") == "$stamp" ]] || return 0
         sleep 0.1
     done
@@ -45,8 +45,12 @@ stop_managed() {
 }
 
 if [[ ${1:-start} == stop ]]; then
-    stop_managed frontend && stop_managed backend || fail 'Uygulama süreci durdurulamadı.'
-    printf 'Backend ve frontend durduruldu. PostgreSQL çalışmaya devam ediyor.\n'
+    stopped=0
+    stop_managed vision || stopped=1
+    stop_managed frontend || stopped=1
+    stop_managed backend || stopped=1
+    (( stopped == 0 )) || fail 'Uygulama süreci durdurulamadı.'
+    printf 'Backend, frontend ve varsa vision worker durduruldu. PostgreSQL çalışmaya devam ediyor.\n'
     exit 0
 fi
 
@@ -57,6 +61,11 @@ fi
     [[ ${#JWT_SECRET} -ge 32 ]] || fail 'JWT_SECRET en az 32 karakter olmalı.'
     : "${DATABASE_URL:?DATABASE_URL .env içinde tanımlı olmalı}"
 )
+vision_enabled=$(source .env; printf '%s' "${VISION_ENABLED:-false}")
+vision_python="$root/vision/.venv/bin/python"
+if [[ "$vision_enabled" == true && ! -x "$vision_python" ]]; then
+    fail "Vision worker etkin ama vision/.venv/bin/python bulunamadı. Önce vision/.venv ortamını kur."
+fi
 
 if [[ ! -x frontend/node_modules/.bin/vite ]]; then
     (cd frontend && npm ci --no-audit --no-fund >/dev/null)
@@ -84,7 +93,11 @@ stop_legacy_listener() {
     [[ -z $(ss -Hltn "sport = :$port") ]] || fail "$port portu başka bir süreç tarafından kullanılıyor."
 }
 
-stop_managed frontend && stop_managed backend || fail 'Önceki uygulama süreci durdurulamadı.'
+stopped=0
+stop_managed vision || stopped=1
+stop_managed frontend || stopped=1
+stop_managed backend || stopped=1
+(( stopped == 0 )) || fail 'Önceki uygulama süreci durdurulamadı.'
 stop_legacy_listener 8080 backend
 stop_legacy_listener 5173 frontend
 
@@ -100,6 +113,7 @@ mv -f -- "$runtime/api.next" "$runtime/api"
 cleanup_on_error() {
     local exit_status=$?
     if (( exit_status != 0 )); then
+        stop_managed vision || true
         stop_managed frontend || true
         stop_managed backend || true
     fi
@@ -136,4 +150,19 @@ wait_ready() {
 }
 wait_ready Backend "$backend_pid" http://127.0.0.1:8080/api/health
 wait_ready Frontend "$frontend_pid" http://127.0.0.1:5173/
+if [[ "$vision_enabled" == true ]]; then
+    (
+        set -a
+        source .env
+        set +a
+        exec nohup "$vision_python" -m vision
+    ) </dev/null >"$runtime/vision.log" 2>&1 9>&- &
+    vision_pid=$!
+    printf '%s %s\n' "$vision_pid" "$(process_stamp "$vision_pid")" > "$runtime/vision.pid"
+    sleep 1
+    process_stamp "$vision_pid" >/dev/null || fail "Vision worker başlatılamadı. Ayrıntı: $runtime/vision.log"
+fi
 printf 'Backend   http://localhost:8080\nFrontend  http://localhost:5173\nSwagger   http://localhost:8080/swagger/\nPostgreSQL %s\n' "$(docker compose port db 5432)"
+if [[ "$vision_enabled" == true ]]; then
+    printf 'Vision    worker çalışıyor\n'
+fi
