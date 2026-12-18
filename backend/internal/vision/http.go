@@ -105,6 +105,10 @@ type operation func(http.ResponseWriter, *http.Request, pgx.Tx, int64, member) (
 func (h handler) route(internal bool, op operation) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		business := h.config.BusinessID
+		if internal && id(r.Header.Get("X-Vision-Business")) != business {
+			writeError(w, r, apiError{409, "worker_business_changed"})
+			return
+		}
 		if !internal {
 			business = id(r.PathValue("businessID"))
 			if business <= 0 {

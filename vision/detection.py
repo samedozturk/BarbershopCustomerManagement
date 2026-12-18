@@ -1,0 +1,102 @@
+"""CPU inference for chair occupancy and face enrollment."""
+import cv2
+import numpy as np
+import onnxruntime as ort
+
+from .install_models import verified_model
+from .session import Observation
+
+MODEL_VERSION = "sface-2021dec-yunet-2023mar-v1"
+DEFAULT_ROI = (0.25, 0.15, 0.75, 0.95)
+
+
+def validate_roi(roi):
+    x1, y1, x2, y2 = roi
+    if not (0 <= x1 < x2 <= 1 and 0 <= y1 < y2 <= 1):
+        raise ValueError("Invalid chair ROI")
+    return x1, y1, x2, y2
+
+
+def in_box(x, y, box):
+    return box[0] <= x <= box[2] and box[1] <= y <= box[3]
+
+
+def chair_observation(boxes, roi):
+    candidates = []
+    for x1, y1, x2, y2 in boxes:
+        area = (x2 - x1) * (y2 - y1)
+        overlap = max(0, min(x2, roi[2]) - max(x1, roi[0])) * max(0, min(y2, roi[3]) - max(y1, roi[1]))
+        if area > 0 and overlap / area >= 0.4 and in_box((x1 + x2) / 2, y1 + 0.45 * (y2 - y1), roi):
+            candidates.append((x1, y1, x2, y2))
+    if len(candidates) == 1:
+        return Observation.OCCUPIED, candidates[0]
+    return (Observation.UNKNOWN if candidates else Observation.EMPTY), None
+
+
+class PersonDetector:
+    def __init__(self):
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 2
+        self.model = ort.InferenceSession(verified_model("yolox_tiny.onnx"), options, providers=["CPUExecutionProvider"])
+        self.input = self.model.get_inputs()[0]
+        _, _, self.height, self.width = self.input.shape
+        grids, strides = [], []
+        for stride in (8, 16, 32):
+            grid = np.indices((self.height // stride, self.width // stride))[::-1]
+            grids.append(grid.reshape(2, -1).T)
+            strides.append(np.full((grid.size // 2, 1), stride))
+        self.grid, self.strides = np.concatenate(grids), np.concatenate(strides)
+
+    def detect(self, bgr, roi=DEFAULT_ROI):
+        height, width = bgr.shape[:2]
+        scale = min(self.width / width, self.height / height)
+        resized = cv2.resize(bgr, (max(1, int(width * scale)), max(1, int(height * scale))))
+        padded = np.full((self.height, self.width, 3), 114, dtype=np.float32)
+        padded[:resized.shape[0], :resized.shape[1]] = resized
+        predictions = self.model.run(None, {self.input.name: np.ascontiguousarray(padded.transpose(2, 0, 1)[None])})[0][0]
+        scores = predictions[:, 4] * predictions[:, 5]
+        selected = (scores >= 0.5) & (predictions[:, 5:].argmax(axis=1) == 0)
+        scores = scores[selected]
+        centers = (predictions[selected, :2] + self.grid[selected]) * self.strides[selected] / scale
+        sizes = np.exp(predictions[selected, 2:4]) * self.strides[selected] / scale
+        corners = centers - sizes / 2
+        boxes = np.concatenate((corners, sizes), axis=1)
+        indices = cv2.dnn.NMSBoxes(boxes.tolist(), scores.tolist(), 0.499999, 0.45)
+        normalized = [
+            (x / width, y / height, (x + w) / width, (y + h) / height)
+            for x, y, w, h in (boxes[i] for i in indices)
+        ]
+        return chair_observation(normalized, roi)
+
+
+class FaceEncoder:
+    def __init__(self):
+        self.detector = cv2.FaceDetectorYN.create(verified_model("yunet.onnx"), "", (320, 320), 0.9)
+        self.encoder = cv2.FaceRecognizerSF.create(verified_model("sface.onnx"), "")
+
+    def encode(self, bgr, body, roi):
+        height, width = bgr.shape[:2]
+        self.detector.setInputSize((width, height))
+        _, faces = self.detector.detect(bgr)
+        face_area = (*body[:3], (body[1] + body[3]) / 2)
+        candidates = []
+        for face in faces if faces is not None else ():
+            x, y, w, h = face[:4]
+            cx, cy = (x + w / 2) / width, (y + h / 2) / height
+            if in_box(cx, cy, roi) and in_box(cx, cy, face_area):
+                candidates.append(face)
+        if len(candidates) != 1:
+            return None, "ambiguous_face" if candidates else "no_face"
+        face = candidates[0]
+        if face[2] < 80:
+            return None, "low_quality"
+        aligned = self.encoder.alignCrop(bgr, face)
+        gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
+        sharpness = cv2.Laplacian(gray, cv2.CV_64F).var()
+        if sharpness < 60 or not 40 <= gray.mean() <= 215:
+            return None, "low_quality"
+        vector = self.encoder.feature(aligned).reshape(-1)
+        norm = np.linalg.norm(vector)
+        if vector.size != 128 or not np.isfinite(norm) or norm == 0:
+            return None, "low_quality"
+        return (sharpness, float(face[-1]), (vector / norm).tolist()), None

@@ -1,0 +1,94 @@
+"""Local Unix HTTP client and durable, business-scoped session outbox."""
+from contextlib import closing
+import http.client
+import json
+import os
+from pathlib import Path
+import socket
+import sqlite3
+from time import time
+
+
+class UnixHTTP(http.client.HTTPConnection):
+    def __init__(self, path):
+        super().__init__("localhost", timeout=3)
+        self.path = path
+
+    def connect(self):
+        with closing(socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)) as candidate:
+            candidate.settimeout(self.timeout)
+            candidate.connect(self.path)
+            self.sock = candidate.dup()
+            self.sock.settimeout(self.timeout)
+
+
+class APIError(Exception):
+    def __init__(self, status):
+        super().__init__(f"HTTP {status}")
+        self.status = status
+
+
+class Client:
+    def __init__(self, path, business):
+        self.path = path
+        self.business = business
+
+    def request(self, method, route, payload=None):
+        try:
+            with closing(UnixHTTP(self.path)) as connection:
+                data = json.dumps(payload) if payload is not None else None
+                connection.request(method, route, data, {"Content-Type": "application/json", "X-Vision-Business": str(self.business)})
+                response = connection.getresponse()
+                if not 200 <= response.status < 300:
+                    raise APIError(response.status)
+                return json.load(response)
+        except (OSError, http.client.HTTPException, ValueError) as exc:
+            raise APIError(503) from exc
+
+
+class Outbox:
+    def __init__(self, path, business):
+        self.path = Path(path)
+        self.business = business
+        self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+        if self.path.parent.stat().st_mode & 0o777 != 0o700:
+            raise ValueError("Outbox directory requires mode 0700")
+        descriptor = os.open(self.path, os.O_CREAT | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        os.close(descriptor)
+        os.chmod(self.path, 0o600)
+        with closing(sqlite3.connect(self.path)) as db:
+            db.execute("""CREATE TABLE IF NOT EXISTS outbox (
+                business INTEGER, event TEXT, body TEXT, created REAL,
+                next REAL, attempts INTEGER, PRIMARY KEY(business,event)
+            )""")
+
+    def add(self, body):
+        now = time()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute("INSERT OR IGNORE INTO outbox VALUES(?,?,?,?,?,0)", (
+                self.business, body["event_id"], json.dumps(body), now, now,
+            ))
+
+    def deliver(self, client):
+        now = time()
+        with closing(sqlite3.connect(self.path)) as db, db:
+            expired = db.execute("DELETE FROM outbox WHERE created < ?", (now - 86400,)).rowcount
+        with closing(sqlite3.connect(self.path)) as db:
+            row = db.execute("""SELECT event,body,attempts FROM outbox
+                WHERE business=? AND next<=? ORDER BY next LIMIT 1""", (self.business, now)).fetchone()
+        if row is None:
+            return expired, None
+        event, body, attempts = row
+        error = None
+        try:
+            client.request("POST", "/v1/sessions", json.loads(body))
+        except APIError as exc:
+            error = exc.status
+        with closing(sqlite3.connect(self.path)) as db, db:
+            if error == 429 or (error is not None and error >= 500):
+                delay = min(2 ** min(attempts, 5), 30)
+                db.execute("UPDATE outbox SET next=?,attempts=? WHERE business=? AND event=?",
+                           (time() + delay, attempts + 1, self.business, event))
+            else:
+                db.execute("DELETE FROM outbox WHERE business=? AND event=?", (self.business, event))
+        return expired, error

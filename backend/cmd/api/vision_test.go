@@ -87,6 +87,7 @@ func TestCameraWorkerFlow(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		request.Header.Set("X-Vision-Business", fmt.Sprint(business))
 		response, err := client.Do(request)
 		if err != nil {
 			t.Fatal(err)
