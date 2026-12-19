@@ -214,6 +214,9 @@ func (h handler) completeJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 	if err != nil {
 		return result{}, err
 	}
+	if j.customer == 0 {
+		return result{}, notFound
+	}
 	if j.assignment != input.Assignment {
 		return result{}, changed
 	}
@@ -256,18 +259,6 @@ func (h handler) completeJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 		status, errorCode = "expired", "expired"
 	case input.Error != "":
 		status = "failed"
-	case j.customer == 0:
-		if len(vectors) < 3 {
-			status, errorCode = "failed", "low_quality"
-		} else if err = replaceEmployeeFaces(ctx, tx, business, j.requester, input.Version, vectors); err != nil {
-			return result{}, err
-		}
-		if status == "succeeded" {
-			if _, err := tx.Exec(ctx, `UPDATE business_memberships SET employee_face_requested_at=NULL WHERE business_id=$1 AND id=$2`,
-				business, j.requester); err != nil {
-				return result{}, err
-			}
-		}
 	default:
 		if _, err = tx.Exec(ctx, `DELETE FROM face_embeddings WHERE business_id=$1 AND customer_id=$2
 			AND model_version=$3 AND revoked_at IS NULL`, business, j.customer, input.Version); err != nil {

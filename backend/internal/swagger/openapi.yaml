@@ -1458,88 +1458,63 @@ paths:
             application/json:
               schema: { $ref: '#/components/schemas/VisionJob' }
         '404': { description: Kayıt bulunamadı }
-  /api/businesses/{businessID}/employees/me/face-enrollments:
+  /api/businesses/{businessID}/employees/me/face-status:
     parameters:
       - $ref: '#/components/parameters/VisionBusinessID'
-    post:
-      tags: [AI integration]
-      summary: Kamera üzerinden yüz kaydı başlatır
-      security: [{ bearerAuth: [] }]
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              required: [assignment_id, request_id]
-              properties:
-                assignment_id: { type: string, format: uuid }
-                request_id: { type: string, format: uuid }
-      responses:
-        '202':
-          description: Kayıt işi oluşturuldu
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/VisionJob' }
-        '200':
-          description: Aynı istek için mevcut kayıt
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/VisionJob' }
-        '403': { description: Kaynak erişimi gerekli }
-        '404': { description: Çalışan veya kayıt bulunamadı }
-        '409': { description: Kayıt çakışması }
-  /api/businesses/{businessID}/employees/me/face-enrollments/{id}:
-    parameters:
-      - $ref: '#/components/parameters/VisionBusinessID'
-      - { name: id, in: path, required: true, schema: { type: string, format: uuid } }
     get:
       tags: [AI integration]
-      summary: Yüz kaydı durumunu getirir
+      summary: Aktif üyenin kendi çalışan yüz durumunu getirir
       security: [{ bearerAuth: [] }]
       responses:
         '200':
           description: Kayıt durumu
           content:
             application/json:
-              schema: { $ref: '#/components/schemas/VisionJob' }
-        '404': { description: Kayıt bulunamadı }
-  /api/businesses/{businessID}/employees/{membershipID}/face-enrollments:
+              schema: { $ref: '#/components/schemas/EmployeeFaceStatus' }
+        '403': { description: Aktif üyelik gerekli }
+  /api/businesses/{businessID}/employees/me/face-scan:
     parameters:
       - $ref: '#/components/parameters/VisionBusinessID'
-      - { name: membershipID, in: path, required: true, schema: { type: string }, description: 'Kendi kaydı için me. İşletme sahibi aktif üye numarası da kullanabilir.' }
+    post:
+      tags: [AI integration]
+      summary: Telefon kamerasından alınan karelerle kendi çalışan yüzünü kaydeder
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [revision, frame]
+              properties:
+                revision: { type: integer, format: int64, minimum: 0 }
+                frame:
+                  type: array
+                  minItems: 5
+                  maxItems: 5
+                  items: { type: string, format: binary }
+            encoding:
+              frame: { contentType: image/jpeg }
+      responses:
+        '200':
+          description: Yüz kaydı hazır
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EmployeeFaceStatus' }
+        '400': { description: Geçersiz yük veya yetersiz kareler }
+        '403': { description: Aktif üyelik gerekli }
+        '409': { description: Kayıt değişti veya tarama sürüyor }
+        '503': { description: Yüz taraması şu anda kullanılamıyor }
+  /api/businesses/{businessID}/employees/me/face-enrollments:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
     delete:
       tags: [AI integration]
-      summary: Çalışan yüz kayıtlarını ve bekleyen kayıt işini kaldırır
+      summary: Aktif üyenin kendi yüz kaydını siler
       security: [{ bearerAuth: [] }]
       responses:
         '204': { description: Kayıt kaldırıldı }
-        '404': { description: Üye bulunamadı veya erişim yok }
-
-  /api/businesses/{businessID}/employees/{membershipID}/face-enrollment-request:
-    parameters:
-      - $ref: '#/components/parameters/VisionBusinessID'
-      - { name: membershipID, in: path, required: true, schema: { type: integer, format: int64 } }
-    post:
-      tags: [AI integration]
-      summary: Aktif çalışandan yüz kaydı ister
-      security: [{ bearerAuth: [] }]
-      responses:
-        '204': { description: Kayıt isteği eklendi }
-        '404': { description: Üye veya atama bulunamadı ya da erişim yok }
-  /api/businesses/{businessID}/employees/me/face-enrollment-request:
-    parameters:
-      - $ref: '#/components/parameters/VisionBusinessID'
-    get:
-      tags: [AI integration]
-      summary: Kendi çalışan yüz kaydı isteğini getirir
-      security: [{ bearerAuth: [] }]
-      responses:
-        '200':
-          description: Kayıt isteği durumu
-          content:
-            application/json:
-              schema: { type: object, properties: { requested: { type: boolean } } }
+        '403': { description: Aktif üyelik gerekli }
 
 components:
   parameters:
@@ -1551,6 +1526,13 @@ components:
       scheme: bearer
       bearerFormat: JWT
   schemas:
+    EmployeeFaceStatus:
+      type: object
+      required: [status, has_record, revision]
+      properties:
+        status: { type: string, enum: [missing, needs_refresh, ready] }
+        has_record: { type: boolean }
+        revision: { type: integer, format: int64 }
     VisionChair:
       type: object
       properties:

@@ -7,6 +7,8 @@ import os
 from pathlib import Path
 import sqlite3
 from threading import Event, Lock, Thread
+from base64 import b64decode
+from hashlib import sha256
 from time import monotonic
 
 import cv2
@@ -19,11 +21,8 @@ from .identity import OccupantIdentity
 from .session import ChairSession, Observation
 
 
-class Enrollment:
-    def __init__(self, job, now):
-        self.id = job["id"]
-        self.observed_after = now
-        self.expires = datetime.fromisoformat(job["expires_at"])
+class FaceSamples:
+    def __init__(self):
         self.samples = []
         self.error = "camera_offline"
         self.result = None
@@ -56,6 +55,14 @@ class Enrollment:
         # A steady pose may yield near-identical vectors from distinct frames.
         vectors = selected + reserve[:max(0, 3 - len(selected))]
         return {"model_version": MODEL_VERSION, "embeddings": vectors}
+
+
+class Enrollment(FaceSamples):
+    def __init__(self, job, now):
+        super().__init__()
+        self.id = job["id"]
+        self.observed_after = now
+        self.expires = datetime.fromisoformat(job["expires_at"])
 
 
 class RecentSession:
@@ -470,6 +477,51 @@ class FaceModel:
         return None, "model_unavailable"
 
 
+def scan_phone_frames(model, frames):
+    if model is None:
+        return {"error_code": "model_unavailable"}
+    enrollment = FaceSamples()
+    seen = set()
+    for encoded in frames:
+        raw = b64decode(encoded, validate=True)
+        image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8),
+                             cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
+        if image is None:
+            continue
+        digest = sha256(image.tobytes()).digest()
+        if digest in seen:
+            continue
+        seen.add(digest)
+        sample, error = model.encode(image)
+        if error == "ambiguous_face":
+            return {"error_code": error}
+        enrollment.sample(sample, error)
+        if enrollment.result is not None:
+            return enrollment.result
+    outcome = enrollment.finish()
+    if outcome.get("error_code") in ("camera_offline", "low_quality") and enrollment.error in (
+        "no_face", "poor_light", "blurry_face"
+    ):
+        return {"error_code": enrollment.error}
+    return outcome
+
+
+def consume_phone_scans(client, stop):
+    model = FaceModel().model
+    while not stop.wait(0.3):
+        try:
+            job = client.request("GET", "/v1/phone-scans")
+            if job is None:
+                continue
+            try:
+                outcome = scan_phone_frames(model, job["frames"])
+            except (cv2.error, ValueError):
+                outcome = {"error_code": "low_quality"}
+            client.request("POST", "/v1/phone-scans/" + job["id"], outcome)
+        except APIError:
+            stop.wait(1)
+
+
 def run(client, outbox, roi_path, stop):
     cameras = {}
     # ONNX Runtime supports concurrent inference. Per-camera inputs stay local to detect().
@@ -490,6 +542,7 @@ def run(client, outbox, roi_path, stop):
             logging.warning("vision_panel_unavailable")
     deliver = Thread(target=deliver_events, args=(client, outbox, stop, panel), daemon=True)
     deliver.start()
+    Thread(target=consume_phone_scans, args=(client, stop), daemon=True).start()
     try:
         while not stop.is_set():
             try:

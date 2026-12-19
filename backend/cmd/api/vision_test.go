@@ -5,7 +5,10 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"image"
+	"image/jpeg"
 	"io"
+	"mime/multipart"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -31,7 +34,8 @@ func TestCameraWorkerFlow(t *testing.T) {
 	}
 	defer db.Close()
 	secret := strings.Repeat("test", 8)
-	mux := newMux(t.Context(), db, secret, nil)
+	scans := vision.NewScanQueue()
+	mux := newMux(t.Context(), db, secret, nil, scans)
 	call := func(method, path, token, body string, status int) map[string]any {
 		t.Helper()
 		req := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -68,7 +72,7 @@ func TestCameraWorkerFlow(t *testing.T) {
 		t.Fatal(err)
 	}
 	config := vision.Config{SocketPath: filepath.Join(dir, "api.sock")}
-	stop, err := vision.Start(db, config)
+	stop, err := vision.Start(db, config, scans)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -408,26 +412,88 @@ func TestCameraWorkerFlow(t *testing.T) {
 	}
 	call("POST", firstBreakPath+"/confirm", clerk, mergedGuest, 409)
 	worker("POST", holdPath, holdBody, 409)
-	invitePath := fmt.Sprintf("%s/employees/%d/face-enrollment-request", prefix, membership)
 	ownInvitePath := prefix + "/employees/me/face-enrollment-request"
-	call("POST", invitePath, clerk, "", 404)
-	call("POST", invitePath, owner, "", 204)
-	if call("GET", ownInvitePath, clerk, "", 200)["requested"] != true {
-		t.Fatal("employee did not see the invitation")
+	call("POST", fmt.Sprintf("%s/employees/%d/face-enrollment-request", prefix, membership), owner, "", 409)
+	if call("GET", ownInvitePath, clerk, "", 200)["requested"] != false {
+		t.Fatal("retired invitation still appeared")
 	}
 	employeePath := prefix + "/employees/me/face-enrollments"
-	employeeJob := "67c3f32d-db41-4caf-bccc-45b367bb6448"
-	employeeInput := fmt.Sprintf(`{"assignment_id":%q,"request_id":%q}`, assignment["assignment_id"], employeeJob)
-	call("POST", employeePath, owner, employeeInput, 403)
-	call("POST", employeePath, clerk, employeeInput, 202)
+	call("POST", employeePath, clerk, "", 409)
+	call("DELETE", fmt.Sprintf("%s/employees/%d/face-enrollments", prefix, membership), owner, "", 405)
+	statusPath := prefix + "/employees/me/face-status"
+	if call("GET", statusPath, clerk, "", 200)["status"] != "missing" {
+		t.Fatal("new employee should need a face scan")
+	}
 	employeeVector := make([]float64, 128)
 	employeeVector[120] = 1
 	staffSamples, _ := json.Marshal([][]float64{employeeVector, employeeVector, employeeVector})
-	call("GET", employeePath+"/"+employeeJob, owner, "", 404)
-	worker("POST", "/v1/enrollments/"+employeeJob+"/result",
-		fmt.Sprintf(`{"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embeddings":%s}`, assignment["assignment_id"], staffSamples), 200)
-	if call("GET", ownInvitePath, clerk, "", 200)["requested"] != false {
-		t.Fatal("successful employee enrollment left invitation pending")
+	startScan := func(token, revision string) <-chan *httptest.ResponseRecorder {
+		t.Helper()
+		var form bytes.Buffer
+		writer := multipart.NewWriter(&form)
+		if err := writer.WriteField("revision", revision); err != nil {
+			t.Fatal(err)
+		}
+		for i := range 5 {
+			frame, err := writer.CreateFormFile("frame", fmt.Sprintf("%d.jpg", i))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if err := jpeg.Encode(frame, image.NewGray(image.Rect(0, 0, 96+i, 96)), nil); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if err := writer.Close(); err != nil {
+			t.Fatal(err)
+		}
+		req := httptest.NewRequest("POST", prefix+"/employees/me/face-scan", &form)
+		req.Header.Set("Content-Type", writer.FormDataContentType())
+		req.Header.Set("Authorization", "Bearer "+token)
+		done := make(chan *httptest.ResponseRecorder, 1)
+		go func() {
+			rec := httptest.NewRecorder()
+			mux.ServeHTTP(rec, req)
+			done <- rec
+		}()
+		return done
+	}
+	takeScan := func() string {
+		t.Helper()
+		for deadline := time.Now().Add(2 * time.Second); time.Now().Before(deadline); {
+			job := worker("GET", "/v1/phone-scans", "", 200)
+			if id, ok := job["id"].(string); ok {
+				return id
+			}
+			time.Sleep(10 * time.Millisecond)
+		}
+		t.Fatal("vision socket received no phone scan")
+		return ""
+	}
+	postScan := func(id, result string) {
+		worker("POST", "/v1/phone-scans/"+id, result, 200)
+	}
+	validScan := fmt.Sprintf(`{"model_version":"sface-2021dec-yunet-2023mar-v1","embeddings":%s}`, staffSamples)
+	ownerScan := startScan(owner, "0")
+	postScan(takeScan(), validScan)
+	if rec := <-ownerScan; rec.Code != 200 {
+		t.Fatalf("unassigned owner scan: %d %s", rec.Code, rec.Body)
+	}
+	call("DELETE", employeePath, owner, "", 204)
+	clerkScan := startScan(clerk, "0")
+	postScan(takeScan(), validScan)
+	if rec := <-clerkScan; rec.Code != 200 {
+		t.Fatalf("employee scan: %d %s", rec.Code, rec.Body)
+	}
+	if call("GET", statusPath, clerk, "", 200)["status"] != "ready" {
+		t.Fatal("valid scan did not mark employee ready")
+	}
+	failedRenewal := startScan(clerk, "1")
+	postScan(takeScan(), `{"error_code":"low_quality"}`)
+	if rec := <-failedRenewal; rec.Code != 400 {
+		t.Fatalf("low quality renewal: %d", rec.Code)
+	}
+	if call("GET", statusPath, clerk, "", 200)["status"] != "ready" {
+		t.Fatal("failed renewal invalidated the old profile")
 	}
 	staffVector, _ := json.Marshal(employeeVector)
 	staffMatch := fmt.Sprintf(`{"camera_key":%q,"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embedding":%s}`,
@@ -435,7 +501,16 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if worker("POST", "/v1/match", staffMatch, 200)["employee_match"] != true {
 		t.Fatal("employee should be excluded")
 	}
+	pendingRenewal := startScan(clerk, "1")
+	renewalID := takeScan()
 	call("DELETE", employeePath, clerk, "", 204)
+	postScan(renewalID, validScan)
+	if rec := <-pendingRenewal; rec.Code != 409 {
+		t.Fatalf("late scan after delete: %d", rec.Code)
+	}
+	if call("GET", statusPath, clerk, "", 200)["status"] != "missing" {
+		t.Fatal("late scan restored a deleted profile")
+	}
 	if worker("POST", "/v1/match", staffMatch, 200)["employee_match"] != false {
 		t.Fatal("revoked employee match should disappear")
 	}

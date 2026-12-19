@@ -53,7 +53,8 @@ func run() error {
 	if err != nil {
 		return err
 	}
-	stopVision, err := vision.Start(db, visionConfig)
+	scans := vision.NewScanQueue()
+	stopVision, err := vision.Start(db, visionConfig, scans)
 	if err != nil {
 		return err
 	}
@@ -70,7 +71,7 @@ func run() error {
 		<-workerDone
 	}()
 	slog.Info("api started", "address", "http://localhost:8080")
-	mux := newMux(ctx, db, secret, sendResetMail)
+	mux := newMux(ctx, db, secret, sendResetMail, scans)
 
 	server := &http.Server{Addr: ":8080", Handler: logRequests(mux)}
 	shutdownDone := make(chan error, 1)
@@ -87,12 +88,16 @@ func run() error {
 	return err
 }
 
-func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail func(context.Context, string, string) error) *http.ServeMux {
+func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail func(context.Context, string, string) error, queues ...*vision.ScanQueue) *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.Handle("GET /api/health", health.NewHandler(db))
 	mux.Handle("GET /swagger/", http.StripPrefix("/swagger/", swagger.NewHandler()))
 	authHandler := auth.NewHandler(db, secret)
-	vision.Register(mux, db, authHandler.RequireAuth)
+	var scans *vision.ScanQueue
+	if len(queues) == 1 {
+		scans = queues[0]
+	}
+	vision.Register(mux, db, authHandler.RequireAuth, scans)
 	businessHandler := business.NewHandler(db)
 	serviceHandler := services.NewHandler(db)
 	visitHandler := visits.NewHandler(db)
@@ -156,6 +161,10 @@ func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail f
 type statusWriter struct {
 	http.ResponseWriter
 	status int
+}
+
+func (w *statusWriter) Unwrap() http.ResponseWriter {
+	return w.ResponseWriter
 }
 
 func (w *statusWriter) WriteHeader(status int) {

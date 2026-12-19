@@ -19,7 +19,8 @@ import (
 )
 
 type handler struct {
-	db *database.DB
+	db    *database.DB
+	scans *ScanQueue
 }
 
 type apiError struct {
@@ -77,9 +78,13 @@ type member struct {
 }
 
 func activeMember(ctx context.Context, tx pgx.Tx, business, user int64) (member, error) {
+	return lockActiveMember(ctx, tx, business, user, "FOR SHARE")
+}
+
+func lockActiveMember(ctx context.Context, tx pgx.Tx, business, user int64, lock string) (member, error) {
 	var m member
 	err := tx.QueryRow(ctx, `SELECT id,role FROM business_memberships
-		WHERE business_id=$1 AND user_id=$2 AND removed_at IS NULL FOR SHARE`, business, user).Scan(&m.ID, &m.Role)
+		WHERE business_id=$1 AND user_id=$2 AND removed_at IS NULL `+lock, business, user).Scan(&m.ID, &m.Role)
 	if errors.Is(err, pgx.ErrNoRows) {
 		err = forbidden
 	}
@@ -130,7 +135,12 @@ func (h handler) route(internal bool, op operation) http.HandlerFunc {
 				if !ok {
 					return apiError{401, "authentication_required"}
 				}
-				m, err = activeMember(ctx, tx, business, user)
+				if r.Method == http.MethodDelete && r.PathValue("businessID") != "" &&
+					r.Pattern == "DELETE /api/businesses/{businessID}/employees/me/face-enrollments" {
+					m, err = lockActiveMember(ctx, tx, business, user, "FOR UPDATE")
+				} else {
+					m, err = activeMember(ctx, tx, business, user)
+				}
 				if err != nil {
 					return err
 				}
@@ -155,28 +165,38 @@ func (h handler) route(internal bool, op operation) http.HandlerFunc {
 	}
 }
 
-func Register(mux *http.ServeMux, db *database.DB, requireAuth func(http.Handler) http.Handler) {
-	h := handler{db}
+func Register(mux *http.ServeMux, db *database.DB, requireAuth func(http.Handler) http.Handler, scans *ScanQueue) {
+	h := handler{db: db, scans: scans}
 	const prefix = " /api/businesses/{businessID}"
 	for path, op := range map[string]operation{
 		"GET" + prefix + "/service-chairs":                                    h.listChairs,
 		"PUT" + prefix + "/service-chairs/{membershipID}":                     h.changeChair,
 		"DELETE" + prefix + "/service-chairs/{membershipID}":                  h.changeChair,
-		"POST" + prefix + "/employees/{membershipID}/face-enrollment-request": h.requestEmployeeFace,
-		"GET" + prefix + "/employees/me/face-enrollment-request":              h.employeeFaceRequest,
-		"POST" + prefix + "/employees/{employee}/face-enrollments":            h.createJob,
-		"GET" + prefix + "/employees/{employee}/face-enrollments/{id}":        h.jobStatus,
-		"DELETE" + prefix + "/employees/{employee}/face-enrollments":          h.removeEmployeeFaces,
-		"GET" + prefix + "/face-enrollment-sources":                           h.sources,
-		"POST" + prefix + "/customers/{customerID}/face-enrollments":          h.createJob,
-		"GET" + prefix + "/customers/{customerID}/face-enrollments/{id}":      h.jobStatus,
+		"POST" + prefix + "/employees/{membershipID}/face-enrollment-request": retiredFaceAction,
+		"GET" + prefix + "/employees/me/face-enrollment-request": func(http.ResponseWriter, *http.Request, pgx.Tx, int64, member) (result, error) {
+			return result{200, map[string]bool{"requested": false}}, nil
+		},
+		"POST" + prefix + "/employees/{employee}/face-enrollments":       retiredFaceAction,
+		"GET" + prefix + "/employees/{employee}/face-enrollments/{id}":   retiredFaceAction,
+		"DELETE" + prefix + "/employees/me/face-enrollments":             h.removeEmployeeFaces,
+		"GET" + prefix + "/employees/me/face-status":                     h.employeeFaceStatus,
+		"GET" + prefix + "/face-enrollment-sources":                      h.sources,
+		"POST" + prefix + "/customers/{customerID}/face-enrollments":     h.createJob,
+		"GET" + prefix + "/customers/{customerID}/face-enrollments/{id}": h.jobStatus,
 	} {
 		mux.Handle(path, requireAuth(h.route(false, op)))
 	}
+	mux.Handle("POST"+prefix+"/employees/me/face-scan", requireAuth(http.HandlerFunc(h.scanEmployeeFace)))
+}
+
+func retiredFaceAction(http.ResponseWriter, *http.Request, pgx.Tx, int64, member) (result, error) {
+	return result{}, apiError{409, "employee_face_update_required"}
 }
 
 func (h handler) internalMux() *http.ServeMux {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /v1/phone-scans", h.takePhoneScan)
+	mux.HandleFunc("POST /v1/phone-scans/{id}", h.completePhoneScan)
 	mux.HandleFunc("GET /v1/work", h.route(true, h.work))
 	mux.HandleFunc("POST /v1/enrollments/{id}/result", h.route(true, h.completeJob))
 	mux.HandleFunc("POST /v1/match", h.route(true, h.match))

@@ -18,3 +18,9 @@
 
 - Görüntü işleme koltuk izini aynı oturumdaki geçici yüz örnekleriyle destekler. Kesin olmayan geçişlerde hizmet aralıkları ayrı kalır. 45–300 saniye içinde güçlü biçimde doğrulanan dönüş, bekleyen ilk oturumla aynı transaction içinde birleşir. Berber hizmet sonunda müşteri ve hizmetleri onaylar.
 - Üye ad veya telefon olmadan bir oturumu yeni misafir profiline bağlayabilir. Uygun yüz örnekleri 15 dakikaya kadar bellekte bekler ve onay işlemi sırasında bu profile kaydedilir. Profil bilgileri sonradan aynı müşteri kaydına eklenir.
+
+## Çalışanın telefonla yüz kaydı
+
+- Aktif üyelik kendi işletmesindeki çalışan şablonuna erişir. İşletme sahibi de kendi hesabıyla aynı yolu kullanır. Mobil istemci ön kameradan beş JPEG kareyi HTTPS üzerinden gönderir.
+- Go, tarama işini geçici bellekte tutar. Python ayrı bir tüketicide özel socket üzerinden işi alır ve müşteri kaydında kullanılan yüz modeliyle işler. Koltuk ataması gerekmez. Kareler canlı oturum analizine veya kalıcı olay kuyruğuna girmez.
+- Başarılı tarama aktif üyelik ve kayıt sürümü yeniden doğrulanınca şablonları değiştirir. Silme sürümü artırır ve bekleyen taramayı iptal eder. Yüz kaydı durumu mobil bildirim kutusundaki hatırlatmayı belirler.

@@ -11,7 +11,7 @@ import (
 	"barbershop/internal/platform/database"
 )
 
-func Start(db *database.DB, config Config) (func(), error) {
+func Start(db *database.DB, config Config, scans *ScanQueue) (func(), error) {
 	dir := filepath.Dir(config.SocketPath)
 	if !filepath.IsAbs(config.SocketPath) {
 		return nil, errors.New("vision socket requires an absolute path")
@@ -34,7 +34,7 @@ func Start(db *database.DB, config Config) (func(), error) {
 		listener.Close()
 		return nil, err
 	}
-	server := internalServer(handler{db})
+	server := internalServer(handler{db: db, scans: scans})
 	go func() {
 		if err := server.Serve(listener); err != nil && !errors.Is(err, net.ErrClosed) {
 			if !errors.Is(err, http.ErrServerClosed) {

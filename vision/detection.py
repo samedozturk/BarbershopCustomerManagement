@@ -124,10 +124,12 @@ class FaceEncoder:
         self.detector = cv2.FaceDetectorYN.create(verified_model("yunet.onnx"), "", (320, 320), 0.9)
         self.encoder = cv2.FaceRecognizerSF.create(verified_model("sface.onnx"), "")
 
-    def locate(self, bgr, body, roi):
+    def locate(self, bgr, body=None, roi=None):
         height, width = bgr.shape[:2]
         self.detector.setInputSize((width, height))
         _, faces = self.detector.detect(bgr)
+        if body is None:
+            return faces if faces is not None else ()
         face_area = (*body[:3], (body[1] + body[3]) / 2)
         candidates = []
         for face in faces if faces is not None else ():
@@ -137,16 +139,21 @@ class FaceEncoder:
                 candidates.append(face)
         return candidates
 
-    def encode(self, bgr, body, roi):
+    def encode(self, bgr, body=None, roi=None):
         candidates = self.locate(bgr, body, roi)
         if len(candidates) != 1:
-            return None, "ambiguous_face" if candidates else "no_face"
+            return None, "ambiguous_face" if len(candidates) else "no_face"
         face = candidates[0]
         if face[2] < 80:
             return None, "low_quality"
         aligned = self.encoder.alignCrop(bgr, face)
         gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
         sharpness = cv2.Laplacian(gray, cv2.CV_64F).var()
+        if body is None:
+            if not 40 <= gray.mean() <= 215:
+                return None, "poor_light"
+            if sharpness < 60:
+                return None, "blurry_face"
         if sharpness < 60 or not 40 <= gray.mean() <= 215:
             return None, "low_quality"
         vector = self.encoder.feature(aligned).reshape(-1)
