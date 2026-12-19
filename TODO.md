@@ -94,6 +94,13 @@ Aşağıdaki mobil yolların öneki `/api/businesses/{businessID}`. Mevcut oturu
 - [ ] **Gerçek eşleşme deneyi.** Test müşterisinin yüzünü karttan kaydet. İlk hizmeti bitir, onayla, servisi yeniden başlat. Yeni oturumda aynı müşteri ID'sinin önerildiğini gör. Farklı kişiyle tekrarla. Aynı kişi dönüşü, farklı kişi değişimi ve berber geçişini en az 5'er kez dene. Yanlış birleşme, yanlış bölünme, yanlış öneri, belirsiz karar sayısı ve analiz hızını kimliksiz özetle kaydet. Yanlış otomatik karar varsa eşikleri gözden geçirip farklı denemelerle tekrar doğrula. Fiziksel doğrulama olmadan doğruluk garantisi verme.
 - [ ] Mevcut mobil görünümü koru. README, `docs/mobile-api.md`, OpenAPI, yerel Postman koleksiyonu ve ilgili mimari kararları güncelle. Yalnız doğrulanmış maddeleri tamamlandı olarak işaretle.
 
+### 1.9 Yeni müşteri ve Yeni ziyaret ekranlarına misafir seçeneği ekle
+
+- [ ] **Yeni müşteri** ekranına “Misafir olarak kaydet” seçeneğini ekle. Seçilince ad ve telefon zorunluluğunu kaldır. `POST /customers` isteğinde `{"create_guest":true}` kabul et, aynı işletmede kalıcı bir misafir profili oluştur ve detay ekranını aç. Bu işlem ziyaret veya gelir kaydı oluşturmasın.
+- [ ] **Yeni ziyaret** ekranında mevcut müşteri aramasından kayıtlı bir misafirin seçilebildiğini doğrula. “Misafir olarak kaydet” ile yeni profil açmayı da destekle. `POST /visits` isteğinde `{"create_guest":true,"service_ids":[12]}` kabul et. Geçerli hizmet seçilince misafir profilini, ziyareti ve hizmet tutarlarını tek transaction içinde kaydet. Hata halinde yarım profil bırakma.
+- [ ] Kamera oturumu, yeni müşteri ve manuel ziyaret için aynı misafir oluşturma kurallarını kullan. Profil “Misafir #<id>” etiketiyle **Misafirler** filtresinde görünsün. Ad veya telefon sonradan eklendiğinde aynı müşteri kimliği ve ziyaret geçmişi korunsun. Önceden kayıtlı misafir seçildiğinde ikinci profil oluşturma.
+- [ ] Her iki ekranı ve API isteklerini test et. Yeni müşteri ekranından açılan misafirin ziyaret sayısı sıfır olmalı. Yeni ziyaret ekranından açılan misafirin ilk ziyareti ve hizmet tutarı görünmeli. Geçersiz hizmet gönderilirse profil oluşmamalı.
+
 ## 2. Üretim tahminlerinin doğrulanması
 
 - [ ] **Üretim sunucusu kurulduğunda tahmin operasyonunu doğrula.** Üretim veritabanına `016_daily_activity_forecasts.sql` migration'ını uygula; gerçek işletme verisiyle `analytics/publish_predictions.py --business-id <id> --history-from <tarih>` komutunu çalıştır. `daily_activity_forecasts`, `intraday_forecasts`, `weekly_forecasts` ve `customer_return_forecasts` tablolarında güncel satırları, `deploy/systemd` günlük/haftalık zamanlayıcılarının aktifliğini ve son çalışma günlüklerini doğrula.
