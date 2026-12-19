@@ -81,7 +81,7 @@ Python 3.11 veya 3.12 kurulu olmalı. Proje kökünde `./scripts/start.sh` çal�
 
 Koltuk boşaldıktan sonra aynı kişi doğrulanırsa mevcut oturum devam eder. Farklı kişi doğrulanırsa yeni oturum başlar. Belirsiz geçişler ayrı kalır. 45–300 saniyelik bir moladan sonra aynı kişi doğrulanırsa önceki oturum hâlâ onay bekliyorsa aralıklar otomatik birleştirilir. Birden fazla yüz eşleşmesi varsa en fazla üç müşteri önerisi görürsün.
 
-Ad veya telefon bilinmiyorsa **Misafir olarak kaydet** seçeneğini kullan. Oturum onayında **Yeni müşteri** ve **Misafir olarak kaydet** seçenekleri geçerli yüz örneklerini yeni profile bağlar. Mevcut müşteri seçildiğinde yüz kaydı değişmez. Örnekler onay beklerken 15 dakikaya kadar bellekte tutulur. Gerekirse müşteri kartından yeniden yüz kaydet. **Müşteriler → Misafirler** filtresiyle profili bulabilir, bilgilerini daha sonra tamamlayabilirsin. Ziyaret geçmişi aynı profilde kalır.
+Ad veya telefon bilinmiyorsa **Misafir olarak kaydet** seçeneğini kullan. Oturum onayında **Yeni müşteri** ve **Misafir olarak kaydet** seçenekleri geçerli yüz örneklerini yeni profile bağlar. Güçlü öneriyi onaylarsan ilk yüz kaydıyla uyumlu, farklı bir açıdan en fazla bir örnek eklenebilir. Farklı bir müşteri seçtiğinde mevcut profil değişmez. Örnekler onay beklerken 15 dakikaya kadar bellekte tutulur. Gerekirse müşteri kartından yeniden yüz kaydet. **Müşteriler → Misafirler** filtresiyle profili bulabilir, bilgilerini daha sonra tamamlayabilirsin. Ziyaret geçmişi aynı profilde kalır.
 
 Tek servis tüm işletmelerin atamalarını yaklaşık iki saniyede bir yeniler. İşletmeyi mobil oturum ve seçilen atama belirler. Telefonların özel IPv4 adreslerine bilgisayardan erişim gerekir. Ayrı ağlarda aynı IP ve portu kullanan telefonlar için bilgisayardan ayırt edilebilir yayın adresleri gerekir.
 
@@ -93,6 +93,12 @@ Bağlantı sorununda `.run/vision.log` dosyasını kontrol et. İsteğe bağlı 
 VISION_CAMERA_URL=192.168.1.50 vision/.venv/bin/python -m vision.probe --seconds 15 --detect
 vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
 ```
+
+### Mobil koltuk takibi
+
+Ana ekranda patron tüm atanmış koltukları, çalışan yalnız kendi koltuğunu görür. Kamera bağlıysa koltuk durumu ve varsa hizmet süresi görünür. Telefon görüntü veya kamera adresi almaz. Vision yaklaşık 2 saniyede bir durum gönderir. API 10 saniye boyunca haber alamazsa koltuğu çevrimdışı gösterir. Mobil ekran açıkken yaklaşık 4 saniyede bir yenilenir.
+
+**Bekleyen oturumlar → Reddet → Hizmet verilmedi** ile yanlış kamera algılamasını bildir. Başka bir nedenle reddediyorsan **Diğer neden** seç. Ana ekranda son 7 günde incelenen kamera oturumlarının kaçında hizmet verilmediği ve onaylanan güçlü önerilerin kaçında müşterinin değiştirildiği gösterilir. Bunlar berberin kararlarına dayanır. Kamera tarafından hiç algılanmayan hizmetleri ölçmez. Ölçüm 028 migration sonrasındaki değerlendirmelerle başlar.
 
 ### Yerel kamera test paneli
 
@@ -480,7 +486,7 @@ python3 scripts/seed_demo.py --clean
 
 ### Android test APK'sı
 
-Geliştirme dalı `main`. Bu dala gönderilen değişiklikler GitHub Actions'ta imzalı `android-test-apk` test çıktısı üretir. **Actions → Artifacts** bölümündeki ZIP'i indirip içindeki APK'yı kur. `android-test-v*` etiketiyle başlatılan derleme ayrıca GitHub Releases'te ön sürüm yayınlar.
+Geliştirme dalı `main`. Bu dalda `mobile/**` veya Android iş akışı değiştiğinde GitHub Actions imzalı `android-test-apk` test çıktısı üretir. Gerektiğinde **Actions → Android APK test release → Run workflow** ile elle de başlatabilirsin. **Actions → Artifacts** bölümündeki ZIP'i indirip içindeki APK'yı kur. `android-test-v*` etiketiyle başlatılan derleme ayrıca GitHub Releases'te ön sürüm yayınlar.
 
 Bilgisayarında Go API'yi aynı daldan çalıştır ve telefonu aynı Wi-Fi ağına bağla. Uygulamadaki **Sunucu adresi** alanına bilgisayarının yerel IP adresini ve API portunu yaz. Örnek adres `http://192.168.1.42:8080`. Adresi girişte veya **Yönetim → Ayarlar** üzerinden güncelleyebilirsin.
 

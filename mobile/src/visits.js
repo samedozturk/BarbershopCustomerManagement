@@ -1,5 +1,5 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { AppState, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useIsFocused } from '@react-navigation/native';
 import { FaceEnrollment } from './cameras';
@@ -447,6 +447,8 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
         <PhoneField value={phone} onChangeText={setPhone} editable={!locked} />
       </> : selected ? <Box>
         <Label bold>{selected.name}</Label>
+        {session?.match_reason === 'strong' && session.samples_available && selected.customer_id === session.suggested_customer_id &&
+          <Label muted>Onayladığında kayıtla uyumlu bir yüz örneği profile eklenebilir.</Label>}
         {selected.phone && <Label muted>{formatPhone(selected.phone)}</Label>}
         <Row><Button title="Müşteriyi değiştir" disabled={locked} onPress={() => setSelected(null)} /></Row>
       </Box> : showCandidates ? <Box>
@@ -477,7 +479,6 @@ const visitFormStyles = StyleSheet.create({
 });
 
 export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWorkspace, notifiedSessionID }) {
-  const confirm = useConfirm();
   const api = useContext(Api);
   const list = useLoad(prefix + '/service-sessions', dataVersion);
   useAutoRefresh(list);
@@ -504,6 +505,24 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
     }, 10000);
     return () => clearInterval(timer);
   }, [focused]);
+  function dismiss(session) {
+    const send = reason => action.run(async () => {
+      try {
+        const path = prefix + '/service-sessions/' + session.session_id + '/dismiss?session_revision=' + (session.session_revision ?? 0);
+        await api(path + (reason ? '&reason=no_service' : ''), { method: 'POST' });
+      } catch (error) {
+        if (error.status === 409) throw new Error('Oturum güncellendi. Listeyi yenileyip tekrar incele.');
+        throw error;
+      } finally {
+        refreshWorkspace();
+      }
+    });
+    Alert.alert('Oturumu reddet', 'Hizmet verilmediyse kayıt kamera hatası olarak sayılır. Her iki ret seçeneği de oturumu listeden kaldırır.', [
+      { text: 'Vazgeç', style: 'cancel' },
+      { text: 'Diğer neden', onPress: () => send(false) },
+      { text: 'Hizmet verilmedi', style: 'destructive', onPress: () => send(true) },
+    ]);
+  }
   return <Screen refresh={[list]}>
     <Title>Bekleyen oturumlar</Title>
     <Label muted>Sana atanan oturumlar</Label>
@@ -520,16 +539,7 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
       <Label muted numeric>{time(session.started_at)} – {time(session.ended_at)}</Label>
       <Row>
         <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
-        <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
-          try {
-            await api(prefix + '/service-sessions/' + session.session_id + '/dismiss?session_revision=' + (session.session_revision ?? 0), { method: 'POST' });
-          } catch (error) {
-            if (error.status === 409) throw new Error('Oturum güncellendi. Listeyi yenileyip tekrar incele.');
-            throw error;
-          } finally {
-            refreshWorkspace();
-          }
-        }))} />
+        <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => dismiss(session)} />
       </Row>
     </Box>)}</Result>
   </Screen>;

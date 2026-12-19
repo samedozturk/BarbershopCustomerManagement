@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { addDays, istanbulDateTime, money, query, time, today } from './api';
+import { LiveChairs } from './live-chairs';
 import { TrendChart } from './charts';
 import { recordDiagnostic } from './diagnostics';
 import { useAutoRefresh } from './navigation';
@@ -51,6 +52,7 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
       <Divider />
       <NavigationRow title={pending ? 'Bekleyen oturumlar · ' + pending : 'Bekleyen oturumlar'} icon="time-outline" onPress={() => go('sessions')} />
     </View>
+    <LiveChairs prefix={prefix} owner={owner} dataVersion={dataVersion} />
     <Section title={'Son ' + trendDays + ' gün'}>
       <Row>{[7, 30].map(days => <Chip key={days} title={'Son ' + days + ' gün'}
         selected={trendDays === days} onPress={() => setTrendDays(days)} />)}</Row>

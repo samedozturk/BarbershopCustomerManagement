@@ -126,6 +126,7 @@ Her işletmede mevcut Bearer oturumuyla aşağıdaki yollar kullanılır. Önek 
 
 | Yöntem ve yol | İstek ve yanıt |
 |---|---|
+| GET `/chair-status` | Sahip tüm atanmış koltukları, çalışan kendi koltuğunu görür. `chairs` satırları üyelik, e-posta, durum ve saniye cinsinden süre içerir. Son 7 günlük `false_detections / reviewed` ve `corrected / suggested` oranlarında payda sıfırsa veri yoktur. |
 | GET `/service-chairs` | Sahip için aktif üyeler. Satırda `membership_id`, `email`, `camera_key`, `stream_url` ve `assignment_id` vardır. Atanmamış kayıtta son üç alan null olabilir. |
 | PUT `/service-chairs/{membershipID}` | Sahip `stream_url` ve önceki `assignment_id` ile ekler veya günceller. İlk atamada sürüm null. 200 güncel satır. |
 | DELETE `/service-chairs/{membershipID}?assignment_id=…` | Sahip sürümle kaldırır. 204. |
@@ -143,7 +144,8 @@ Yüz kaydı yanıtı `id`, `status`, `expires_at`, `error_code` içerir. Durumla
 - `GET /customers?is_guest=true` yalnız misafirleri listeler. Müşteri yanıtındaki `is_guest` alanıyla profil türünü göster. Profil bilgileri tamamlanınca aynı müşteri ID'sini kullan.
 
 - Bekleyen oturumlarda `match_reason` önerinin durumunu bildirir. Değerler `strong`, `ambiguous`, `no_match`, `insufficient_samples` ve `match_unavailable`.
-- Oturum onayı `visit_id` ve `face_saved` döndürür. `face_saved` yeni müşteri veya yeni misafir profiline yüz örnekleri gerçekten kaydedildiyse true olur.
+- Oturum onayı `visit_id` ve `face_saved` döndürür. `face_saved` yeni profile örnek kaydedilirse veya onaylanan güçlü eşleşmede mevcut profil güvenle güncellenirse true olur.
+- Reddederken yalnız hizmet verilmemişse `dismiss?session_revision=…&reason=no_service` gönder. Diğer retler için `reason` alanını boş bırak.
 - Doğrulanan dönüşte ikinci aralık bitene kadar ilk oturum gizlenir. Bu sürede ilk kaydı onaylama ve reddetme istekleri 409 döndürür.
 - `GET /face-enrollment-sources?self=1` üyeye ait kamerayı döndürür. Kendi çalışan yüz kaydı için `POST /employees/me/face-enrollments` ve `GET /employees/me/face-enrollments/{id}` müşteri yüz kaydıyla aynı istek ve yanıt biçimini kullanır.
 - `DELETE /employees/me/face-enrollments` çalışanın örneklerini kaldırır ve bekleyen kaydını iptal eder. İşletme sahibi aynı işlemi `/employees/{membershipID}/face-enrollments` üzerinden ilgili aktif üye için yapabilir.
