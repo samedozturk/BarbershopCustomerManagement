@@ -57,11 +57,17 @@ Günlük müşteri tahmininin referans ölçümü şimdilik `analytics/` içinde
 ## Çalıştırma
 
 - İlk kurulumda `.env.example` dosyasını `.env` olarak kopyala, değerleri düzenle ve `JWT_SECRET` değerini `openssl rand -hex 32` çıktısıyla doldur.
-- Projeyi `./scripts/start.sh` ile başlat. Komut PostgreSQL'i hazırlar, eksik migration'ları sırayla uygular ve backend ile frontend hazır olunca erişim adreslerini yazar. İki uygulama arka planda çalışır.
-- Aynı komutu yeniden çalıştırmak backend ve frontend'i yeniden başlatır. `./scripts/start.sh stop` uygulamaları durdurur. PostgreSQL ve verileri kalır.
+- Projeyi `./scripts/start.sh` ile başlat. Komut PostgreSQL'i hazırlar, eksik migration'ları uygular, backend, frontend, kamera servisi ve mobil HTTPS tünelini başlatır. Hazır olan servislerin adreslerini yazar.
+- `./scripts/start.sh stop` proje servislerini ve PostgreSQL konteynerini durdurur. PostgreSQL verileri saklanır.
 - İlk çalıştırmada mevcut şemadaki eski migration'lar tanınıp kaydedilir. Sonraki çalıştırmalarda yalnızca kayıtlı olmayan dosyalar uygulanır. Uygulanmış SQL dosyaları değiştirilmemeli.
 
 Push token kaydı ve müşteri telefonu çakışması örneklerini denemek için yerel `postman/Barbershop.postman_collection.json` dosyasını içe aktar. Test hesabından aldığın Bearer token’ı ve ilgili test işletmesi, müşteri, hizmet ve oturum kimliklerini koleksiyon değişkenlerine gir.
+
+### Mobil geliştirme için HTTPS
+
+Proje kökünde `./scripts/start.sh` çalıştır. Docker ilk çalıştırmada Cloudflare tüneli imajını indirir. Betik HTTPS üzerinden API sağlık kontrolü geçince mobil sunucu adresini yazar.
+
+Çıkan `https://…trycloudflare.com` adresini mobil uygulamadaki **Sunucu adresi** alanına gir. Her başlatmada adres değişebilir. Tünel açıkken API internetten erişilebilir. Sunumda test verileri kullan. Tünel sorunlarında `docker compose logs mobile-tunnel` çıktısını kontrol et.
 
 ### Kamera kurulumu ve günlük kullanım
 

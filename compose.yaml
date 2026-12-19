@@ -14,5 +14,11 @@ services:
       interval: 2s
       timeout: 3s
       retries: 20
+  mobile-tunnel:
+    image: cloudflare/cloudflared:2025.11.1
+    profiles: [mobile]
+    network_mode: host
+    command: ["tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:8080"]
+
 volumes:
   postgres_data:

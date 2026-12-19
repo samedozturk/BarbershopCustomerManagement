@@ -4,8 +4,9 @@ cd -- "$(dirname -- "${BASH_SOURCE[0]}")/.."
 
 fail() { printf '%s\n' "$*" >&2; exit 1; }
 
-case "${1:-start}" in start|stop) ;; *) fail "Kullanım: $0 [start|stop]";; esac
-[[ $# -le 1 ]] || fail "Kullanım: $0 [start|stop]"
+usage="Kullanım: $0 [start|--mobile|stop]"
+case "${1:-start}" in start|--mobile|stop) ;; *) fail "$usage";; esac
+[[ $# -le 1 ]] || fail "$usage"
 
 umask 077
 root=$PWD
@@ -46,6 +47,7 @@ stop_managed() {
 
 stop_application() {
     local stopped=0
+    stop_managed mobile-tunnel || stopped=1
     stop_managed vision || stopped=1
     stop_managed frontend || stopped=1
     stop_managed backend || stopped=1
@@ -53,8 +55,12 @@ stop_application() {
 }
 
 if [[ ${1:-start} == stop ]]; then
-    stop_application || fail 'Uygulama süreci durdurulamadı.'
-    printf 'Backend, frontend ve varsa kamera servisi durduruldu. PostgreSQL çalışmaya devam ediyor.\n'
+    stop_failed=0
+    docker compose stop mobile-tunnel || stop_failed=1
+    stop_application || stop_failed=1
+    docker compose stop db || stop_failed=1
+    (( stop_failed == 0 )) || fail 'Bazı proje servisleri durdurulamadı. Yukarıdaki hataları kontrol et.'
+    printf 'Backend, frontend, kamera servisi, mobil HTTPS tüneli ve PostgreSQL durduruldu. Veritabanı verileri saklandı.\n'
     exit 0
 fi
 
@@ -98,6 +104,7 @@ stop_legacy_listener() {
     [[ -z $(ss -Hltn "sport = :$port") ]] || fail "$port portu başka bir süreç tarafından kullanılıyor."
 }
 
+docker compose stop mobile-tunnel >/dev/null || fail 'Önceki mobil HTTPS tüneli durdurulamadı.'
 stop_application || fail 'Önceki uygulama süreci durdurulamadı.'
 stop_legacy_listener 8080 backend
 stop_legacy_listener 5173 frontend
@@ -114,6 +121,8 @@ mv -f -- "$runtime/api.next" "$runtime/api"
 cleanup_on_error() {
     local exit_status=$?
     if (( exit_status != 0 )); then
+        docker compose stop mobile-tunnel >/dev/null 2>&1 || true
+        stop_managed mobile-tunnel || true
         stop_managed vision || true
         stop_managed frontend || true
         stop_managed backend || true
@@ -173,3 +182,32 @@ elif grep -q 'vision_panel_unavailable' "$runtime/vision.log"; then
     printf 'Kamera test paneli açılamadı. 8765 portunu kontrol et.\n' >&2
 fi
 printf 'Backend   http://localhost:8080\nFrontend  http://localhost:5173\nSwagger   http://localhost:8080/swagger/\nPostgreSQL %s\n' "$(docker compose port db 5432)"
+
+start_mobile_tunnel() {
+    local log="$runtime/mobile-tunnel.log" url deadline
+    printf 'Mobil HTTPS tüneli başlatılıyor. İlk çalıştırmada Docker imajı indirilir.\n'
+    if docker compose up -d --force-recreate --no-deps mobile-tunnel; then
+        deadline=$((SECONDS + 30))
+        while (( SECONDS < deadline )); do
+            docker compose logs --no-color mobile-tunnel >"$log" 2>&1
+            url=$(grep -Eom1 'https://[a-z0-9-]+\.trycloudflare\.com([[:space:]]|$)' "$log" || true)
+            url=${url%%[[:space:]]*}
+            if [[ -n "$url" ]] && curl -fsS --max-time 2 "$url/api/health" >/dev/null 2>&1; then
+                printf 'Mobil uygulama → Sunucu adresi   %s\n' "$url"
+                return 0
+            fi
+            [[ -n $(docker compose ps --status running -q mobile-tunnel) ]] || break
+            sleep 0.5
+        done
+        if ! docker compose stop mobile-tunnel; then
+            printf 'Mobil HTTPS tüneli durdurulamadı. ./scripts/start.sh stop komutunu çalıştır.\n' >&2
+        fi
+    fi
+    printf 'Mobil HTTPS tüneli hazır olmadı. Yerel uygulama çalışıyor. Ayrıntılar için docker compose logs mobile-tunnel çalıştır.\n' >&2
+    return 1
+}
+
+if ! start_mobile_tunnel; then
+    trap - EXIT
+    exit 1
+fi
