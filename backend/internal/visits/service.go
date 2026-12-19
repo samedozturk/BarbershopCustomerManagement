@@ -76,14 +76,14 @@ func (s service) confirmSession(ctx context.Context, businessID, userID, session
 	return s.repo.confirmSession(ctx, businessID, userID, sessionID, input)
 }
 
-func (s service) dismissSession(ctx context.Context, businessID, userID, sessionID int64) error {
+func (s service) dismissSession(ctx context.Context, businessID, userID, sessionID int64, revision int) error {
 	if businessID < 1 || userID < 1 {
 		return errNotMember
 	}
 	if sessionID < 1 {
 		return errNotFound
 	}
-	return s.repo.dismissSession(ctx, businessID, userID, sessionID)
+	return s.repo.dismissSession(ctx, businessID, userID, sessionID, revision)
 }
 
 func validateRecordInput(input *confirmInput) error {

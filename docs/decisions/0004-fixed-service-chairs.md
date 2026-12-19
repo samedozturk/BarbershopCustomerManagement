@@ -16,5 +16,5 @@
 
 ## Müşteri geçişi ve misafir profili
 
-- Görüntü işleme koltuk izini aynı oturumdaki geçici yüz örnekleriyle destekler. Kesin olmayan geçişlerde iki hizmet aralığı arasındaki sınırı atanmış üye karara bağlar.
+- Görüntü işleme koltuk izini aynı oturumdaki geçici yüz örnekleriyle destekler. Kesin olmayan geçişlerde hizmet aralıkları ayrı kalır. 45–300 saniye içinde güçlü biçimde doğrulanan dönüş, bekleyen ilk oturumla aynı transaction içinde birleşir. Berber hizmet sonunda müşteri ve hizmetleri onaylar.
 - Üye ad veya telefon olmadan bir oturumu yeni misafir profiline bağlayabilir. Uygun yüz örnekleri 15 dakikaya kadar bellekte bekler ve onay işlemi sırasında bu profile kaydedilir. Profil bilgileri sonradan aynı müşteri kaydına eklenir.

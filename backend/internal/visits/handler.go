@@ -275,7 +275,15 @@ func (h *Handler) DismissSession() http.Handler {
 			writeError(w, http.StatusBadRequest, "invalid session id")
 			return
 		}
-		err = h.service.dismissSession(r.Context(), businessID, userID, sessionID)
+		revision := 0
+		if raw := r.URL.Query().Get("session_revision"); raw != "" {
+			revision, err = strconv.Atoi(raw)
+			if err != nil || revision < 0 {
+				writeError(w, http.StatusBadRequest, "invalid session revision")
+				return
+			}
+		}
+		err = h.service.dismissSession(r.Context(), businessID, userID, sessionID, revision)
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
 			return

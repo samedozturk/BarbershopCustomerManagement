@@ -63,7 +63,7 @@ func (h handler) work(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, _ int64
 	if r.URL.Query().Get("panel") == "1" {
 		details = `(SELECT json_build_object('business',b.name,'email',u.email,'role',m.role,
             'latest',(SELECT json_build_object('id',s.id,'status',s.status)
-                FROM service_sessions s WHERE s.business_id=c.business_id
+                FROM service_sessions s WHERE s.business_id=c.business_id AND s.merged_into_session_id IS NULL
                 AND s.assigned_membership_id=m.id AND s.source_assignment_id=c.assignment_id
                 ORDER BY s.id DESC LIMIT 1))
             FROM businesses b JOIN users u ON u.id=m.user_id WHERE b.id=c.business_id)`
@@ -218,6 +218,9 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 		}
 		return result{200, map[string]int64{"session_id": sessionID}}, nil
 	}
+	if err := lockSessionEvents(ctx, tx, business, input.Assignment); err != nil {
+		return result{}, err
+	}
 	previous, err := existing()
 	if !errors.Is(err, pgx.ErrNoRows) {
 		return previous, err
@@ -229,6 +232,7 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 	if a.Key != input.Key {
 		return result{}, changed
 	}
+	observedSuggestion := input.Suggested
 	if input.Suggested != nil {
 		err = checkCustomer(ctx, tx, business, a.Membership, *input.Suggested)
 		if errors.Is(err, notFound) {
@@ -237,33 +241,14 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 			return result{}, err
 		}
 	}
-	if input.Previous != "" {
-		var valid, heldReturn bool
-		err := tx.QueryRow(ctx, `SELECT status='pending' AND source_assignment_id=$3 AND assigned_membership_id=$4
-            AND ended_at<=$5 AND ((awaits_next AND created_at>now()-interval '24 hours') OR
-              COALESCE(returning_event_id=$6 AND return_hold_until>now(), false)),
-            COALESCE(returning_event_id=$6 AND return_hold_until>now(), false)
-            FROM service_sessions WHERE business_id=$1 AND event_id=$2 FOR UPDATE`, business, input.Previous,
-			input.Assignment, a.Membership.ID, input.Start, input.Event).Scan(&valid, &heldReturn)
-		if errors.Is(err, pgx.ErrNoRows) && input.Start.After(time.Now().Add(-24*time.Hour)) {
-			return result{}, apiError{503, "previous_event_pending"}
-		}
-		if err != nil && !errors.Is(err, pgx.ErrNoRows) {
-			return result{}, err
-		}
-		if !valid {
-			input.Previous = ""
-		} else if heldReturn {
-			if _, err := tx.Exec(ctx, `UPDATE service_sessions SET awaits_next=true,returning_event_id=NULL,return_hold_until=NULL
-                WHERE business_id=$1 AND event_id=$2`, business, input.Previous); err != nil {
-				return result{}, err
-			}
-		}
+	parentID, err := lockReturnParent(ctx, tx, business, a.Membership.ID, input.Assignment, input.Previous, input.Event, input.Start, observedSuggestion)
+	if err != nil {
+		return result{}, err
 	}
 	var sessionID int64
-	err = tx.QueryRow(ctx, `INSERT INTO service_sessions(business_id,assigned_membership_id,started_at,ended_at,suggested_customer_id,event_id,source_assignment_id,event_hash,previous_event_id,awaits_next,match_reason)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,'')::uuid,$10,NULLIF($11,'')) ON CONFLICT(business_id,event_id) DO NOTHING RETURNING id`,
-		business, a.Membership.ID, input.Start, input.End, input.Suggested, input.Event, input.Assignment, digest, input.Previous, input.AwaitsNext, input.MatchReason).Scan(&sessionID)
+	err = tx.QueryRow(ctx, `INSERT INTO service_sessions(business_id,assigned_membership_id,started_at,ended_at,suggested_customer_id,event_id,source_assignment_id,event_hash,match_reason)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,'')) ON CONFLICT(business_id,event_id) DO NOTHING RETURNING id`,
+		business, a.Membership.ID, input.Start, input.End, input.Suggested, input.Event, input.Assignment, digest, input.MatchReason).Scan(&sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return existing()
 	}
@@ -282,6 +267,12 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
             VALUES($1,$2,$3,$4)`, business, sessionID, candidate, i+1); err != nil {
 			return result{}, err
 		}
+	}
+	if parentID != 0 {
+		if err := mergeVerifiedReturn(ctx, tx, business, parentID, sessionID, input.End); err != nil {
+			return result{}, err
+		}
+		return result{201, map[string]int64{"session_id": sessionID}}, nil
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO push_outbox (business_id, session_id, membership_id, token)
         SELECT $1,$2,m.id,t.token

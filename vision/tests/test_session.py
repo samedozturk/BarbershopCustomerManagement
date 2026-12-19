@@ -83,7 +83,6 @@ class SessionTests(unittest.TestCase):
                                            self.epoch + timedelta(seconds=44+delay), identity=answer)
                 self.assertEqual(event.event_id, first)
                 self.assertEqual(event.ended_at, self.epoch + timedelta(seconds=32))
-                self.assertEqual(event.review, answer is None)
                 self.observe(Observation.OCCUPIED, 70 if answer is None else 50)
                 if answer is not None:
                     self.feed(Observation.OCCUPIED, 51, 69)

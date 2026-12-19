@@ -409,7 +409,7 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
         const body = isGuest ? { create_guest: true } : isNew ? { new_customer: { name: name.trim(), phone: phone || null } } : { customer_id: selected.customer_id };
         const path = session ? '/service-sessions/' + session.session_id + '/confirm' : '/visits';
         try {
-          const result = await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids } });
+          const result = await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids, ...(session && { session_revision: session.session_revision ?? 0 }) } });
           const message = session && isGuest && result?.face_saved === false
             ? 'Ziyaret kaydedildi. Sonraki eşleşme için müşteri kartından yüz kaydı alabilirsin.'
             : session ? 'Hizmet oturumu onaylandı.' : 'Ziyaret kaydedildi.';
@@ -507,9 +507,9 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
     <Title>Bekleyen oturumlar</Title>
     <Label muted>Sana atanan oturumlar</Label>
     {notifiedSessionID && list.data && !list.loading && !notifiedSession && !openedNotification.current
-      ? <Banner message="Oturum artık bekleyen listesinde yok." /> : null}
+      ? <Banner message="Oturum şu anda onaya açık değil." /> : null}
     <Banner message={message} />
-    {conflict && <Banner tone="warning" message="Oturum başka bir işlemde sonuçlandı." />}
+    {conflict && <Banner tone="warning" message="Oturum güncellendi. Listeyi yenileyip tekrar incele." />}
     <ActionFeedback action={action} checkTitle="Bekleyen oturumları kontrol et" onCheck={() => {
       action.clearError();
       refreshWorkspace();
@@ -517,38 +517,26 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
     <Result load={list} empty="Onay bekleyen oturum yok.">{data => data.map(session => <Box key={session.session_id}>
       <Label bold>{sessionMatchLabel(session)}</Label>
       <Label muted numeric>{time(session.started_at)} – {time(session.ended_at)}</Label>
-      {session.boundary_review === 'review' ? <Section title="Aynı müşteri devam mı etti?">
-        {data.filter(item => item.session_id === session.previous_session_id).map(item =>
-          <Label key={item.session_id} muted>Önceki aralık · {time(item.started_at)} – {time(item.ended_at)}</Label>)}
-        <Row>{[['same','Aynı müşteri'],['different','Farklı müşteri']].map(([decision, title]) =>
-          <Button key={decision} title={title} disabled={action.busy || action.uncertain || list.loading}
-            onPress={() => action.run(async () => {
-              await api(prefix + '/service-sessions/' + session.session_id + '/resolve-boundary', { method: 'POST', body: { decision } });
-              refreshWorkspace();
-            })} />)}</Row>
-      </Section> : session.boundary_review === 'return_waiting' ?
-        <Label muted>Müşteri geri dönmüş olabilir. Yeni aralık tamamlanınca inceleyebilirsin.</Label>
-        : session.boundary_review === 'waiting' ?
-        <Label muted>Bağlı oturumun incelemesi bekleniyor.</Label> : <Row>
+      <Row>
         <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
         <Button title="Bu sen misin?" disabled={action.busy || action.uncertain || list.loading}
           onPress={() => confirm('Bu sen misin?', 'Evet, benim seçilirse oturum reddedilir ve kendi yüzünü kaydetme ekranı açılır.',
             () => action.run(async () => {
-              await api(prefix + '/service-sessions/' + session.session_id + '/dismiss', { method: 'POST' });
+              await api(prefix + '/service-sessions/' + session.session_id + '/dismiss?session_revision=' + (session.session_revision ?? 0), { method: 'POST' });
               refreshWorkspace();
               go('employee-face');
             }), { confirmTitle: 'Evet, benim' })} />
         <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
           try {
-            await api(prefix + '/service-sessions/' + session.session_id + '/dismiss', { method: 'POST' });
+            await api(prefix + '/service-sessions/' + session.session_id + '/dismiss?session_revision=' + (session.session_revision ?? 0), { method: 'POST' });
           } catch (error) {
-            if (error.status === 409) throw new Error('Oturum başka bir işlemde sonuçlandı.');
+            if (error.status === 409) throw new Error('Oturum güncellendi. Listeyi yenileyip tekrar incele.');
             throw error;
           } finally {
             refreshWorkspace();
           }
         }))} />
-      </Row>}
+      </Row>
     </Box>)}</Result>
   </Screen>;
 }

@@ -241,16 +241,13 @@ func TestCameraWorkerFlow(t *testing.T) {
 	link := fmt.Sprintf(`,"previous_event_id":%q,"candidate_customer_ids":[%v]`, firstID, customer)
 	nextBody := makeEvent(nextID, t1, t2, link)
 	diagnostic := makeEvent("c17994c5-b38a-4a1a-99f3-645003f5b83f", t0, t1, `,"match_reason":"match_unavailable"`)
-	worker("POST", "/v1/sessions", nextBody, 503)
-	first := worker("POST", "/v1/sessions", makeEvent(firstID, t0, t1, `,"awaits_next":true`), 201)["session_id"]
 	next := worker("POST", "/v1/sessions", nextBody, 201)["session_id"]
+	first := worker("POST", "/v1/sessions", makeEvent(firstID, t0, t1, `,"awaits_next":true`), 201)["session_id"]
+	worker("POST", "/v1/sessions", nextBody, 200)
 	firstPath := fmt.Sprintf("%s/service-sessions/%v", prefix, first)
 	nextPath := fmt.Sprintf("%s/service-sessions/%v", prefix, next)
 	guestBody := fmt.Sprintf(`{"create_guest":true,"service_ids":[%v]}`, service)
-	call("POST", firstPath+"/confirm", clerk, guestBody, 409)
-	call("POST", nextPath+"/confirm", clerk, guestBody, 409)
-	call("POST", nextPath+"/resolve-boundary", owner, `{"decision":"same"}`, 404)
-	call("POST", nextPath+"/resolve-boundary", clerk, `{"decision":"same"}`, 204)
+	call("POST", nextPath+"/dismiss", clerk, "", 204)
 	visit := call("POST", firstPath+"/confirm", clerk, guestBody, 201)["visit_id"]
 	call("POST", firstPath+"/confirm", clerk, guestBody, 409)
 	var guest int64
@@ -384,9 +381,32 @@ func TestCameraWorkerFlow(t *testing.T) {
 	worker("POST", holdPath, holdBody, 200)
 	worker("POST", holdPath, holdBody, 200)
 	call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, firstBreakID), clerk, guestBody, 409)
-	secondBreakID := worker("POST", "/v1/sessions", makeEvent(secondBreak, timestamp(-26*time.Second), timestamp(-time.Second), fmt.Sprintf(`,"previous_event_id":%q`, firstBreak)), 201)["session_id"]
-	call("POST", fmt.Sprintf("%s/service-sessions/%v/resolve-boundary", prefix, secondBreakID), clerk, `{"decision":"same"}`, 204)
-	call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, firstBreakID), clerk, guestBody, 201)
+	breakReturnBody := makeEvent(secondBreak, timestamp(-26*time.Second), timestamp(-time.Second), fmt.Sprintf(`,"previous_event_id":%q`, firstBreak))
+	secondBreakID := worker("POST", "/v1/sessions", breakReturnBody, 201)["session_id"]
+	if worker("POST", "/v1/sessions", breakReturnBody, 200)["session_id"] != secondBreakID {
+		t.Fatal("duplicate delivery changed the event ID mapping")
+	}
+	var combinedEnd time.Time
+	var revision int
+	if err := db.QueryRow(t.Context(), `SELECT p.ended_at,p.revision FROM service_sessions p JOIN service_sessions c
+        ON c.business_id=p.business_id AND c.merged_into_session_id=p.id
+        WHERE p.business_id=$1 AND p.id=$2 AND c.id=$3 AND p.status='pending' AND c.status='merged'
+            AND c.reviewed_by_membership_id IS NULL`, business, int64(firstBreakID.(float64)), int64(secondBreakID.(float64))).
+		Scan(&combinedEnd, &revision); err != nil || revision != 1 || combinedEnd.Sub(clock.Add(-time.Second)).Abs() > time.Microsecond {
+		t.Fatalf("return did not merge automatically: %v, revision %d, %v", combinedEnd, revision, err)
+	}
+	firstBreakPath := fmt.Sprintf("%s/service-sessions/%v", prefix, firstBreakID)
+	call("POST", firstBreakPath+"/confirm", clerk, guestBody, 409)
+	call("POST", firstBreakPath+"/dismiss", clerk, "", 409)
+	call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, secondBreakID), clerk, guestBody, 409)
+	worker("POST", fmt.Sprintf("/v1/sessions/%v/samples", secondBreakID),
+		fmt.Sprintf(`{"event_id":%q,"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embeddings":%s}`,
+			secondBreak, assignment["assignment_id"], rawSamples), 200)
+	mergedGuest := fmt.Sprintf(`{"create_guest":true,"service_ids":[%v],"session_revision":1}`, service)
+	if call("POST", firstBreakPath+"/confirm", clerk, mergedGuest, 201)["face_saved"] != true {
+		t.Fatal("merged session did not receive its final interval samples")
+	}
+	call("POST", firstBreakPath+"/confirm", clerk, mergedGuest, 409)
 	worker("POST", holdPath, holdBody, 409)
 	invitePath := fmt.Sprintf("%s/employees/%d/face-enrollment-request", prefix, membership)
 	ownInvitePath := prefix + "/employees/me/face-enrollment-request"

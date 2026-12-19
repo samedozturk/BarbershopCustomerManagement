@@ -1,6 +1,6 @@
 # BarbershopCustomerManagement — Güncel TODO
 
-> Tamamlanan maddeleri silme. Her aşamada ilgili testleri çalıştır, yalnız doğrulanan işi `[x]` yap ve kanıtını aynı commit içinde yaz. Kısmen tamamlanan işi böl. Fiziksel cihaz ve üretim kontrollerini gerçekten yapılana kadar açık tut. Yeni kamera davranışında §3 önceliklidir.
+> Tamamlanan maddeleri silme. Her aşamada ilgili testleri çalıştır, yalnız doğrulanan işi `[x]` yap ve kanıtını aynı commit içinde yaz. Kısmen tamamlanan işi böl. Fiziksel cihaz ve üretim kontrollerini gerçekten yapılana kadar açık tut. Mola, birleştirme ve onayda §4 önceliklidir. §1 ve §3’te işaretlenmiş manuel inceleme adımları önceki sürümü belgeler.
 
 ## Uygulama ve doğrulama kaydı
 
@@ -112,7 +112,7 @@ Aşağıdaki mobil yolların öneki `/api/businesses/{businessID}`. Mevcut oturu
 
 Bu bölüm §1’deki mevcut akışın üzerine uygulanacak. §2 bağımsızdır. Sıra A → B → C → D → E → F → G. Önce alıcı API ve eski istemci uyumluluğunu hazırla, sonra yeni mobil sürümü, en son yeni worker davranışını aç. Her aşamanın sonunda kodu, testleri ve güncellenen kutuları birlikte commit et. Push ayrı bir işlemdir.
 
-**Örnek akış** — Ahmet 25 saniye koltukta kalır. Sistem bir oturum başlatır. Berber öne eğildiğinde Ahmet'in izi değişmez. Ahmet telefona çıktığında ilk boş anı kaydedilir. Kısa moladan doğrulanarak dönerse aynı olay sürer. Daha uzun molada bekleyen kayıtla ilişki C adımında incelenir. Ferhat gelirse Ahmet'in yüzü, adayları ve başlangıç zamanı Ferhat'a taşınmaz. Ziyaret ve gelir yalnız berber onayında oluşur. Müşteri fotoğrafı saklama veya gösterme.
+**Örnek akış** — Ahmet 25 saniye koltukta kalır. Sistem bir oturum başlatır. Berber öne eğildiğinde Ahmet'in izi değişmez. Ahmet telefona çıktığında ilk boş anı kaydedilir. Kısa moladan doğrulanarak dönerse aynı olay sürer. Uzun molada §4 koşulları sağlanırsa sistem aralıkları kendisi birleştirir. Ferhat gelirse Ahmet'in yüzü, adayları ve başlangıç zamanı Ferhat'a taşınmaz. Ziyaret ve gelir yalnız berber onayında oluşur. Müşteri fotoğrafı saklama veya gösterme.
 
 **Uygulama kaydı**
 - [x] Kısa örtülmede boş koltuk sayacı duraklatılıyor. İz değişince başlangıç sayacı ve kimlik oyları yenileniyor. 44. saniyede dönüp sonradan doğrulanma senaryosu test edildi (`212b069`).
@@ -142,10 +142,10 @@ Bu bölüm §1’deki mevcut akışın üzerine uygulanacak. §2 bağımsızdır
 ### C. Telefon molası ve kişi değişimi
 
 - [ ] `vision/identity.py` içinde ilk tutarlı 3 örneği sabitle. Saniyede en çok bir farklı kaliteli kareden, aynı modelle, §1.3’teki medyan uzaklık ve son 5 ölçümde 3 tutarlı oy kuralıyla karşılaştır. Dönüş oyları ayrı olsun. Kimlik bilinmiyorsa varsayılan değer AYNI olmasın. Müşteri veritabanında profil bulunması şart değildir.
-- [ ] İlk güvenilir boş anında eski zamanları, öneriyi ve referansı dondur. İlk 45 saniye dolmadan başlayan dönüşü ilk görünme anına göre değerlendir. 44. saniyede dönüp 47. saniyede doğrulanırsa aynı olay devam eder. FARKLI ve 5 saniye sabitse eski olayı ilk boş anında bitir. Yeni kişinin 25 saniyesini kendi ilk anından say. Belirsiz kişi 25 saniye kalırsa §1.3 sınır incelemesini kullan. Kısa geçişte eski saati ileri taşıma.
+- [ ] İlk güvenilir boş anında eski zamanları, öneriyi ve referansı dondur. İlk 45 saniye dolmadan başlayan dönüşü ilk görünme anına göre değerlendir. 44. saniyede dönüp 47. saniyede doğrulanırsa aynı olay devam eder. FARKLI ve 5 saniye sabitse eski olayı ilk boş anında bitir. Yeni kişinin 25 saniyesini kendi ilk anından say. Belirsiz kişi 25 saniye kalırsa §4 uyarınca bağımsız oturum oluştur. Kısa geçişte eski saati ileri taşıma.
 - [x] **Uzun mola için önerilen başlangıç sınırı 5 dakika.** 45 saniye boşlukta mevcut oturumu bekleyene teslim et ve bildirimi geciktirme. İlk boş andan itibaren 300. saniye dahil yalnız son uygun olayın referansını RAM'de tut. Pencereyi dönüşün ilk güvenilir karesine göre ölç. Süre dolmadan başlayan tek adaya doğrulamayı tamamlaması için en fazla 30 saniye ek süre ver. İşletme, kamera, atama sürümü ve model aynı olmalı. Arada farklı müşteri, atama değişikliği, onay, ret, süreç kaybı veya süre aşımı varsa bağlantı kurma. Kontrolü Go'da da tekrarla. Kalıcı yüz kaydı bulunmayan misafir de aynı kurala tabi.
 - [x] 45–300 saniye arasında dönen kişiyi yeni izde doğrula. En az 25 saniye kararlıysa ve AYNI sonucu varsa özel socket üzerinden `POST /v1/sessions/{event}/hold-return` ile önceki olay ve yeni olay UUID’lerini, ilk dönüş zamanını ve atama sürümünü ilet. Go, önceki satırı kilitleyip pending, atama, üye, zaman, araya başka olay girmemesi ve açık sınır bulunmamasını kontrol etsin. Aynı istek tekrarı başarı, başka bağ veya sonuçlanmış kayıt 409. 409'da yeni aralığı bağımsız tut. Kimlik belirsizse otomatik bağlama yapma.
-- [ ] Kabul edilen bağı §1.3’ün waiting/review mekanizmasıyla sakla. Gerekirse sıradaki migration ile beklenen ikinci UUID ve kilit son kullanma zamanı ekle. Beklerken mobilde “Müşteri geri dönmüş olabilir” göster, ilk kaydı doğrudan onaylatma. 30 saniyede bir yenilenen 120 saniyelik kilit kullan. İptalde hemen, worker kaybında süre dolunca serbest bırak. Bu kısa kilit yalnız uzun mola içindir. İlk teslimin hash'ini değiştirme.
+- [ ] Doğrulanmış uzun dönüşte 024 migration ile eklenen geçici kilidi §4 uyarınca kullan. Kilitliyken kaydı onay listesinden ve sayacından çıkar. 30 saniyede bir yenilenen 120 saniyelik kilit kullan. İptalde hemen, worker kaybında süre dolunca serbest bırak. Bu kısa kilit yalnız uzun mola içindir. İlk teslimin hash'ini değiştirme.
 - [x] İkinci aralık bitince `previous_event_id` ile teslim et. Go bağ hâlâ geçerliyse iki satırı review yapıp “Aynı müşteri devam mı etti?” sorusunu açsın. Aynıysa tek onay, farklıysa iki bağımsız onay. Süresi geçmiş veya yarışta sonuçlanmış ilk kaydı değiştirme, ikinci hizmeti kaybetme. Çevrimdışıyken bağ kurulamıyorsa bağımsız teslim et. Hiçbir otomatik işlem onaylı ziyareti yeniden açmasın.
 - [ ] 30/44/45/90/300/301 saniyede dönüş, misafir, araya giren Ferhat, eski olay onaylanmışken dönüş, ters teslim sırası, API kesintisi, kilit süresi ve eşzamanlı onay testleri geçince **commit** `feat(sessions): review verified returns after a longer break`.
 
@@ -160,7 +160,7 @@ Bu bölüm §1’deki mevcut akışın üzerine uygulanacak. §2 bağımsızdır
 
 ### E. Doğru berbere tek bildirim
 
-- [ ] `backend/internal/vision/worker.go` içinde yeni bekleyen oturumla aynı transaction'da bildirim kuyruğuna iş ekle. `backend/internal/notifications` içindeki mevcut Expo göndericisini kullan. Önce mevcut tablo kısıtlarını incele. Mevcut kuyruğa işletme kapsamlı oturum dış anahtarı ekle. Her iş yalnız haftalık tahmin ya da oturum türünde olsun. İşletme, oturum, atanmış üyelik ve bildirim türü birlikte benzersiz olsun. Aynı olayın tekrarı yeni iş üretmesin. Önceki olay waiting ise ikinci aralık geldiğinde çift bildirim yerine tek inceleme bildirimi gönder.
+- [ ] `backend/internal/vision/worker.go` içinde yeni bekleyen oturumla aynı transaction'da bildirim kuyruğuna iş ekle. `backend/internal/notifications` içindeki mevcut Expo göndericisini kullan. Önce mevcut tablo kısıtlarını incele. Mevcut kuyruğa işletme kapsamlı oturum dış anahtarı ekle. Her iş yalnız haftalık tahmin ya da oturum türünde olsun. İşletme, oturum, atanmış üyelik ve bildirim türü birlikte benzersiz olsun. Aynı olayın tekrarı yeni iş üretmesin. Birleşen aralıklarda §4 bildirim kurallarını uygula.
 - [ ] Hedefi oturumun `assigned_membership_id` alanından bul. Gönderimden hemen önce aktif üyeliği, token sahibini, işletmeyi ve bekleyen durumu yeniden doğrula. Sonradan kameraya atanan kişiye eski olayı gönderme. Gönderimi API isteğinden ayır. İşleri kısa kilitlerle al, başarısız geçici teslimleri 30 sn, 2 dk ve 10 dk sonra tekrar dene. Geçersiz tokenı devre dışı bırak. Expo'nun kabul ettiği gönderimi körlemesine tekrarlama. Dış sağlayıcıda kesin tek teslim garantisi varsayma.
 - [ ] `mobile/src/push.js` içinde yalnız patronla sınırlı cihaz kaydını aktif çalışanlara genişlet. Haftalık tahminlerin patron yetkisini değiştirme. Çıkışta veya hesap değişiminde eski bağlantıyı kaldır. Bildirim metni “Yeni oturum onay bekliyor” olsun. Veri alanları yalnız tür, işletme ve oturum kimliği içersin. Öneri, isim, telefon veya yüz ekleme.
 - [ ] `mobile/src/workspace.js` içinde bildirime dokunulduğunda oturum açılışını bekle, işletme erişimini tekrar kontrol et, ilgili işletmenin Bekleyen oturumlar ekranını yenile ve ilgili kartı aç. Eski bildirimde “Oturum zaten sonuçlandı” göster. İzin kapalı, uygulama ön planda veya push başarısız olduğunda `dashboard.js` sayacı ve `visits.js` liste yenilemesi çalışmaya devam etsin.
@@ -170,7 +170,7 @@ Bu bölüm §1’deki mevcut akışın üzerine uygulanacak. §2 bağımsızdır
 
 - [ ] `vision/worker.py` içinde ilk 25 saniye dahil yalnız seçilen müşteri izinden kaliteli ölçüm al. §1.5’teki müşteri başına en iyi mesafe, 0,55 üst sınır, 0,10 fark ve çoklu oy kurallarını koru. İlk 3 güvenilir örneği toplayan misafirle yeni oturumu, aynı model ve yetkili üyeyle uçtan uca test et. Geçici oturum referansı otomatik olarak kalıcı müşteri profili sayılmasın.
 - [x] `/v1/sessions` → Go → `GET /service-sessions` zincirine geriye uyumlu bir sonuç nedeni ekle. `strong`, `ambiguous`, `no_match`, `insufficient_samples`, `match_unavailable` değerlerini kullan. Eski olaylarda alan yoksa mevcut öneri ve aday alanlarından türet. Yetki nedeniyle elenen adayı isim veya gerekçeyle ifşa etme. Model hatasını “geçmiş müşteri yok” şeklinde sunma. Aynı içerik tekrarı ve eski hash için test ekle.
-- [ ] Önce sınır incelemesini çöz. Sonra `mobile/src/visits.js` içinde liste kartı ve onay formunda aynı sonucu kullan. Aşağıdaki üç yolu tek formda uygula. Her yolda müşteri değişince hizmetleri ve toplamı koru. Geri dönerken eski öneriyi yeniden seçme.
+- [ ] §4 uyarınca doğrudan müşteri seçimine geç. `mobile/src/visits.js` içinde liste kartı ve onay formunda aynı sonucu kullan. Aşağıdaki üç yolu tek formda uygula. Her yolda müşteri değişince hizmetleri ve toplamı koru. Geri dönerken eski öneriyi yeniden seçme.
 
 | Sonuç | Gösterilecek bilgi | Berberin işlemi |
 |---|---|---|
@@ -189,6 +189,43 @@ Bu bölüm §1’deki mevcut akışın üzerine uygulanacak. §2 bağımsızdır
 - [ ] §1.8'e ek olarak aynı kamerada iki farklı açı ve iki ışık koşulu kullan. Her koşulda en az 5 kez kısa mola, uzun mola, farklı kişi, çalışan tek başına, çalışan müşterinin önünde, arkadan geçiş ve aynada bekleme dene. Eşik ayarlarken kullandığın denemeleri kabul ölçümüne katma. Kimliksiz toplamları, yanlış birleşme/bölünme, kaçan hizmet, yanlış güçlü öneri, gereksiz inceleme, bildirim gecikmesi ve analiz hızını raporla.
 - [ ] Kabul örnekleminde işletme dışına veri, yanlış kişiye bildirim, yanlış otomatik birleşme, çalışan kaynaklı hizmet, yanlış güçlü öneri, kayıp onay veya çift gelir varsa teslimi durdur. Gerçek hizmetlerin en az %95'i bekleyen kayda ulaşsın. Yerel ağ sağlıklıyken 45 saniye dolduktan sonraki 5 saniye içinde API'de görünsün. Push gecikmesini ayrıca ölç. Hata varsa gözlem dizisini sentetik teste dönüştür, düzelt ve yeni saha örnekleriyle tekrar ölç. Tek kameranın ayırt edemediği olayları insan incelemesinde tut.
 - [ ] Saha sonuçlarını kişisel veri olmadan özetle. Yapılmayan adımı işaretleme. **Commit** `test(sessions): verify chair tracking, notifications and approvals end to end`.
+
+## 4. Mola dönüşünü otomatik çöz ve yalnız hizmet sonunda onay iste
+
+**Hedef** — Berber müşteri ve hizmetleri seçer, kaydı onaylar veya reddeder. “Aynı müşteri devam mı etti?” sorusu, ayrı birleştirme bildirimi ve ara karar adımı kaldırılacak. Oturumların birleşmesi ziyaret, müşteri veya gelir oluşturmayacak. Otomatik akış uygulandı. PostgreSQL entegrasyonu, 32 kamera testi, 21 mobil test ve Android Expo paketlemesi geçti. Gerçek kamera, cihaz bildirimi ve üretim doğrulamaları açık.
+
+### 4.1 Karar kuralları ve test verisi
+
+- [ ] Önce `vision/tests/test_session.py`, `test_panel.py` ve `backend/cmd/api/vision_test.go` içinde mevcut davranışı kaydet. Sahte saat, sentetik yüz vektörleri ve iki farklı atama kullan. Beklenen sonuçları aşağıdaki tabloya göre test et. Süreyi ilk güvenilir boş kareden dönüş izinin ilk güvenilir karesine kadar ölç.
+- [ ] `vision/identity.py` içinde §1.3 ölçütlerini kullan. Aynı modelden en az üç tutarlı referans, son beş geçerli ölçümde en az üç AYNI oyu ve sıfır FARKLI oyu iste. Her yeni izde dönüş oylarını temizle. Çalışanı, örtüşen yüzleri ve kalitesiz kareleri dışla. Kalıcı kaydı olmayan misafiri de geçici referansla doğrula. Aynı müşteri ID’si veya tek benzer kare birleşme için yetersizdir.
+
+| Durum | Otomatik karar |
+|---|---|
+| 45 saniyeden önce döner, AYNI doğrulanır | İlk olay kimliği ve başlangıçla devam et. 44. saniyede gelip 47’de doğrulanma dahildir. |
+| FARKLI doğrulanır | §1.3’teki 5 saniye kararlılık koşuluyla eski aralığı ilk boş anında kapat. Yeni kişinin 25 saniyesini kendi ilk karesinden say. |
+| Kimlik belirsiz kalır | 25 saniyeyi tamamlayan yeni iz için bağımsız kayıt aç. Kısa geçişten ikinci hizmet üretme. Eski öneri ve örnekleri taşıma. |
+| 45–300 saniye dahil, güçlü AYNI | İlk kayıt hâlâ bekliyorsa ve §4.2 kontrolleri geçerse otomatik birleştir. 300. saniyede başlayan dönüşe doğrulama için en fazla 30 saniye tanı. |
+| 300 saniye aşılır, araya müşteri girer, atama değişir veya ilk kayıt sonuçlanır | Yeni hizmeti bağımsız işle. İlk kaydı yeniden açma. |
+
+### 4.2 Önce Go API ve veritabanını hazırla
+
+- [x] `backend/internal/vision/returns.go` içindeki özel socket çağrısını koru. `hold-return` yalnız güçlü dönüş için kullanılacak. İlk olay, dönüş UUID’si, ilk dönüş zamanı, işletme, kamera, aktif atama ve üye bilgilerini kontrol et. Başlangıç zamanını ve protokol sürümünü saklamak gerekirse son migration numarasını kontrol edip yeni migration ekle. Önceki migration dosyalarını değiştirme.
+- [x] `worker.go` içinde ikinci olay tesliminde ilk satırı `FOR UPDATE` ile kilitle. Aynı işletme, atama, üye, pending durum, geçerli 120 saniyelik kilit, beklenen UUID ve başlangıç zamanı tekrar doğrulansın. Araya başka hizmet girmediğini ve iki güçlü profil önerisinin çelişmediğini kontrol et. Tek başına `previous_event_id` otomatik birleşme yetkisi vermesin.
+- [x] `backend/internal/vision/merge_return.go` mevcut teslim transaction’ında birleştirmeyi yürütür. Eski manuel endpoint geçiş için korunur. İlk oturum ID’sini ve başlangıcını koru, bitişi ikinci aralığın sonuna taşı. İkinci olayı tekrar teslim denetimi için sakla, `merged_into_session_id` ile ilkine bağla ve onay listesinden çıkar. Otomatik işlemi berber reddi gibi kaydetme. Kilit ve bekleme alanlarını temizle. Olay hash’lerini koru. Aynı teslim aynı yanıtı dönsün, değişmiş içerik 409 versin.
+- [x] Tek geçerli güçlü öneriyi veya iki tarafın ortak güçlü önerisini koru. Erişimi tekrar denetle. Güçlü öneri yoksa erişilebilir adayları tekilleştir, en fazla üç adayı ön seçimsiz sun. Misafir kaydında yalnız tek bir tutarlı örnek kümesini kullan. İkinci olayın sonradan gelen `/samples` çağrısını doğrulanmış bağ üzerinden doğru bekleyen kayda yönlendir. Örneklerin 15 dakikalık süresini uzatma. Onaylanmış profile sonradan örnek yazma.
+- [x] Kilit süresi dolmuşsa, onay veya ret önce tamamlandıysa veya kimlik çelişirse ikinci geçerli olayı bağımsız kaydet. Yalnız ilgili dönüşün kilidini bırak. Geçici veritabanı hatasında transaction’ı geri al ve aynı olayla tekrar dene. Eski açık onay formundan gelen isteğin birleşmiş kaydı fark edilmeden onaylamasını sürüm kontrolüyle engelle. Çakışmada listeyi yenile. **Commit** `feat(sessions): merge verified returns atomically`.
+
+### 4.3 Eski kayıtlar, mobil ve bildirimler
+
+- [ ] Önce kopya veritabanında eski `waiting`, `review`, `return_waiting` ve zincir kayıtlarını test et. Geçerli dönüş kilitlerini süre sonuna kadar koru. Güçlü kanıtı bulunmayan eski bekleyen bağlantıları aynı işletme ve üye kapsamında transaction ile ayır. Her aralık kendi zamanını ve adaylarını korusun. Sonuçlanmış ve önceden birleştirilmiş kayıtları atla. İşlem ikinci kez çalıştığında sonuç aynı kalsın.
+- [x] `GET /service-sessions`, `dashboard.js` ve `visits.js` aynı onaylanabilir kayıtları saysın. Yeni mobil sürümde sınır sorusunu, iki karar düğmesini ve `resolve-boundary` çağrısını kaldır. Eski istemciler için endpoint’i geçiş boyunca koru. Bekleyen her hizmette §3.F müşteri seçimi, hizmetler, toplam, misafir, ret ve çalışan düzeltmesi erişilebilir kalsın.
+- [x] 45 saniyede mevcut bekleyen kayıt ve bildirim akışını koru. Sonradan güçlü dönüş kilidi alınırsa ilk kartı geçici olarak gizle, gönderilmemiş bildirimi beklet. Birleşme sonunda tek kartı göster. `notifications/worker.go` içinde aynı hizmet ve cihaz için daha önce kabul edilmiş bildirimi tekrar gönderme. Eski bildirime dokunulduğunda güncel kaydı getir. Kilitliyse yalnız devam durumunu göster. Ayrı kalan hizmetlerin bildirimlerini bağımsız işle. **Commit** `feat(mobile): remove session boundary prompts`.
+
+### 4.4 Worker geçişi ve kabul
+
+- [x] `vision/session.py`, `worker.py` ve `delivery.py` içinde belirsiz dönüşte yeni `awaits_next` veya `previous_event_id` üretimini durdur. Güçlü uzun dönüşte 25 saniyelik kararlılıktan sonra kilit al, 30 saniyede bir yenile. İptalde bırak. Bağlantı kesilirse ikinci olayı kalıcı kuyrukta koru. Yeniden başlatmada kaybolan kimlik kanıtını tahmin etme. Yüz verisini kuyruğa yazma.
+- [ ] İşletme, atama veya çalışan değişimi, araya Ferhat’ın girmesi, yüz örtülmesi, çelişkili öneri, misafir, 44/45/90/300/301 saniye, art arda iki mola, ters teslim, çift teslim, kilit kaybı ve eşzamanlı onay/ret senaryolarını çalıştır. Birleşmede tek bekleyen kart, ikinci onayın engellenmesi ve son onayla tek ziyaret/gelir doğrulansın. Belirsiz dönüşte iki geçerli aralık bağımsız onaylanabilsin. Hiçbir senaryoda berbere ara soru çıkmasın.
+- [ ] API sözleşmesini, OpenAPI’yi, yerel Postman koleksiyonunu ve 0004 kararını güncelle. Aşağıdaki test gruplarını, Android paketlemesini ve §3.G saha denemelerini çalıştır. Sırayla migration ve uyumlu API, eski bekleyen kayıtların dönüşümü, mobil, ardından worker sürümünü devreye al. Geri dönüşte otomatik birleşmeyi durdur, yeni kabul edilmiş olayları ve ziyaretleri koru. Kanıtları kaydet ve doğrulanan kutuları işaretle. **Commit** `test(vision): verify automatic break recovery end to end`.
 
 ## Tasarım koruma kuralı
 

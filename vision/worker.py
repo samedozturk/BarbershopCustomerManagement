@@ -105,7 +105,6 @@ class CameraTask:
         self.last_body = None
         self.pending = None
         self.pending_samples = None
-        self.previous_event = None
         self.recent_session = None
         self.return_hold = None
         self.next_renewal = 0
@@ -362,7 +361,7 @@ class CameraTask:
         held_parent = self._observe_long_return(state, face, utc, now, previous, event)
         if event:
             self.recent_session = None
-            if state is Observation.EMPTY and not held_parent and not self.previous_event and len(self.identity.reference) >= 3:
+            if state is Observation.EMPTY and len(self.identity.reference) >= 3:
                 self.recent_session = RecentSession(event, self.identity)
             self.pending_samples = None
             if len(self.identity.reference) >= 3:
@@ -394,25 +393,12 @@ class CameraTask:
                 self.pending["match_reason"] = "insufficient_samples"
             else:
                 self.pending["match_reason"] = "no_match"
-            parent = self.previous_event or held_parent
-            if parent:
-                self.pending["previous_event_id"] = parent
-            self.previous_event = event.event_id if event.review else None
-            if event.review:
-                self.pending["awaits_next"] = True
-                self.pending_samples = None
+            if held_parent:
+                self.pending["previous_event_id"] = held_parent
             if self.suggestion is None:
                 candidates = self.candidate_ids()
                 if candidates:
                     self.pending["candidate_customer_ids"] = candidates
-        if not self.machine.armed and self.previous_event:
-            event_id, self.previous_event = self.previous_event, None
-            try:
-                self.client.request("POST", f"/v1/boundaries/{event_id}/release", {
-                    "assignment_id": self.camera["assignment_id"],
-                }, business=self.business)
-            except APIError:
-                self.report("Oturum sınırı incelemeyi bekliyor")
         if previous is not None and previous != self.machine.event_id:
             self._clear_matching()
         matching = starting or (self.machine.event_id and self.machine.vacated_at is None

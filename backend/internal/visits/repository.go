@@ -23,6 +23,7 @@ type newCustomer struct {
 }
 
 type confirmInput struct {
+	Revision    int          `json:"session_revision,omitempty"`
 	CreateGuest bool         `json:"create_guest"`
 	CustomerID  *int64       `json:"customer_id"`
 	NewCustomer *newCustomer `json:"new_customer"`
@@ -43,6 +44,7 @@ type sessionCandidate struct {
 }
 
 type sessionItem struct {
+	Revision              int                `json:"session_revision"`
 	MatchReason           string             `json:"match_reason"`
 	SamplesAvailable      bool               `json:"samples_available"`
 	PreviousSessionID     *int64             `json:"previous_session_id,omitempty"`
@@ -282,7 +284,7 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		return nil, errNotMember
 	}
 	rows, err := r.db.Query(ctx, `
-		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text, p.id, COALESCE(ss.match_reason,''),
+		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text, p.id, COALESCE(ss.match_reason,''), ss.revision,
             CASE WHEN p.id IS NOT NULL THEN
                 CASE WHEN p.previous_event_id IS NULL THEN 'review' ELSE 'waiting' END
             WHEN ss.return_hold_until>now() THEN 'return_waiting'
@@ -303,7 +305,7 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
                 OR EXISTS (SELECT 1 FROM visits v WHERE v.business_id=c.business_id AND v.customer_id=c.id
                     AND v.employee_membership_id=assigned.id AND v.cancelled_at IS NULL))))
         JOIN business_memberships m ON m.business_id = ss.business_id AND m.id = ss.assigned_membership_id
-		WHERE ss.business_id = $1 AND ss.status = 'pending' AND m.user_id = $2 AND m.removed_at IS NULL
+		WHERE ss.business_id = $1 AND ss.status = 'pending' AND (ss.return_hold_until IS NULL OR ss.return_hold_until<=now()) AND m.user_id = $2 AND m.removed_at IS NULL
 		ORDER BY ss.created_at, ss.id`, businessID, userID)
 	if err != nil {
 		return nil, err
@@ -314,7 +316,7 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		var item sessionItem
 		var suggestedID *int64
 		var suggestedName *string
-		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.MatchReason, &item.BoundaryReview, &item.Candidates); err != nil {
+		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.MatchReason, &item.Revision, &item.BoundaryReview, &item.Candidates); err != nil {
 			return nil, err
 		}
 		switch {
@@ -350,18 +352,19 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	}
 	var status string
 	var blocked bool
+	var revision int
 	var endedAt time.Time
 	var suggestedID *int64
 	var workerEvent bool
-	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id, event_id IS NOT NULL, `+boundaryBlockedSQL+` FROM service_sessions ss
-		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID, &workerEvent, &blocked)
+	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id, event_id IS NOT NULL, revision, `+boundaryBlockedSQL+` FROM service_sessions ss
+		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID, &workerEvent, &revision, &blocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, errNotFound
 	}
 	if err != nil {
 		return 0, false, err
 	}
-	if status != "pending" || blocked {
+	if status != "pending" || blocked || input.Revision != revision {
 		return 0, false, errNotPending
 	}
 	var customerID int64
@@ -409,7 +412,7 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	return visitID, faceSaved, nil
 }
 
-func (r repository) dismissSession(ctx context.Context, businessID, userID, sessionID int64) error {
+func (r repository) dismissSession(ctx context.Context, businessID, userID, sessionID int64, expectedRevision int) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -425,14 +428,15 @@ func (r repository) dismissSession(ctx context.Context, businessID, userID, sess
 	}
 	var status string
 	var blocked bool
-	err = tx.QueryRow(ctx, `SELECT status, `+boundaryBlockedSQL+` FROM service_sessions ss WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &blocked)
+	var revision int
+	err = tx.QueryRow(ctx, `SELECT status, revision, `+boundaryBlockedSQL+` FROM service_sessions ss WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &revision, &blocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if status != "pending" || blocked {
+	if status != "pending" || blocked || expectedRevision != revision {
 		return errNotPending
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM service_session_candidates WHERE business_id=$1 AND session_id=$2`, businessID, sessionID); err != nil {

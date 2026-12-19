@@ -35,18 +35,21 @@ func (h handler) samples(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 		vectors = append(vectors, vector)
 	}
 	var end time.Time
-	err = tx.QueryRow(r.Context(), `SELECT s.ended_at FROM service_sessions s JOIN service_chairs c
+	var targetID int64
+	err = tx.QueryRow(r.Context(), `SELECT COALESCE(s.original_ended_at,s.ended_at),target.id FROM service_sessions s
+        JOIN service_sessions target ON target.business_id=s.business_id AND target.id=COALESCE(s.merged_into_session_id,s.id)
+        JOIN service_chairs c
 		ON c.business_id=s.business_id AND c.assignment_id=s.source_assignment_id AND c.membership_id=s.assigned_membership_id
 		JOIN business_memberships m ON m.business_id=c.business_id AND m.id=c.membership_id AND m.removed_at IS NULL
-		WHERE s.business_id=$1 AND s.id=$2 AND s.event_id=$3 AND s.source_assignment_id=$4 AND s.status='pending'
-		FOR UPDATE OF s`, business, session, input.Event, input.Assignment).Scan(&end)
+		WHERE s.business_id=$1 AND s.id=$2 AND s.event_id=$3 AND s.source_assignment_id=$4 AND target.status='pending'
+		FOR UPDATE OF target`, business, session, input.Event, input.Assignment).Scan(&end, &targetID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result{}, notFound
 	}
 	if err != nil {
 		return result{}, err
 	}
-	customers.KeepSessionFaces(business, session, input.Version, vectors, end.Add(15*time.Minute))
+	customers.KeepSessionFaces(business, targetID, input.Version, vectors, end.Add(15*time.Minute))
 	return result{200, map[string]bool{"accepted": true}}, nil
 }
 

@@ -21,27 +21,40 @@ func (h handler) holdReturn(w http.ResponseWriter, r *http.Request, tx pgx.Tx, b
 		return result{}, badInput
 	}
 	ctx := r.Context()
+	if err := lockSessionEvents(ctx, tx, business, input.Assignment); err != nil {
+		return result{}, err
+	}
 	a, err := lockAssignment(ctx, tx, business, input.Assignment)
 	if err != nil {
 		return result{}, err
 	}
+	var parentID int64
+	err = tx.QueryRow(ctx, `SELECT COALESCE(merged_into_session_id,id) FROM service_sessions
+        WHERE business_id=$1 AND event_id=$2 AND source_assignment_id=$3 AND assigned_membership_id=$4`,
+		business, event, input.Assignment, a.Membership.ID).Scan(&parentID)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return result{}, apiError{409, "return_unavailable"}
+	}
+	if err != nil {
+		return result{}, err
+	}
 	if input.Release {
-		_, err = tx.Exec(ctx, `UPDATE service_sessions SET returning_event_id=NULL,return_hold_until=NULL
-			WHERE business_id=$1 AND event_id=$2 AND source_assignment_id=$3 AND assigned_membership_id=$4
-			AND returning_event_id=$5 AND status='pending'`, business, event, input.Assignment, a.Membership.ID, input.Next)
+		_, err = tx.Exec(ctx, `UPDATE service_sessions SET returning_event_id=NULL,return_hold_until=NULL,returning_started_at=NULL
+			WHERE business_id=$1 AND id=$2 AND source_assignment_id=$3 AND assigned_membership_id=$4
+			AND returning_event_id=$5 AND status='pending'`, business, parentID, input.Assignment, a.Membership.ID, input.Next)
 		return result{200, map[string]bool{"released": err == nil}}, err
 	}
 	var id int64
-	err = tx.QueryRow(ctx, `UPDATE service_sessions s SET returning_event_id=$5,return_hold_until=now()+interval '120 seconds'
-		WHERE s.business_id=$1 AND s.event_id=$2 AND s.source_assignment_id=$3 AND s.assigned_membership_id=$4
+	err = tx.QueryRow(ctx, `UPDATE service_sessions s SET returning_event_id=$5,return_hold_until=now()+interval '120 seconds',returning_started_at=$6
+		WHERE s.business_id=$1 AND s.id=$2 AND s.source_assignment_id=$3 AND s.assigned_membership_id=$4
 		AND s.status='pending' AND NOT s.awaits_next AND s.previous_event_id IS NULL
 		AND $6::timestamptz >= s.ended_at+interval '45 seconds' AND $6::timestamptz <= s.ended_at+interval '5 minutes'
 		AND $6::timestamptz <= now()-interval '24 seconds'
-		AND ((s.returning_event_id IS NULL AND now() <= $6::timestamptz+interval '30 seconds')
-		  OR (s.returning_event_id=$5 AND s.return_hold_until>now()))
+		AND (((s.return_hold_until IS NULL OR s.return_hold_until<=now()) AND now() <= $6::timestamptz+interval '30 seconds')
+		  OR (s.returning_event_id=$5 AND s.return_hold_until>now() AND s.returning_started_at IS NOT DISTINCT FROM $6))
 		AND NOT EXISTS (SELECT 1 FROM service_sessions n WHERE n.business_id=s.business_id
 		  AND n.source_assignment_id=s.source_assignment_id AND n.started_at>=s.ended_at AND n.id<>s.id)
-		RETURNING s.id`, business, event, input.Assignment, a.Membership.ID, input.Next, input.StartedAt).Scan(&id)
+		RETURNING s.id`, business, parentID, input.Assignment, a.Membership.ID, input.Next, input.StartedAt).Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result{}, apiError{409, "return_unavailable"}
 	}

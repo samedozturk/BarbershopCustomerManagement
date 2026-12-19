@@ -21,7 +21,6 @@ class CompletedSession:
     assignment_id: str
     started_at: datetime
     ended_at: datetime
-    review: bool = False
 
 
 class ChairSession:
@@ -108,10 +107,10 @@ class ChairSession:
             if identity == "same":
                 self.vacated_at = None
             elif (identity == "different" and elapsed >= 5) or elapsed >= START_SECONDS:
-                return self._finish(self.vacated_at, review=identity != "different")
+                return self._finish(self.vacated_at)
         return None
 
-    def _finish(self, ended_at, review=False):
-        event = CompletedSession(self.event_id, self.assignment_id, self.started_at, ended_at, review)
+    def _finish(self, ended_at):
+        event = CompletedSession(self.event_id, self.assignment_id, self.started_at, ended_at)
         self.event_id = self.started_at = self.vacated_at = None
         return event
