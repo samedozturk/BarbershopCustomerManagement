@@ -299,6 +299,41 @@ func TestCameraWorkerFlow(t *testing.T) {
             WHERE v.business_id=$1 AND v.customer_id=$2`, business, matchedGuest).Scan(&visits, &revenue); err != nil || visits != 5 || revenue != "500.00" {
 		t.Fatalf("guest history should survive conversion: %d %s %v", visits, revenue, err)
 	}
+	t.Run("manual guest creation and reuse", func(t *testing.T) {
+		profiles := prefix + "/customers"
+		manual := prefix + "/visits"
+		call("POST", profiles, clerk, `{"create_guest":true,"name":"Conflict"}`, 400)
+		g := call("POST", profiles, clerk, `{"create_guest":true}`, 201)
+		id := int64(g["customer_id"].(float64))
+		if g["is_guest"] != true || g["name"] != fmt.Sprintf("Misafir #%d", id) || g["phone"] != nil {
+			t.Fatal("invalid guest profile")
+		}
+		call("PUT", fmt.Sprintf("%s/%d", profiles, id), clerk, `{"create_guest":true}`, 400)
+		results := call("GET", profiles+fmt.Sprintf("?q=Misafir%%20%%23%d&is_guest=true", id), clerk, "", 200)["items"].([]any)
+		if len(results) != 1 || results[0].(map[string]any)["customer_id"] != g["customer_id"] {
+			t.Fatal("guest not searchable")
+		}
+		check := func(wantGuests, wantVisits int, wantTotal string) {
+			t.Helper()
+			var count, n int
+			var total string
+			err := db.QueryRow(t.Context(), `SELECT count(distinct c.id),count(v.id),coalesce(sum(vs.price),0)::text
+              FROM customers c LEFT JOIN visits v ON v.business_id=c.business_id AND v.customer_id=c.id
+              LEFT JOIN visit_services vs ON vs.business_id=v.business_id AND vs.visit_id=v.id
+              WHERE c.business_id=$1 AND c.id >= $2 AND c.is_guest`, business, id).Scan(&count, &n, &total)
+			if err != nil || count != wantGuests || n != wantVisits || total != wantTotal {
+				t.Fatalf("guests=%d visits=%d total=%s err=%v", count, n, total, err)
+			}
+		}
+		check(1, 0, "0")
+		call("POST", manual, clerk, `{"create_guest":true,"service_ids":[999999999]}`, 404)
+		call("POST", manual, clerk, fmt.Sprintf(`{"create_guest":true,"customer_id":%d,"service_ids":[%v]}`, id, service), 400)
+		check(1, 0, "0")
+		call("POST", manual, clerk, fmt.Sprintf(`{"customer_id":%d,"service_ids":[%v]}`, id, service), 201)
+		check(1, 1, "100.00")
+		call("POST", manual, clerk, guestBody, 201)
+		check(2, 2, "200.00")
+	})
 	call("DELETE", fmt.Sprintf("%s/employees/%d", prefix, membership), owner, "", 204)
 	worker("POST", "/v1/sessions", event, 200)
 	worker("POST", "/v1/sessions", strings.Replace(event, "880f8d2d-7f99-4e50-8b89-19f3597bb75a", "775742a2-7aa3-4137-b890-91d74e73837b", 1), 409)

@@ -220,6 +220,10 @@ func (r repository) createSession(ctx context.Context, businessID, userID int64,
 }
 
 func resolveCustomer(ctx context.Context, tx pgx.Tx, businessID, membershipID int64, role string, input confirmInput) (int64, error) {
+	if input.CreateGuest {
+		guest, err := customers.CreateGuest(ctx, tx, businessID, membershipID)
+		return guest.ID, err
+	}
 	if input.CustomerID != nil {
 		var customerID int64
 		err := tx.QueryRow(ctx, `SELECT c.id FROM customers c WHERE c.business_id = $1 AND c.id = $2 AND c.deleted_at IS NULL
@@ -351,13 +355,7 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 		return 0, errNotPending
 	}
 	var customerID int64
-	if input.CreateGuest {
-		err = tx.QueryRow(ctx, `INSERT INTO customers (business_id,name,created_by_membership_id,is_guest)
-            VALUES ($1,'Misafir',$2,true) RETURNING id`, businessID, membershipID).Scan(&customerID)
-		if err == nil {
-			_, err = tx.Exec(ctx, `UPDATE customers SET name='Misafir #' || id WHERE business_id=$1 AND id=$2`, businessID, customerID)
-		}
-	} else if !workerEvent && input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
+	if !workerEvent && input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
 		// The inference service may link the assigned barber to a first-time customer.
 		err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE business_id = $1 AND id = $2
 			AND deleted_at IS NULL FOR SHARE`, businessID, *suggestedID).Scan(&customerID)

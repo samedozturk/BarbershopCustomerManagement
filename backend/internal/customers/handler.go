@@ -32,8 +32,9 @@ type customer struct {
 }
 
 type customerInput struct {
-	Name  string  `json:"name"`
-	Phone *string `json:"phone"`
+	CreateGuest bool    `json:"create_guest"`
+	Name        string  `json:"name"`
+	Phone       *string `json:"phone"`
 }
 
 func (h *Handler) Create() http.Handler {
@@ -96,6 +97,13 @@ func readCustomerInput(w http.ResponseWriter, r *http.Request) (customerInput, b
 		return input, false
 	}
 	input.Name = strings.TrimSpace(input.Name)
+	if input.CreateGuest {
+		if r.Method != http.MethodPost || input.Name != "" || input.Phone != nil {
+			writeError(w, http.StatusBadRequest, "guest creation requires a separate request without name or phone")
+			return input, false
+		}
+		return input, true
+	}
 	if input.Name == "" {
 		writeError(w, http.StatusBadRequest, "customer name is required")
 		return input, false

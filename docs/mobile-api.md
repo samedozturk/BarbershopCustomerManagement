@@ -38,13 +38,13 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 |---|---|---|
 | [x] | `GET /api/businesses/{businessID}/customers` | `q` ad veya telefon arar. `segment` ile filtrelenebilir. Sayfa toplamı filtreyle eşleşen kayıt sayısıdır. |
 | [x] | `GET /api/businesses/{businessID}/customers/segment-counts` | Aktif üyenin görebildiği müşterilerin güncel segment sayılarını döndürür. Rapor tarih filtresi bu dağılıma uygulanmaz. |
-| [x] | `POST /api/businesses/{businessID}/customers` | Ziyaret oluşturmadan profil ekler. `name` zorunludur, boş veya `null` telefon isteğe bağlıdır. Başarıda `201` ve müşteri profili döner. |
+| [x] | `POST /api/businesses/{businessID}/customers` | Ziyaret oluşturmadan profil ekler. Normal profilde `name` zorunlu, telefon isteğe bağlıdır. Misafir için yalnız `{"create_guest":true}` gönder. Dönen `customer_id` ile profili aç. Başarıda `201` ve müşteri profili döner. |
 | [x] | `GET /api/businesses/{businessID}/customers/{customerID}` | Müşteri detayını, segmenti ve son ziyaret bilgisini güncel veriden yükler. Silinmiş veya erişilemeyen profiller için `404` döner. |
 | [x] | `PUT /api/businesses/{businessID}/customers/{customerID}` | Üye müşterinin `name` ve `phone` bilgilerini günceller. Boş veya `null` telefon numarayı temizler. |
 | [x] | `DELETE /api/businesses/{businessID}/customers/{customerID}` | Sahip müşteri profilini anonimleştirir. Ziyaret ve gelir geçmişi korunur. |
 | [x] | `GET /api/businesses/{businessID}/customers/{customerID}/visits` | Müşteri detayında sayfalı ziyaret geçmişi. `period=YYYY` veya `period=YYYY-MM` İstanbul takviminde yıl veya ay seçer ve `total` değerini filtreler. |
 | [x] | `GET /api/businesses/{businessID}/visits` | İşletme ziyaret geçmişi. `date=YYYY-MM-DD`, İstanbul’da gün başlangıcı dahil ertesi gün hariç tek günü seçer. Geçersiz tarih `400` döndürür. `total` ve sayfalama seçili güne ve üye kapsamına göre hesaplanır. |
-| [x] | `POST /api/businesses/{businessID}/visits` | Manuel ziyaret ekle. `customer_id` veya `new_customer: {name, phone}` seçeneklerinden birini ve benzersiz `service_ids` listesi gönder. |
+| [x] | `POST /api/businesses/{businessID}/visits` | Manuel ziyaret ekle. `customer_id`, `create_guest: true` veya `new_customer: {name, phone}` seçeneklerinden birini ve benzersiz `service_ids` listesi gönder. |
 | [x] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |
 | [x] | `DELETE /api/businesses/{businessID}/visits/{visitID}` | Sahip veya kaydı giren çalışan ziyareti iptal eder. Başarılı iptalden sonra geçmişi ve özeti yenile. |
 | [ ] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Yalnızca API. Değerlendirme alanı başka bir akış için ayrıldı. Ziyareti kaydeden üye isteğe bağlı `likelihood` olarak `low`, `medium`, `high` veya `unsure` gönderebilir. |

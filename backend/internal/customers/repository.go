@@ -33,6 +33,22 @@ const VisibleCustomerSQL = `(m.role = 'owner' OR c.created_by_membership_id = m.
 var segmentSQL string
 
 func (h *Handler) create(ctx context.Context, businessID, userID int64, input customerInput) (customer, error) {
+	if input.CreateGuest {
+		tx, err := h.db.Begin(ctx)
+		if err != nil {
+			return customer{}, err
+		}
+		defer tx.Rollback(context.Background())
+		var member int64
+		if err := tx.QueryRow(ctx, `SELECT id FROM business_memberships WHERE business_id=$1 AND user_id=$2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&member); err != nil {
+			return customer{}, err
+		}
+		item, err := CreateGuest(ctx, tx, businessID, member)
+		if err != nil {
+			return customer{}, err
+		}
+		return item, tx.Commit(ctx)
+	}
 	item := customer{Segment: "insufficient"}
 	err := h.db.QueryRow(ctx, `
 		WITH member AS (
@@ -43,6 +59,17 @@ func (h *Handler) create(ctx context.Context, businessID, userID int64, input cu
 		SELECT $1, $3, NULLIF($4::text, ''), id FROM member
 		RETURNING id, name, phone, created_at::text`, businessID, userID, input.Name, input.Phone).
 		Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt)
+	return item, err
+}
+
+// CreateGuest uses the caller's locked membership and transaction.
+func CreateGuest(ctx context.Context, tx pgx.Tx, businessID, membershipID int64) (customer, error) {
+	item := customer{Segment: "insufficient", IsGuest: true}
+	err := tx.QueryRow(ctx, `INSERT INTO customers (business_id,name,created_by_membership_id,is_guest)
+        VALUES ($1,'Misafir',$2,true) RETURNING id,created_at::text`, businessID, membershipID).Scan(&item.ID, &item.CreatedAt)
+	if err == nil {
+		err = tx.QueryRow(ctx, `UPDATE customers SET name='Misafir #' || id WHERE business_id=$1 AND id=$2 RETURNING name`, businessID, item.ID).Scan(&item.Name)
+	}
 	return item, err
 }
 

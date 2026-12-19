@@ -155,13 +155,17 @@ function WorkspaceScreen({ route, navigation }) {
     navigation.push(destination, details);
   }
 
-  function complete(message, { returnToCustomers = false, transient = false } = {}) {
+  function complete(message, { customerID, returnToCustomers = false, transient = false } = {}) {
     const state = navigation.getState();
     const parent = state.routes[state.index - 1];
     if (!parent || !navigation.isFocused()) return;
     const notice = { message, conflict: message == null, revision: route.key, transient };
     const fromSessions = params.session && parent.name === 'sessions';
     if (message || fromSessions || page === 'customer-edit' || page === 'service-edit') workspace.refreshWorkspace();
+    if (page === 'customer-form' && customerID) {
+      navigation.replace('customer-detail', { customerID, notice });
+      return;
+    }
     const root = state.routes[0];
     if (message && fromSessions && root.params?.tab === 'home') {
       navigation.dispatch({ ...StackActions.popTo(root.name, { ...root.params, notice }), source: route.key, target: state.key });

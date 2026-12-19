@@ -493,7 +493,14 @@ paths:
         required: true
         content:
           application/json:
-            schema: { $ref: '#/components/schemas/CustomerInput' }
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/CustomerInput'
+                - type: object
+                  additionalProperties: false
+                  required: [create_guest]
+                  properties:
+                    create_guest: { type: boolean, enum: [true] }
       responses:
         '201':
           description: Müşteri oluşturuldu
@@ -972,7 +979,7 @@ paths:
     post:
       tags: [Visits]
       summary: Kamera kullanmadan manuel müşteri ziyareti kaydeder
-      description: Var olan müşteri veya yeni müşteri bilgisi ile en az bir aktif hizmet alır. Müşteri, ziyaret ve hizmetler tek transaction içinde oluşturulur; çalışan kimliği JWT üzerinden belirlenir.
+      description: Mevcut müşteri, yeni müşteri veya yeni misafir için en az bir aktif hizmet alır. Müşteri, ziyaret ve hizmetler tek transaction içinde oluşturulur; çalışan kimliği JWT üzerinden belirlenir.
       security: [{ bearerAuth: [] }]
       requestBody:
         required: true
@@ -1570,6 +1577,7 @@ components:
         created_at: { type: string, format: date-time }
     CustomerInput:
       type: object
+      additionalProperties: false
       required: [name]
       properties:
         name: { type: string, minLength: 1 }
@@ -1617,6 +1625,7 @@ components:
               distance: { type: number, description: Küçük değer daha yakın vektör benzerliğini gösterir }
     ServiceSessionConfirm:
       type: object
+      description: Müşteri için customer_id, new_customer veya create_guest (true) seçeneklerinden tam birini gönderin.
       required: [service_ids]
       properties:
         customer_id: { type: integer, format: int64, description: Mevcut müşteriyi seçin; new_customer ile birlikte gönderilemez }
@@ -1641,21 +1650,7 @@ components:
         ended_at: { type: string, format: date-time }
         suggested_customer_id: { type: integer, format: int64, nullable: true }
     VisitCreate:
-      type: object
-      required: [service_ids]
-      properties:
-        customer_id: { type: integer, format: int64, description: Mevcut müşteriyi seçin; new_customer ile birlikte gönderilemez }
-        new_customer:
-          type: object
-          required: [name]
-          properties:
-            name: { type: string, minLength: 1 }
-            phone: { type: string, nullable: true }
-        service_ids:
-          type: array
-          minItems: 1
-          uniqueItems: true
-          items: { type: integer, format: int64 }
+      $ref: '#/components/schemas/ServiceSessionConfirm'
     VisitHistory:
       type: object
       properties:

@@ -136,17 +136,26 @@ export function CustomerForm({ prefix, go, done }) {
   const action = useAction();
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const uncertain = action.uncertain;
-  const draft = useDraftGuard(Boolean(name || phone) && !uncertain, action.busy);
+  const [isGuest, setIsGuest] = useState(false);
+  const locked = action.busy || action.uncertain;
+  const draft = useDraftGuard(Boolean(isGuest || name || phone) && !action.uncertain, action.busy);
   return <Screen>
     <Title>Müşteri ekle</Title>
-    <CustomerNameField value={name} onChangeText={setName} editable={!action.busy && !uncertain} />
-    <PhoneField value={phone} onChangeText={setPhone} editable={!action.busy && !uncertain} />
+    <Row><Chip title="Misafir olarak kaydet" selected={isGuest} disabled={locked} onPress={() => setIsGuest(!isGuest)} /></Row>
+    {isGuest ? <Label muted>Ad ve telefon olmadan bir profil açılır. Ziyaret eklenmez.</Label> : <>
+      <CustomerNameField value={name} onChangeText={setName} editable={!locked} />
+      <PhoneField value={phone} onChangeText={setPhone} editable={!locked} />
+    </>}
     <ActionFeedback action={action} checkTitle="Müşteri listesini kontrol et" onCheck={() => go('customers')} />
     <Button primary title={action.pending ? 'Kaydediliyor…' : 'Kaydet'}
-      disabled={!name.trim() || !validPhone(phone) || action.busy || uncertain}
+      disabled={locked || (!isGuest && (!name.trim() || !validPhone(phone)))}
       onPress={() => action.run(async () => {
-        await api(prefix + '/customers', { method: 'POST', body: { name: name.trim(), phone: phone || null } });
+        const body = isGuest ? { create_guest: true } : { name: name.trim(), phone: phone || null };
+        const created = await api(prefix + '/customers', { method: 'POST', body });
+        if (isGuest) {
+          draft.finish(() => done('Misafir eklendi.', { customerID: created.customer_id, transient: true }));
+          return;
+        }
         draft.finish(() => done('Müşteri eklendi.', { transient: true }));
       })} />
   </Screen>;
@@ -417,10 +426,10 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
       {!visit && <Row>
         <Chip title="Mevcut müşteri" selected={!isNew && !isGuest} disabled={locked} onPress={() => { setIsNew(false); setIsGuest(false); }} />
         <Chip title="Yeni müşteri" selected={isNew} disabled={locked} onPress={() => { setIsNew(true); setIsGuest(false); }} />
-        {session && <Chip title="Misafir olarak kaydet" selected={isGuest} disabled={locked}
-          onPress={() => { setIsGuest(true); setIsNew(false); }} />}
+        <Chip title="Misafir olarak kaydet" selected={isGuest} disabled={locked}
+          onPress={() => { setIsGuest(true); setIsNew(false); }} />
       </Row>}
-      {isGuest ? <Label muted>{session.samples_available ? 'Yeni misafir profiline bu oturumun yüz örnekleri bağlanır.' : 'Yüz örneği bulunamadı. Kaydı daha sonra müşteri kartından alabilirsin.'}</Label> : isNew ? <>
+      {isGuest ? <Label muted>{!session ? 'Ziyaret için yeni bir misafir profili açılır.' : session.samples_available ? 'Yeni misafir profiline bu oturumun yüz örnekleri bağlanır.' : 'Yüz örneği bulunamadı. Kaydı daha sonra müşteri kartından alabilirsin.'}</Label> : isNew ? <>
         <CustomerNameField value={name} onChangeText={setName} editable={!locked} />
         <PhoneField value={phone} onChangeText={setPhone} editable={!locked} />
       </> : selected ? <Box>

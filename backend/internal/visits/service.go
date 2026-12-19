@@ -35,7 +35,7 @@ func (s service) createManualVisit(ctx context.Context, businessID, userID int64
 	if businessID < 1 || userID < 1 {
 		return 0, errNotMember
 	}
-	if err := validateRecordInput(&input, false); err != nil {
+	if err := validateRecordInput(&input); err != nil {
 		return 0, err
 	}
 	return s.repo.createManualVisit(ctx, businessID, userID, input)
@@ -70,7 +70,7 @@ func (s service) confirmSession(ctx context.Context, businessID, userID, session
 	if sessionID < 1 {
 		return 0, errInvalidInput
 	}
-	if err := validateRecordInput(&input, true); err != nil {
+	if err := validateRecordInput(&input); err != nil {
 		return 0, err
 	}
 	return s.repo.confirmSession(ctx, businessID, userID, sessionID, input)
@@ -86,14 +86,14 @@ func (s service) dismissSession(ctx context.Context, businessID, userID, session
 	return s.repo.dismissSession(ctx, businessID, userID, sessionID)
 }
 
-func validateRecordInput(input *confirmInput, allowGuest bool) error {
+func validateRecordInput(input *confirmInput) error {
 	choices := 0
 	for _, selected := range []bool{input.CustomerID != nil, input.NewCustomer != nil, input.CreateGuest} {
 		if selected {
 			choices++
 		}
 	}
-	if choices != 1 || (input.CreateGuest && !allowGuest) || len(input.Services) == 0 {
+	if choices != 1 || len(input.Services) == 0 {
 		return errInvalidInput
 	}
 	if input.CustomerID != nil && *input.CustomerID < 1 {
