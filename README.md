@@ -65,7 +65,7 @@ Push token kaydı ve müşteri telefonu çakışması örneklerini denemek için
 
 ### Mobil geliştirme için HTTPS
 
-Proje kökünde `./scripts/start.sh` çalıştır. Docker ilk çalıştırmada Cloudflare tüneli imajını indirir. Betik HTTPS üzerinden API sağlık kontrolü geçince mobil sunucu adresini yazar.
+Proje kökünde `./scripts/start.sh` çalıştır. Docker ilk çalıştırmada Cloudflare tüneli imajını indirir. Tünel Cloudflare’a bağlanınca betik mobil sunucu adresini yazar. Bilgisayardan HTTPS sağlık kontrolü geçmezse tünel açık kalır ve betik adresi telefondan denemen için uyarı verir.
 
 Çıkan `https://…trycloudflare.com` adresini mobil uygulamadaki **Sunucu adresi** alanına gir. Her başlatmada adres değişebilir. Tünel açıkken API internetten erişilebilir. Sunumda test verileri kullan. Tünel sorunlarında `docker compose logs mobile-tunnel` çıktısını kontrol et.
 

@@ -74,8 +74,8 @@ fi
 
 if [[ ! -x vision/.venv/bin/python || ! -s vision/models/yolox_tiny.onnx ||
       ! -s vision/models/yunet.onnx || ! -s vision/models/sface.onnx ]]; then
-    printf 'Kamera servisi kuruluyor. İlk kurulum internet bağlantısı gerektirir.\n'
-    ./scripts/setup-vision.sh
+    ./scripts/setup-vision.sh >"$runtime/vision-setup.log" 2>&1 ||
+        fail 'Kamera servisi kurulamadı. Ayrıntılar: .run/vision-setup.log'
 fi
 
 if [[ ! -x frontend/node_modules/.bin/vite ]]; then
@@ -104,18 +104,18 @@ stop_legacy_listener() {
     [[ -z $(ss -Hltn "sport = :$port") ]] || fail "$port portu başka bir süreç tarafından kullanılıyor."
 }
 
-docker compose stop mobile-tunnel >/dev/null || fail 'Önceki mobil HTTPS tüneli durdurulamadı.'
+docker compose stop mobile-tunnel >"$runtime/mobile-tunnel-stop.log" 2>&1 || fail 'Önceki mobil HTTPS tüneli durdurulamadı.'
 stop_application || fail 'Önceki uygulama süreci durdurulamadı.'
 stop_legacy_listener 8080 backend
 stop_legacy_listener 5173 frontend
 
 docker compose up -d --wait db >/dev/null 2>&1 ||
     fail 'PostgreSQL başlatılamadı. Ayrıntı: docker compose logs db'
-if ! migration_output=$(./scripts/migrate.sh); then
+if ! migration_output=$(./scripts/migrate.sh 2>&1); then
     printf '%s\n' "$migration_output" >&2
     fail 'Migration işlemi tamamlanamadı.'
 fi
-[[ -z "$migration_output" ]] || printf '%s\n' "$migration_output"
+printf '%s\n' "$migration_output" > "$runtime/migrations.log"
 mv -f -- "$runtime/api.next" "$runtime/api"
 
 cleanup_on_error() {
@@ -174,40 +174,64 @@ for ((i=0; i<80; i++)); do
     sleep 0.1
 done
 grep -q 'vision_ready' "$runtime/vision.log" || fail 'Kamera servisi yanıt vermedi. .run/vision.log dosyasını kontrol et.'
-printf 'Kamera servisi hazır.\n'
+camera_url=''
 if grep -q 'vision_panel http' "$runtime/vision.log"; then
-    wait_ready "Kamera testi" "$vision_pid" http://127.0.0.1:8765/
-    printf 'Kamera testi   http://127.0.0.1:8765\n'
+    camera_url=http://127.0.0.1:8765
+    wait_ready "Kamera testi" "$vision_pid" "$camera_url/"
 elif grep -q 'vision_panel_unavailable' "$runtime/vision.log"; then
     printf 'Kamera test paneli açılamadı. 8765 portunu kontrol et.\n' >&2
 fi
-printf 'Backend   http://localhost:8080\nFrontend  http://localhost:5173\nSwagger   http://localhost:8080/swagger/\nPostgreSQL %s\n' "$(docker compose port db 5432)"
 
 start_mobile_tunnel() {
-    local log="$runtime/mobile-tunnel.log" url deadline
-    printf 'Mobil HTTPS tüneli başlatılıyor. İlk çalıştırmada Docker imajı indirilir.\n'
-    if docker compose up -d --force-recreate --no-deps mobile-tunnel; then
-        deadline=$((SECONDS + 30))
-        while (( SECONDS < deadline )); do
-            docker compose logs --no-color mobile-tunnel >"$log" 2>&1
-            url=$(grep -Eom1 'https://[a-z0-9-]+\.trycloudflare\.com([[:space:]]|$)' "$log" || true)
-            url=${url%%[[:space:]]*}
-            if [[ -n "$url" ]] && curl -fsS --max-time 2 "$url/api/health" >/dev/null 2>&1; then
-                printf 'Mobil uygulama → Sunucu adresi   %s\n' "$url"
+    local log="$runtime/mobile-tunnel.log" url='' deadline attempt reason
+    if ! docker compose up -d --force-recreate --no-deps mobile-tunnel >"$runtime/mobile-tunnel-start.log" 2>&1; then
+        printf 'Mobil HTTPS tüneli başlatılamadı. Ayrıntılar: .run/mobile-tunnel-start.log\n' >&2
+        return 1
+    fi
+
+    deadline=$((SECONDS + 45))
+    while (( SECONDS < deadline )); do
+        docker compose logs --no-color mobile-tunnel >"$log" 2>&1
+        # Cloudflared prints its generated URL on a boxed line. Its API URL can also appear in errors.
+        url=$(sed -nE 's/^.*\|[[:space:]]+(https:\/\/[a-z0-9-]+[.]trycloudflare[.]com)[[:space:]]+\|[[:space:]]*$/\1/p' "$log")
+        url=${url%%$'\n'*}
+        [[ -n $(docker compose ps --status running -q mobile-tunnel) ]] || break
+        if [[ -n "$url" ]] && grep -q 'INF Registered tunnel connection' "$log"; then
+            for ((attempt=1; attempt<=3; attempt++)); do
+                if curl -fsS --max-time 3 "$url/api/health" >/dev/null 2>"$runtime/mobile-tunnel-health.log"; then
+                    printf '%s\n' "$url"
+                    return 0
+                fi
+                (( attempt == 3 )) || sleep 1
+            done
+            if [[ -n $(docker compose ps --status running -q mobile-tunnel) ]]; then
+                printf 'Mobil HTTPS bu bilgisayardan doğrulanamadı. Tünel açık, adresi telefondan dene. Ayrıntılar: .run/mobile-tunnel-health.log\n' >&2
+                printf '%s\n' "$url"
                 return 0
             fi
-            [[ -n $(docker compose ps --status running -q mobile-tunnel) ]] || break
-            sleep 0.5
-        done
-        if ! docker compose stop mobile-tunnel; then
-            printf 'Mobil HTTPS tüneli durdurulamadı. ./scripts/start.sh stop komutunu çalıştır.\n' >&2
+            break
         fi
+        sleep 0.5
+    done
+
+    if [[ -z "$url" ]]; then
+        reason='Cloudflare bir HTTPS adresi vermedi. Ayrıntılar: .run/mobile-tunnel.log'
+    else
+        reason='Cloudflare HTTPS adresi verdi ancak tünel bağlantısı hazır kalmadı. Ayrıntılar: .run/mobile-tunnel.log'
     fi
-    printf 'Mobil HTTPS tüneli hazır olmadı. Yerel uygulama çalışıyor. Ayrıntılar için docker compose logs mobile-tunnel çalıştır.\n' >&2
+    if ! docker compose stop mobile-tunnel >"$runtime/mobile-tunnel-stop.log" 2>&1; then
+        printf 'Mobil HTTPS tüneli durdurulamadı. ./scripts/start.sh stop komutunu çalıştır.\n' >&2
+    fi
+    printf '%s\n' "$reason" >&2
     return 1
 }
 
-if ! start_mobile_tunnel; then
+mobile_failed=0
+mobile_url=$(start_mobile_tunnel) || mobile_failed=1
+[[ -z "$mobile_url" ]] || printf 'Mobil       %s\n' "$mobile_url"
+printf 'Frontend    http://localhost:5173\nBackend     http://localhost:8080\nSwagger     http://localhost:8080/swagger/\n'
+[[ -z "$camera_url" ]] || printf 'Kamera testi %s\n' "$camera_url"
+if (( mobile_failed )); then
     trap - EXIT
     exit 1
 fi
