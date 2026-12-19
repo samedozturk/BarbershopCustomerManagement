@@ -16,15 +16,27 @@ fi
 
 migration_names=()
 migration_checksums=()
+migration_wrapped=()
 for file in backend/migrations/*.sql; do
     name=${file##*/}
-    if [[ ! "$name" =~ ^[0-9]{3}_[a-z0-9_]+\.sql$ ||
-          "$(head -n 1 "$file")" != 'BEGIN;' || "$(tail -n 1 "$file")" != 'COMMIT;' ]]; then
+    wrapped=0
+    if [[ $(head -n 1 "$file") == 'BEGIN;' && $(tail -n 1 "$file") == 'COMMIT;' ]]; then
+        wrapped=1
+    fi
+    # These migrations were shipped without delimiters. Keep their recorded checksums.
+    case "$name" in
+        022_session_match_reason.sql|023_session_push_notifications.sql|024_session_return_holds.sql|025_employee_faces.sql|027_employee_phone_scan.sql)
+            legacy_unwrapped=1 ;;
+        *) legacy_unwrapped=0 ;;
+    esac
+    if [[ ! "$name" =~ ^[0-9]{3}_[a-z0-9_]+\.sql$ ]] ||
+       (( ! wrapped && ! legacy_unwrapped )); then
         printf 'Migration adı veya işlem sınırları geçersiz: %s\n' "$name" >&2
         exit 1
     fi
     checksum=$(sha256sum < "$file")
     migration_names+=("$name")
+    migration_wrapped+=("$wrapped")
     migration_checksums+=("${checksum%% *}")
 done
 
@@ -66,7 +78,11 @@ DO \$\$ BEGIN RAISE EXCEPTION 'Uygulanmış migration dosyası değişmiş: $nam
 BEGIN;
 SQL
         # Keep each migration and its tracking row in the same transaction.
-        sed '1d;$d' "backend/migrations/$name"
+        if (( migration_wrapped[i] )); then
+            sed '1d;$d' "backend/migrations/$name"
+        else
+            cat "backend/migrations/$name"
+        fi
         printf "\nINSERT INTO public.schema_migrations (filename, checksum) VALUES ('%s', '%s');\nCOMMIT;\n" "$name" "$checksum"
         printf '%s\n' '\endif'
     done
