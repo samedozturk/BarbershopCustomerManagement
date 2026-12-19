@@ -1,3 +1,4 @@
+import { quickApproval } from './chair-status';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -272,6 +273,7 @@ const visitDayLabel = new Intl.DateTimeFormat('tr-TR', {
 });
 
 function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, header, shortcut, date, period, refreshKey = 0 }) {
+  const palette = useContext(Theme);
   const [pagination, setPagination] = useState({ page: 1, previous: [] });
   const list = useLoad(visitHistoryPath(path, { page: pagination.page, date, period }), refreshKey);
   useAutoRefresh(list);
@@ -288,14 +290,21 @@ function PaginatedVisitList({ prefix, path, go, profile, refreshWorkspace, heade
     {visits.map((visit, index) => {
       const day = visitTime(visit.visited_at).slice(0, 10);
       const previousDay = index ? visitTime(visits[index - 1].visited_at).slice(0, 10) : null;
+      const card = <VisitCard {...{ visit, prefix, profile, go }} removed={() => {
+        refresh();
+        refreshWorkspace();
+      }} />;
       return <React.Fragment key={visit.visit_id}>
         {day !== previousDay && <Label bold accessibilityRole="header">
           {day === currentDay ? 'Bugün' : day === yesterday ? 'Dün' : day ? visitDayLabel.format(new Date(day + 'T00:00:00Z')) : 'Tarih belirtilmemiş'}
         </Label>}
-        <VisitCard {...{ visit, prefix, profile, go }} removed={() => {
-          refresh();
-          refreshWorkspace();
-        }} />
+        {profile ? <View style={{ flexDirection: 'row', gap: space.sm }}>
+          <View accessible={false} style={{ alignItems: 'center', paddingTop: space.lg }}>
+            <View style={{ width: 12, height: 12, borderRadius: 6, backgroundColor: palette.accent }} />
+            <View style={{ width: 2, flex: 1, backgroundColor: palette.border }} />
+          </View>
+          <View style={{ flex: 1 }}>{card}</View>
+        </View> : card}
       </React.Fragment>;
     })}
     <Result load={list} empty={visits.length ? undefined : date ? 'Seçilen günde ziyaret kaydı yok.' : period ? 'Seçilen dönemde ziyaret kaydı yok.' : 'Henüz ziyaret kaydı yok.'}>{data =>
@@ -324,11 +333,11 @@ function VisitCard({ visit, prefix, profile, go, removed }) {
       accessibilityHint={expanded ? 'Ziyaret ayrıntılarını kapatır' : 'Tüm hizmetleri ve ziyaret ayrıntılarını açar'}
       onPress={() => setExpanded(value => !value)} style={visitCardStyles.content}>
       <View style={visitCardStyles.line}>
-        <Label bold numberOfLines={1} style={visitCardStyles.name}>{visit.customer_name}</Label>
+        <Label bold numberOfLines={1} style={visitCardStyles.name}>{profile ? visitTime(visit.visited_at).slice(11) : visit.customer_name}</Label>
         <Label bold numeric>{money(visit.total_amount)}</Label>
         <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={17} color={palette.muted} accessible={false} />
       </View>
-      <Label size={13} muted>{visitTime(visit.visited_at).slice(11) || '—'}</Label>
+      {!profile && <Label size={13} muted>{visitTime(visit.visited_at).slice(11) || '—'}</Label>}
       {visibleServices.map((service, index) => <View key={service.service_id} style={visitCardStyles.line}>
         <Label size={13} muted numberOfLines={expanded ? undefined : 1} style={visitCardStyles.name}>{service.name}</Label>
         {expanded && service.price != null && <Label size={13} muted>{money(service.price)}</Label>}
@@ -510,7 +519,23 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
     }, 10000);
     return () => clearInterval(timer);
   }, [focused]);
+  const [success, setSuccess] = useState('');
+  function approve(session, preview) {
+    action.run(async () => {
+      setSuccess('');
+      try {
+        await api(prefix + '/service-sessions/' + session.session_id + '/confirm', { method: 'POST', body: preview.body });
+        setSuccess('Oturum onaylandı · ' + money(preview.total));
+      } catch (error) {
+        if (error.status === 409) throw new Error('Oturum veya hizmetler değişti. Güncel bilgileri incele.');
+        throw error;
+      } finally {
+        refreshWorkspace();
+      }
+    });
+  }
   function dismiss(session) {
+    setSuccess('');
     const send = reason => action.run(async () => {
       try {
         const path = prefix + '/service-sessions/' + session.session_id + '/dismiss?session_revision=' + (session.session_revision ?? 0);
@@ -531,6 +556,7 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
   return <Screen refresh={[list]}>
     <Title>Bekleyen oturumlar</Title>
     <Label muted>Sana atanan oturumlar</Label>
+    <Banner message={success} />
     {notifiedSessionID && list.data && !list.loading && !notifiedSession && !openedNotification.current
       ? <Banner message="Oturum şu anda onaya açık değil." /> : null}
     <Banner message={message} />
@@ -539,13 +565,22 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
       action.clearError();
       refreshWorkspace();
     }} />
-    <Result load={list} empty="Onay bekleyen oturum yok.">{data => data.map(session => <Box key={session.session_id}>
-      <Label bold>{sessionMatchLabel(session)}</Label>
-      <Label muted numeric>{time(session.started_at)} – {time(session.ended_at)}</Label>
-      <Row>
-        <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
-        <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => dismiss(session)} />
-      </Row>
-    </Box>)}</Result>
+    <Result load={list} empty="Onay bekleyen oturum yok.">{data => data.map(session => {
+      const preview = quickApproval(session);
+      return <Box key={session.session_id}>
+        <Label bold>{sessionMatchLabel(session)}</Label>
+        <Label muted numeric>{time(session.started_at)} – {time(session.ended_at)}</Label>
+        {preview && <>
+          <Label muted size={type.caption}>Son ziyarete göre · Güncel fiyatlar</Label>
+          {session.quick_services.map(item => <Label key={item.service_id}>{item.name} · {money(item.price)}</Label>)}
+          <Button primary title={'Onayla · ' + money(preview.total)} disabled={action.busy || action.uncertain || list.loading}
+            onPress={() => approve(session, preview)} />
+        </>}
+        <Row>
+          <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
+          <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => dismiss(session)} />
+        </Row>
+      </Box>;
+    })}</Result>
   </Screen>;
 }

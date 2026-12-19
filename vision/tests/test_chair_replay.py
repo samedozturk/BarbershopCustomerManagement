@@ -177,16 +177,19 @@ class ChairReplay(TestCase):
         self.assertIsNone(self.task.machine.vacated_at)
         self.assertFalse(self.events)
 
-    def test_live_summary_without_web_panel_or_personal_data(self):
+    def test_live_summary_only_sends_candidate_while_active(self):
         from vision.worker import publish_status
         self.play(6, [])
-        self.assertEqual(self.task.live[1:], ("empty", 0))
+        self.assertEqual(self.task.live[1:3], ("empty", 0))
         self.play(5, [NEAR])
-        self.assertEqual(self.task.live[1:], ("starting", 0))
+        self.assertEqual(self.task.live[1:3], ("starting", 0))
         self.play(22, [NEAR])
-        self.assertEqual(self.task.live[1:], ("active", 26))
+        self.assertEqual(self.task.live[1:3], ("active", 26))
+        client = Mock()
+        publish_status(client, {self.task.key: self.task}, self.tick/2)
+        self.assertEqual(client.request.call_args.args[2]["suggested_customer_id"], 1)
         self.play(2, [])
-        self.assertEqual(self.task.live[1:], ("break", 27))
+        self.assertEqual(self.task.live[1:3], ("break", 27))
         client = Mock()
         publish_status(client, {self.task.key: self.task}, self.tick/2)
         client.request.assert_called_once_with("POST", "/v1/chair-status",

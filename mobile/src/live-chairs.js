@@ -2,16 +2,18 @@ import React, { useContext, useEffect, useState } from 'react';
 import { AppState, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
 import { Box, Divider, Label, Section, Theme, Api } from './ui';
-import { describeChair, reviewRate } from './chair-status';
+import { cameraOutages, describeChair, reviewRate } from './chair-status';
 import { space, type } from './theme';
 
-export function LiveChairs({ prefix, owner, dataVersion }) {
-  const palette = useContext(Theme);
-  const focused = useIsFocused();
+const ChairFeed = React.createContext(null);
+export const CameraAlerts = React.createContext({ offline: [], unmatched: 0 });
+
+export function ChairProvider({ prefix, dataVersion, children }) {
+  const [watching, setWatching] = useState(false);
+  const history = React.useRef(new Map());
   const api = useContext(Api);
   const [result, setResult] = useState(null);
   useEffect(() => {
-    if (!focused) return;
     let request, timer, deadline;
     function pause() {
       clearTimeout(timer);
@@ -26,8 +28,16 @@ export function LiveChairs({ prefix, owner, dataVersion }) {
         if (request !== controller) return;
         clearTimeout(deadline);
         request = null;
-        setResult({ api, prefix, data });
-        timer = setTimeout(refresh, 4000);
+        const { since, offline } = cameraOutages(history.current, data?.chairs ?? [], Date.now());
+        history.current = since;
+        setResult(previous => {
+          const alerts = previous?.alerts;
+          const unmatched = data?.unmatched ?? 0;
+          const same = unmatched === alerts?.unmatched && offline.length === alerts.offline.length &&
+            offline.every((email, i) => email === alerts.offline[i]);
+          return { api, prefix, data, alerts: same ? alerts : { offline, unmatched } };
+        });
+        timer = setTimeout(refresh, watching ? 4000 : 20000);
       }
       deadline = setTimeout(() => {
         controller.abort();
@@ -37,16 +47,31 @@ export function LiveChairs({ prefix, owner, dataVersion }) {
     }
     function onState(state) {
       pause();
+      if (state !== 'active') history.current.clear();
       setResult(null);
       if (state === 'active') refresh();
     }
     const subscription = AppState.addEventListener('change', onState);
-    onState(AppState.currentState ?? 'active');
+    if ((AppState.currentState ?? 'active') === 'active') refresh();
     return () => { pause(); subscription.remove(); };
-  }, [api, focused, prefix, dataVersion]);
+  }, [api, watching, prefix, dataVersion]);
 
-  if (!focused || result?.api !== api || result?.prefix !== prefix) return null;
-  const data = result.data;
+  const current = result?.api === api && result?.prefix === prefix ? result : null;
+  return <CameraAlerts.Provider value={current?.alerts ?? { offline: [], unmatched: 0 }}>
+    <ChairFeed.Provider value={{ current, setWatching }}>{children}</ChairFeed.Provider>
+  </CameraAlerts.Provider>;
+}
+
+export function LiveChairs({ owner }) {
+  const palette = useContext(Theme);
+  const focused = useIsFocused();
+  const { current, setWatching } = useContext(ChairFeed);
+  useEffect(() => {
+    if (focused) setWatching(true);
+    return () => setWatching(false);
+  }, [focused, setWatching]);
+  if (!focused || !current) return null;
+  const data = current.data;
   if (!data) return <Label muted>Koltuk bilgileri alınamadı. Yeniden deneniyor…</Label>;
   if (!data.chairs.length && !data.reviewed) return null;
   return <Section title={owner ? 'Canlı koltuklar' : 'Koltuğum'}>
@@ -63,6 +88,13 @@ export function LiveChairs({ prefix, owner, dataVersion }) {
             </View>
             {duration && <Label bold numeric size={type.section}>{duration}</Label>}
           </View>
+          {chair.state === 'active' && chair.suggested_customer_name && <View style={{
+            gap: space.xs, padding: space.md, borderRadius: 12, backgroundColor: palette.accentSurface,
+          }}>
+            <Label size={type.caption} style={{ color: palette.accentText }}>Olası müşteri</Label>
+            <Label bold>{chair.suggested_customer_name}</Label>
+            {!!chair.last_services?.length && <Label size={type.label}>Son ziyaret · {chair.last_services.join(' · ')}</Label>}
+          </View>}
         </React.Fragment>;
       })}
       {!!data.reviewed && <>

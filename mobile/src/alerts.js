@@ -1,10 +1,11 @@
+import { CameraAlerts } from './live-chairs';
 import React, { useContext, useEffect, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { addDays, query } from './api';
 import { alertWeek, WeeklyForecastResult } from './reporting/weekly-summary';
 import { useAutoRefresh } from './navigation';
-import { Api, Button, EmptyState, Feedback, Label, NavigationRow, Result, Screen, Section, Theme, Title, useLoad } from './ui';
+import { Api, Box, Button, EmptyState, Feedback, Label, NavigationRow, Result, Screen, Section, Theme, Title, useLoad } from './ui';
 import { radius, space } from './theme';
 
 const shortWeekDay = new Intl.DateTimeFormat('tr-TR', { timeZone: 'UTC', day: 'numeric' });
@@ -44,12 +45,23 @@ export function inboxCount(owner, alerts, faceStatus) {
 
 export function Inbox({ alerts, faceStatus, owner, go }) {
   const palette = useContext(Theme);
+  const { offline, unmatched } = useContext(CameraAlerts);
   const reminder = faceReminder(faceStatus.data);
   const unread = owner ? alerts.data?.items.filter(alert => !alert.seen) ?? [] : [];
-  const empty = faceStatus.data && !faceStatus.error && !faceStatus.loading && !reminder &&
+  const empty = !unmatched && !offline.length && faceStatus.data && !faceStatus.error && !faceStatus.loading && !reminder &&
     (!owner || (alerts.data && !alerts.error && !alerts.loading && !unread.length));
   return <Screen refresh={owner ? [alerts, faceStatus] : [faceStatus]}>
     <Title>Bildirim kutusu</Title>
+    {unmatched > 0 && <Box>
+      <Label bold>{unmatched} oturumda yüz eşleşmesi bulunamadı</Label>
+      <Button title="Müşteri seç" onPress={() => go('sessions')} />
+    </Box>}
+    {offline.map(email => <Box key={email}>
+      <Label bold style={{ color: palette.warning }}>Kamera bağlantısı kesildi</Label>
+      {owner && <Label>{email}</Label>}
+      <Label muted>Yayın uygulamasını ve Wi-Fi bağlantısını kontrol et.</Label>
+      {owner && <Button title="Kamera atamaları" onPress={() => go('cameras')} />}
+    </Box>)}
     <Result load={faceStatus}>{() => reminder && <NavigationRow title={reminder}
       icon="person-circle-outline" onPress={() => go('employee-face')}>
       <View style={[styles.dot, { backgroundColor: palette.accent }]} />

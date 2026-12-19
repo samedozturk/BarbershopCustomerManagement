@@ -24,6 +24,7 @@ type delivery struct {
 	token, week               string
 	receiptID                 string
 	receiptChecks             int
+	unmatched                 bool
 	attempts                  int
 }
 
@@ -74,8 +75,10 @@ func deliverNext(ctx context.Context, db *database.DB, expo expoClient) (bool, e
 	var d delivery
 	// Lock the token while sending so it cannot be deleted or reassigned to another account.
 	err = tx.QueryRow(ctx, `
-		SELECT o.id, o.business_id, COALESCE(o.week_start::text, ''), COALESCE(o.session_id, 0), t.token, o.attempts, COALESCE(o.receipt_id, ''), o.receipt_attempts
-		FROM push_outbox o
+		SELECT o.id, o.business_id, COALESCE(o.week_start::text, ''), COALESCE(o.session_id, 0), t.token, o.attempts, COALESCE(o.receipt_id, ''), o.receipt_attempts,
+ EXISTS(SELECT 1 FROM service_sessions ss WHERE ss.business_id=o.business_id AND ss.id=o.session_id
+ AND ss.event_id IS NOT NULL AND ss.suggested_customer_id IS NULL AND ss.match_reason IN ('no_match','insufficient_samples','match_unavailable'))
+  FROM push_outbox o
 		JOIN push_tokens t ON t.token = o.token
 		JOIN business_memberships m ON m.id = o.membership_id AND m.user_id = t.user_id
 		WHERE m.removed_at IS NULL AND m.business_id = o.business_id
@@ -92,7 +95,7 @@ func deliverNext(ctx context.Context, db *database.DB, expo expoClient) (bool, e
 		  AND ((o.status <> 'sent' AND o.attempts < $1) OR o.receipt_id IS NOT NULL)
 		ORDER BY o.next_attempt_at, o.id
 		LIMIT 1 FOR UPDATE OF t, o SKIP LOCKED`, maxAttempts).
-		Scan(&d.id, &d.businessID, &d.week, &d.sessionID, &d.token, &d.attempts, &d.receiptID, &d.receiptChecks)
+		Scan(&d.id, &d.businessID, &d.week, &d.sessionID, &d.token, &d.attempts, &d.receiptID, &d.receiptChecks, &d.unmatched)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -167,6 +170,9 @@ func (e expoClient) send(ctx context.Context, d delivery) (string, string) {
 	}
 	if d.sessionID != 0 {
 		payload.Title, payload.Body = "Yeni oturum onay bekliyor", "Oturumu incelemek için dokun."
+		if d.unmatched {
+			payload.Body = "Yüz eşleşmesi bulunamadı. Müşteriyi seçmek için dokun."
+		}
 		payload.ChannelID = "sessions"
 		payload.Data = map[string]any{"type": "service_session", "business_id": d.businessID, "session_id": d.sessionID}
 	}

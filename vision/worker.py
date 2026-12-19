@@ -504,7 +504,10 @@ class CameraTask:
             status = "arming"
         else:
             status = "starting" if state is Observation.OCCUPIED else "empty"
-        self.live = observed_at, status, seconds
+        candidate = (self.suggestion if status == "active" and state is Observation.OCCUPIED
+                     and not conflict and not self.identity_conflict and self.matches
+                     and self.matches[-1] == self.suggestion else None)
+        self.live = observed_at, status, seconds, candidate
         if self.panel:
             self.panel.update(self.key, self, state, frame, body, error)
 
@@ -628,12 +631,13 @@ def publish_status(client, cameras, now):
     for (business, assignment), task in cameras.items():
         observation = task.live
         if observation is None or now - observation[0] >= TIMEOUT:
-            status, seconds = "offline", 0
+            status, seconds, candidate = "offline", 0, None
         else:
-            _, status, seconds = observation
+            _, status, seconds, candidate = observation
         try:
             client.request("POST", "/v1/chair-status", {
                 "assignment_id": assignment, "state": status, "seconds": seconds,
+                **({"suggested_customer_id": candidate} if candidate else {}),
             }, business=business)
         except APIError:
             # Stale summaries expire on the server. Never stop capture on a missed update.

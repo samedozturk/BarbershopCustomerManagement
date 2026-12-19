@@ -165,6 +165,7 @@ func TestPushOutboxRetryAndReceipt(t *testing.T) {
 func TestSessionPushPayload(t *testing.T) {
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		var request struct {
+			Body    string         `json:"body"`
 			To      string         `json:"to"`
 			Channel string         `json:"channelId"`
 			Data    map[string]any `json:"data"`
@@ -172,7 +173,7 @@ func TestSessionPushPayload(t *testing.T) {
 		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
 			t.Error(err)
 		}
-		if r.URL.Path != "/send" || request.To != "assigned-device" || request.Channel != "sessions" ||
+		if !strings.Contains(request.Body, "Müşteriyi seçmek") || r.URL.Path != "/send" || request.To != "assigned-device" || request.Channel != "sessions" ||
 			len(request.Data) != 3 || request.Data["type"] != "service_session" ||
 			request.Data["business_id"] != float64(6) || request.Data["session_id"] != float64(8) {
 			t.Error("unexpected session notification")
@@ -181,7 +182,7 @@ func TestSessionPushPayload(t *testing.T) {
 	}))
 	defer server.Close()
 	client := expoClient{client: server.Client(), endpoint: server.URL}
-	if ticket, failure := client.send(t.Context(), delivery{businessID: 6, sessionID: 8, token: "assigned-device"}); ticket != "session-ticket" || failure != "" {
+	if ticket, failure := client.send(t.Context(), delivery{unmatched: true, businessID: 6, sessionID: 8, token: "assigned-device"}); ticket != "session-ticket" || failure != "" {
 		t.Fatalf("unexpected session ticket: %q %q", ticket, failure)
 	}
 }

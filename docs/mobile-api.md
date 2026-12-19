@@ -138,6 +138,9 @@ Yüz kaydı yanıtı `id`, `status`, `expires_at`, `error_code` içerir. Durumla
 
 ### Oturum sınırı ve misafir müşteri
 
+- Canlı koltukta yalnız aktif ve tutarlı eşleşmede `suggested_customer_name` ve varsa `last_services` gösterilir. Bu bir öneridir. Koltuk verisi 10 saniyede eskir. Uygulama ön plandayken en az 20 saniye çevrimdışı görülen kamera için bildirim kutusunda bağlantı düzelene kadar tek uyarı gösterilir. API hatası kamera kesintisi sayılmaz.
+- `/chair-status` içindeki `unmatched` yalnızca üyeye atanmış, incelemeye açık, yüzü eşleştirilemeyen kamera oturumlarını sayar. Mevcut oturum push bildirimi bu durumda müşteri seçimini hatırlatır.
+- `quick_services` güçlü eşleşmenin son görünür, iptal edilmemiş ziyaretindeki tüm hizmetler aktif olduğunda güncel fiyatlarla sunulur. İnceleme gerektiren aralıklar hariçtir. Hızlı onayda listeyi aynen, aynı sırada `service_ids`, önerilen `customer_id` ve `session_revision` ile gönder. Değişiklikte 409 sonrası listeyi yenile. Normal onay bu alanı göndermez.
 - `GET /service-sessions` en çok üç erişilebilir müşteri adayını `candidates` alanında döndürür. `boundary_review` alanı `review` olduğunda `previous_session_id` ile önceki aralığı bul. `waiting` durumunda ilişkili incelemeyi bekle.
 - `resolve-boundary` eski istemcilerin geçişi için tutulur. Yeni oturumlar doğrudan onaya açılır.
 - `POST /service-sessions/{sessionID}/confirm` için `customer_id`, `new_customer` veya `create_guest: true` seçeneklerinden birini ve `service_ids` gönder. `samples_available` alanı geçici yüz örneği olduğuna işaret eder.

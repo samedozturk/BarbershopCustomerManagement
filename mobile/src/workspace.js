@@ -1,3 +1,4 @@
+import { CameraAlerts, ChairProvider } from './live-chairs';
 import { EmployeeFaces } from './employee-face';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
@@ -62,29 +63,31 @@ export function Workspace({ business, changeBusiness, signOut, openSettings, ope
 
   useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
   return <BusinessWorkspace.Provider value={workspace}>
-    <NavigationContainer ref={notificationNavigation} onReady={openPushAlert} theme={{
-      ...theme, colors: { ...theme.colors, background: palette.background, card: palette.surface,
-        primary: palette.accentText, text: palette.text, border: palette.border },
-    }}>
-      <Tabs.Navigator id="WorkspaceTabs" initialRouteName="home" backBehavior="initialRoute"
-        screenOptions={({ route }) => ({
-          headerShown: false,
-          animation: 'fade',
-          transitionSpec: reduced ? { animation: 'timing', config: { duration: 0 } } : undefined,
-          tabBarLabelPosition: 'below-icon',
-          tabBarLabelStyle: styles.tabLabel,
-          tabBarActiveTintColor: palette.accentText,
-          tabBarInactiveTintColor: palette.muted,
-          tabBarHideOnKeyboard: true,
-          tabBarStyle: (getFocusedRouteNameFromRoute(route) ?? 'Root') === 'Root'
-            ? { backgroundColor: palette.surface, borderTopColor: palette.border, elevation: 0, height: 61 + bottom, paddingTop: 3 } : styles.hidden,
-        })}>
-        {tabs.map(([name, title, icon]) => <Tabs.Screen key={name} name={name} component={WorkspaceStack}
-          options={{ title, tabBarIcon: ({ focused, color }) => <View style={[styles.tabIcon, focused && { backgroundColor: palette.accentSurface }]}>
-            <Ionicons name={icon} color={color} size={20} />
-          </View> }} />)}
-      </Tabs.Navigator>
-    </NavigationContainer>
+    <ChairProvider key={prefix} prefix={prefix} dataVersion={dataVersion}>
+      <NavigationContainer ref={notificationNavigation} onReady={openPushAlert} theme={{
+        ...theme, colors: { ...theme.colors, background: palette.background, card: palette.surface,
+          primary: palette.accentText, text: palette.text, border: palette.border },
+      }}>
+        <Tabs.Navigator id="WorkspaceTabs" initialRouteName="home" backBehavior="initialRoute"
+          screenOptions={({ route }) => ({
+            headerShown: false,
+            animation: 'fade',
+            transitionSpec: reduced ? { animation: 'timing', config: { duration: 0 } } : undefined,
+            tabBarLabelPosition: 'below-icon',
+            tabBarLabelStyle: styles.tabLabel,
+            tabBarActiveTintColor: palette.accentText,
+            tabBarInactiveTintColor: palette.muted,
+            tabBarHideOnKeyboard: true,
+            tabBarStyle: (getFocusedRouteNameFromRoute(route) ?? 'Root') === 'Root'
+              ? { backgroundColor: palette.surface, borderTopColor: palette.border, elevation: 0, height: 61 + bottom, paddingTop: 3 } : styles.hidden,
+          })}>
+          {tabs.map(([name, title, icon]) => <Tabs.Screen key={name} name={name} component={WorkspaceStack}
+            options={{ title, tabBarIcon: ({ focused, color }) => <View style={[styles.tabIcon, focused && { backgroundColor: palette.accentSurface }]}>
+              <Ionicons name={icon} color={color} size={20} />
+            </View> }} />)}
+        </Tabs.Navigator>
+      </NavigationContainer>
+    </ChairProvider>
   </BusinessWorkspace.Provider>;
 }
 
@@ -104,6 +107,7 @@ function WorkspaceStack({ route }) {
 }
 
 function WorkspaceRoot(props) {
+  const { offline, unmatched } = useContext(CameraAlerts);
   const { business, owner, openMenu, openSettings, changeBusiness, alerts, faceStatus } = useContext(BusinessWorkspace);
   const palette = useContext(Theme);
   const active = props.route.params.tab;
@@ -121,7 +125,7 @@ function WorkspaceRoot(props) {
   }
   return <SafeAreaView edges={['top']} style={[styles.scene, { backgroundColor: palette.surface }]}>
     <WorkspaceBar title={tabs.find(([name]) => name === active)?.[1]} onMenu={showMenu}
-      action={<AlertBell count={inboxCount(owner, alerts.data, faceStatus.data)} onPress={() => {
+      action={<AlertBell count={offline.length + Number(unmatched > 0) + inboxCount(owner, alerts.data, faceStatus.data)} onPress={() => {
         if (owner) alerts.refresh();
         faceStatus.refresh();
         props.navigation.push('alerts');

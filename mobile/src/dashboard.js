@@ -53,7 +53,7 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
       <Divider />
       <NavigationRow title={pending ? 'Bekleyen oturumlar · ' + pending : 'Bekleyen oturumlar'} icon="time-outline" onPress={() => go('sessions')} />
     </View>
-    <LiveChairs prefix={prefix} owner={owner} dataVersion={dataVersion} />
+    <LiveChairs owner={owner} />
     <DailySummary {...{ prefix, owner, dataVersion, day }} />
     <Section title={'Son ' + trendDays + ' gün'}>
       <Row>{[7, 30].map(days => <Chip key={days} title={'Son ' + days + ' gün'}

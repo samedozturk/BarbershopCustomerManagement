@@ -7,6 +7,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"slices"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -23,12 +24,28 @@ type newCustomer struct {
 	Phone *string `json:"phone"`
 }
 
+type quickService struct {
+	ID    int64  `json:"service_id"`
+	Name  string `json:"name"`
+	Price string `json:"price"`
+}
+
+// Never offer a partial visit when a service was retired.
+const quickServicesSQL = `(SELECT CASE WHEN bool_and(s.active) THEN
+ jsonb_agg(jsonb_build_object('service_id',s.id,'name',s.name,'price',s.current_price::text) ORDER BY s.id) END
+ FROM visit_services vs JOIN services s ON s.business_id=vs.business_id AND s.id=vs.service_id
+ WHERE vs.business_id=c.business_id AND vs.visit_id=(
+ SELECT v.id FROM visits v WHERE v.business_id=c.business_id AND v.customer_id=c.id
+ AND v.cancelled_at IS NULL AND v.visited_at<=now() AND (m.role='owner' OR v.employee_membership_id=m.id)
+ ORDER BY v.visited_at DESC,v.id DESC LIMIT 1))`
+
 type confirmInput struct {
-	Revision    int          `json:"session_revision,omitempty"`
-	CreateGuest bool         `json:"create_guest"`
-	CustomerID  *int64       `json:"customer_id"`
-	NewCustomer *newCustomer `json:"new_customer"`
-	Services    []int64      `json:"service_ids"`
+	Quick       []quickService `json:"quick_services,omitempty"`
+	Revision    int            `json:"session_revision,omitempty"`
+	CreateGuest bool           `json:"create_guest"`
+	CustomerID  *int64         `json:"customer_id"`
+	NewCustomer *newCustomer   `json:"new_customer"`
+	Services    []int64        `json:"service_ids"`
 }
 
 type createSessionInput struct {
@@ -45,6 +62,7 @@ type sessionCandidate struct {
 }
 
 type sessionItem struct {
+	Quick                 []quickService     `json:"quick_services,omitempty"`
 	Revision              int                `json:"session_revision"`
 	MatchReason           string             `json:"match_reason"`
 	SamplesAvailable      bool               `json:"samples_available"`
@@ -295,8 +313,9 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
             COALESCE((SELECT jsonb_agg(jsonb_build_object('customer_id',c.id,'name',c.name,'is_guest',c.is_guest) ORDER BY sc.rank)
                FROM service_session_candidates sc JOIN customers c ON c.business_id=sc.business_id AND c.id=sc.customer_id
                WHERE sc.business_id=ss.business_id AND sc.session_id=ss.id AND c.deleted_at IS NULL
-               AND `+customers.VisibleCustomerSQL+`), '[]'::jsonb)
-		FROM service_sessions ss
+               AND `+customers.VisibleCustomerSQL+`), '[]'::jsonb),
+ CASE WHEN ss.event_id IS NOT NULL AND ss.match_reason='strong' AND c.id IS NOT NULL THEN `+quickServicesSQL+` END
+  FROM service_sessions ss
 		LEFT JOIN service_sessions p ON p.business_id=ss.business_id AND p.event_id=ss.previous_event_id
             AND p.status='pending' AND p.assigned_membership_id=ss.assigned_membership_id AND p.source_assignment_id=ss.source_assignment_id
         LEFT JOIN customers c ON c.business_id = ss.business_id AND c.id = ss.suggested_customer_id AND c.deleted_at IS NULL
@@ -317,8 +336,11 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		var item sessionItem
 		var suggestedID *int64
 		var suggestedName *string
-		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.MatchReason, &item.Revision, &item.BoundaryReview, &item.Candidates); err != nil {
+		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.MatchReason, &item.Revision, &item.BoundaryReview, &item.Candidates, &item.Quick); err != nil {
 			return nil, err
+		}
+		if item.BoundaryReview != "none" {
+			item.Quick = nil
 		}
 		switch {
 		case suggestedID != nil:
@@ -368,6 +390,9 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	if status != "pending" || blocked || input.Revision != revision {
 		return 0, false, errNotPending
 	}
+	if input.Quick != nil && (!workerEvent || !strong || suggestedID == nil || input.CustomerID == nil || *suggestedID != *input.CustomerID || len(input.Quick) != len(input.Services)) {
+		return 0, false, errNotPending
+	}
 	var customerID int64
 	if !workerEvent && input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
 		// The inference service may link the assigned barber to a first-time customer.
@@ -404,8 +429,27 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 		return 0, false, err
 	}
 	prices, err := activeServicePrices(ctx, tx, businessID, input.Services)
+	if input.Quick != nil && errors.Is(err, errNotFound) {
+		return 0, false, errNotPending
+	}
 	if err != nil {
 		return 0, false, err
+	}
+	if input.Quick != nil {
+		var current []quickService
+		err = tx.QueryRow(ctx, `SELECT `+quickServicesSQL+` FROM customers c JOIN business_memberships m ON m.business_id=c.business_id AND m.id=$3
+   WHERE c.business_id=$1 AND c.id=$2 AND c.deleted_at IS NULL AND `+customers.VisibleCustomerSQL, businessID, customerID, membershipID).Scan(&current)
+		if err != nil {
+			return 0, false, err
+		}
+		if !slices.Equal(input.Quick, current) {
+			return 0, false, errNotPending
+		}
+		for i, id := range input.Services {
+			if current[i].ID != id || current[i].Price != prices[id] {
+				return 0, false, errNotPending
+			}
+		}
 	}
 	var visitID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO visits (business_id, customer_id, employee_membership_id, visited_at) VALUES ($1, $2, $3, $4::timestamptz) RETURNING id`, businessID, customerID, membershipID, endedAt).Scan(&visitID); err != nil {

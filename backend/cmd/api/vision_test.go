@@ -47,6 +47,13 @@ func TestCameraWorkerFlow(t *testing.T) {
 			t.Fatalf("%s %s: status %d, want %d (%s)", method, path, rec.Code, status, rec.Body.String())
 		}
 		value := map[string]any{}
+		if bytes.HasPrefix(rec.Body.Bytes(), []byte("[")) {
+			var items []map[string]any
+			if err := json.Unmarshal(rec.Body.Bytes(), &items); err != nil {
+				t.Fatal(err)
+			}
+			value["items"] = items
+		}
 		if bytes.HasPrefix(rec.Body.Bytes(), []byte("{")) {
 			if err := json.Unmarshal(rec.Body.Bytes(), &value); err != nil {
 				t.Fatal(err)
@@ -335,6 +342,13 @@ func TestCameraWorkerFlow(t *testing.T) {
             WHERE v.business_id=$1 AND v.customer_id=$2`, business, matchedGuest).Scan(&visits, &revenue); err != nil || visits != 5 || revenue != "500.00" {
 		t.Fatalf("guest history should survive conversion: %d %s %v", visits, revenue, err)
 	}
+	liveBody := strings.Replace(heartbeat, "}", fmt.Sprintf(`,"suggested_customer_id":%d}`, matchedGuest), 1)
+	worker("POST", "/v1/chair-status", liveBody, 200)
+	liveChair := call("GET", livePath, clerk, "", 200)["chairs"].([]any)[0].(map[string]any)
+	if liveChair["suggested_customer_name"] != "Returning customer" || liveChair["last_services"].([]any)[0] != "Test cut" || liveChair["suggested_customer_id"] != nil {
+		t.Fatal("wrong live summary")
+	}
+	worker("POST", "/v1/chair-status", strings.Replace(liveBody, "active", "break", 1), 400)
 	t.Run("learn only confirmed strong and compatible views", func(t *testing.T) {
 		for i, kind := range []string{"accepted", "duplicate", "outlier", "corrected", "ambiguous", "accepted", "accepted"} {
 			eventID := fmt.Sprintf("06d75340-715b-4605-a6d5-%012d", i)
@@ -358,7 +372,32 @@ func TestCameraWorkerFlow(t *testing.T) {
 			if kind == "corrected" {
 				selected = int64(customer.(float64))
 			}
-			response := call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, sid), clerk, fmt.Sprintf(`{"customer_id":%d,"service_ids":[%v]}`, selected, service), 201)
+			confirmation := fmt.Sprintf(`{"customer_id":%d,"service_ids":[%v]}`, selected, service)
+			if i == 0 || kind == "ambiguous" {
+				found := false
+				for _, pending := range call("GET", prefix+"/service-sessions", clerk, "", 200)["items"].([]map[string]any) {
+					if pending["session_id"] != sid {
+						continue
+					}
+					found = true
+					if kind == "ambiguous" {
+						if pending["quick_services"] != nil {
+							t.Fatal("unexpected quick option")
+						}
+						break
+					}
+					preview, _ := json.Marshal(pending["quick_services"])
+					if !strings.Contains(string(preview), "100.00") {
+						t.Fatal("missing preview")
+					}
+					confirmation = strings.TrimSuffix(confirmation, "}") + `,"quick_services":` + string(preview) + "}"
+					call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, sid), clerk, strings.Replace(confirmation, "100.00", "90.00", 1), 409)
+				}
+				if !found {
+					t.Fatal("missing pending session")
+				}
+			}
+			response := call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, sid), clerk, confirmation, 201)
 			if response["face_saved"] != (kind == "accepted") {
 				t.Fatalf("unexpected learning decision for %s", kind)
 			}
@@ -428,6 +467,9 @@ func TestCameraWorkerFlow(t *testing.T) {
 	diagnosticID := worker("POST", "/v1/sessions", diagnostic, 201)["session_id"]
 	worker("POST", "/v1/sessions", diagnostic, 200)
 	worker("POST", "/v1/sessions", strings.Replace(diagnostic, "match_unavailable", "no_match", 1), 409)
+	if call("GET", livePath, clerk, "", 200)["unmatched"].(float64) < 1 || call("GET", livePath, owner, "", 200)["unmatched"] != float64(0) {
+		t.Fatal("unmatched reminders must go only to the assigned member")
+	}
 	var tokenCount int
 	var recipient string
 	if err := db.QueryRow(t.Context(), `SELECT count(*), COALESCE(min(token),'') FROM push_outbox

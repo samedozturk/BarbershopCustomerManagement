@@ -1425,6 +1425,7 @@ paths:
               schema:
                 type: object
                 properties:
+                  unmatched: { type: integer, description: Üyeye atanmış eşleşmeyen bekleyen oturum sayısı }
                   reviewed: { type: integer }
                   false_detections: { type: integer }
                   suggested: { type: integer }
@@ -1436,6 +1437,8 @@ paths:
                       properties:
                         membership_id: { type: integer, format: int64 }
                         email: { type: string }
+                        suggested_customer_name: { type: string }
+                        last_services: { type: array, items: { type: string } }
                         state: { type: string, enum: [offline, arming, empty, unknown, starting, active, break, obscured] }
                         seconds: { type: integer, minimum: 0 }
         '403': { description: Aktif üyelik gerekli }
@@ -1737,6 +1740,9 @@ components:
         session_revision: { type: integer, minimum: 0 }
         boundary_review: { type: string, enum: [none, waiting, return_waiting, review] }
         match_reason: { type: string, enum: [strong, ambiguous, no_match, insufficient_samples, match_unavailable] }
+        quick_services:
+          type: array
+          items: { $ref: '#/components/schemas/QuickService' }
         samples_available: { type: boolean }
         candidates:
           type: array
@@ -1798,11 +1804,22 @@ components:
             properties:
               customer_id: { type: integer, format: int64 }
               distance: { type: number, description: Küçük değer daha yakın vektör benzerliğini gösterir }
+    QuickService:
+      type: object
+      required: [service_id, name, price]
+      properties:
+        service_id: { type: integer, format: int64 }
+        name: { type: string }
+        price: { type: string, example: '150.00' }
     ServiceSessionConfirm:
       type: object
       description: Müşteri için customer_id, new_customer veya create_guest (true) seçeneklerinden tam birini gönderin.
       required: [service_ids]
       properties:
+        quick_services:
+          type: array
+          description: Hızlı onay için listedeki hizmetleri aynı sırayla ve fiyatlarıyla geri gönderin.
+          items: { $ref: '#/components/schemas/QuickService' }
         session_revision: { type: integer, minimum: 0, description: Oturum listesinden alınan sürüm }
         customer_id: { type: integer, format: int64, description: Mevcut müşteriyi seçin; new_customer ile birlikte gönderilemez }
         create_guest: { type: boolean, description: Yeni misafir profili oluşturur }

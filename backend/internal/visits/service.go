@@ -35,6 +35,9 @@ func (s service) createManualVisit(ctx context.Context, businessID, userID int64
 	if businessID < 1 || userID < 1 {
 		return 0, errNotMember
 	}
+	if input.Quick != nil {
+		return 0, errInvalidInput
+	}
 	if err := validateRecordInput(&input); err != nil {
 		return 0, err
 	}
