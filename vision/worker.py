@@ -16,7 +16,9 @@ import numpy as np
 
 from .camera import CameraReader, TIMEOUT, camera_address
 from .delivery import APIError
-from .detection import DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, chair_observation, continues_body_track, validate_roi, without_known_employee
+from .detection import (CLOSE_FACE, DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, box_iou,
+                        chair_observation, clipped, continues_body_track, face_sizes,
+                        validate_roi, without_known_employee)
 from .identity import OccupantIdentity
 from .session import ChairSession, Observation
 
@@ -108,6 +110,12 @@ class CameraTask:
         self.identity_conflict = False
         self.last_match = float("-inf")
         self.last_identity = float("-inf")
+        self.frame_faces = None
+        self.size_hints = {}
+        self.sizes_at = float("-inf")
+        self.close_body = None
+        self.current_sizes = {}
+        self.selection = None
         self.identity = OccupantIdentity()
         self.returning = None
         self.last_body = None
@@ -274,13 +282,36 @@ class CameraTask:
         return None
 
     def _detect_chair(self, image, model, now, *, enrollment=False):
-        boxes = model.person_boxes(image)
+        boxes = [clipped(box) for box in model.person_boxes(image)]
+        # Share one YuNet pass between selection and encoding. Only sizes, never
+        # landmarks, are reused for the intervening occupancy observation.
+        self.frame_faces = None
+        if not boxes:
+            self.size_hints.clear()
+        elif enrollment or now - self.last_identity >= 1:
+            self.last_identity = now
+            self.frame_faces = self.models.locate(image)
+            measured = face_sizes(self.frame_faces, boxes, self.roi, image.shape)
+            if measured or now - self.sizes_at > 3:
+                self.size_hints = measured
+                self.sizes_at = now
+        self.current_sizes = {}
+        for box in boxes:
+            matches = [size for old, size in self.size_hints.items() if box_iou(old, box) >= .70]
+            if len(matches) == 1:
+                self.current_sizes[box] = matches[0]
+        # A towel or head turn must not make a previously confirmed partial
+        # torso disappear. Retain proximity only for one uninterrupted track.
+        if self.close_body is not None and self.machine.event_id and self.machine.vacated_at is None:
+            continuing = [box for box in boxes if box_iou(self.close_body, box) >= .70]
+            if len(continuing) == 1:
+                self.current_sizes.setdefault(continuing[0], CLOSE_FACE)
         if not enrollment and self.employee_body is not None and now - self.employee_seen_at <= 1.5:
             others = without_known_employee(boxes, self.employee_body)
-            state, body = chair_observation(others, self.roi, self.last_body)
+            state, body = chair_observation(others, self.roi, self.last_body, self.current_sizes)
             if body is not None:
                 return state, body, boxes
-        state, body = chair_observation(boxes, self.roi, self.last_body)
+        state, body = chair_observation(boxes, self.roi, self.last_body, self.current_sizes)
         return state, body, boxes
 
     def _observe(self, frame, now, model):
@@ -294,6 +325,10 @@ class CameraTask:
             except (cv2.error, RuntimeError, ValueError):
                 error = "person_inference_error"
                 logging.warning("person_inference_error")
+        self.selection = ("Görüntü bekleniyor" if frame is None or error else
+                          "Birden fazla olası müşteri" if state is Observation.UNKNOWN else
+                          "Koltuk adayı seçildi" if body is not None else
+                          "Uzak veya koltuk dışında" if boxes else "Koltuk boş")
         self.sampled += frame is not None
         self.unknown += state is Observation.UNKNOWN
         previous = self.machine.event_id
@@ -315,12 +350,13 @@ class CameraTask:
         fresh_job_frame = job and frame and frame.received_monotonic > job.observed_after
         face = response = None
         staff_sample = False
-        if body is not None and (fresh_job_frame or now - self.last_identity >= 1):
-            face, error = self.models.encode(bgr, body, self.roi)
+        if body is not None and (self.frame_faces is not None or fresh_job_frame or now - self.last_identity >= 1):
+            face, error = self.models.encode(bgr, body, self.roi, faces=self.frame_faces, boxes=boxes)
             self.last_identity = now
             if face is not None and not job and now - self.last_match >= 1:
                 response = self._match_face(face, now)
                 staff_sample = bool(response and response.get("employee_match"))
+        self.frame_faces = None
         # Ignore short detection gaps, but never transfer votes across tracks.
         employee = (not job and self.employee_votes.count(True) >= 3
                     and any(list(self.employee_votes)[-2:]))
@@ -329,7 +365,7 @@ class CameraTask:
             self.employee_body = body
             self.employee_seen_at = now
             others = without_known_employee(boxes, body)
-            alternative_state, alternative = chair_observation(others, self.roi)
+            alternative_state, alternative = chair_observation(others, self.roi, sizes=self.current_sizes)
             if alternative is not None:
                 state, body = alternative_state, alternative
                 self.last_body = body
@@ -341,6 +377,7 @@ class CameraTask:
                 state = Observation.UNKNOWN if previous else alternative_state
                 if previous and len(self.identity.reference) >= 3:
                     self.machine.mark_vacated(frame.received_at)
+            self.selection = "Çalışan ayrıldı, müşteri izleniyor" if alternative else "Çalışan müşteri sayılmadı"
             error = "employee_detected"
         elif not job and self.employee_votes and self.employee_votes[-1]:
             # During verification a possible employee cannot start or resume a service.
@@ -354,16 +391,22 @@ class CameraTask:
             error = "employee_obscured"
         if employee or staff_sample or (not job and response is None):
             face = None
+        self.close_body = body if (state is Observation.OCCUPIED and not employee
+                                   and self.current_sizes.get(body, 0) >= CLOSE_FACE) else None
         if state is not Observation.OCCUPIED:
             self.identity.clear_votes()
             self.returning = None
-        elif face is not None and not job and previous:
+        elif face is not None and not job and self.machine.armed:
             # A replacement can occupy exactly the same box without an empty frame.
             verdict = self.identity.compare(face[2])
-            if self.machine.vacated_at is None and verdict == "different":
-                self.machine.mark_vacated(frame.received_at)
-            if self.machine.vacated_at is not None:
-                self.returning = verdict
+            if previous is None and verdict == "different":
+                track_changed = True
+                self.selection = "Kişi değişti, başlangıç yenilendi"
+            elif previous:
+                if self.machine.vacated_at is None and verdict == "different":
+                    self.machine.mark_vacated(frame.received_at)
+                if self.machine.vacated_at is not None:
+                    self.returning = verdict
 
         center = ((body[0]+body[2])/2, (body[1]+body[3])/2) if body is not None else None
         observed_at = frame.received_monotonic if frame else now
@@ -371,8 +414,12 @@ class CameraTask:
         if (previous or self.employee_obscured) and state is Observation.UNKNOWN and boxes and frame is not None:
             # Live occlusion, unlike a camera outage, is not grounds to discard a service.
             self.machine.last_valid = observed_at
+        # Hold the opening decision briefly for a conflicting face near 25s.
+        # A single outlier must not block a later service indefinitely.
+        conflict = self.identity.votes and self.identity.votes[-1] == "different"
         event = self.machine.observe(state, observed_at, utc,
-                                     identity=self.returning, center=center, track_changed=track_changed)
+                                     identity=self.returning, center=center, track_changed=track_changed,
+                                     defer_start=bool(conflict and now - self.last_match <= 3))
         # Keep votes only for the uninterrupted occupied streak that opens this session.
         starting = self.machine.armed and state is Observation.OCCUPIED and not self.machine.event_id
         if previous is None and not self.machine.event_id and (not starting or self.machine.since == observed_at):
@@ -434,7 +481,9 @@ class CameraTask:
             else:
                 job.sample(face, error)
         elif not event and matching and face is not None and response is not None:
-            self._recognize(response)
+            # A transient other face must not vote for the current customer.
+            if not self.identity.votes or self.identity.votes[-1] != "different":
+                self._recognize(response)
         if job:
             if model is None:
                 job.result = {"error_code": "model_unavailable"}
@@ -485,11 +534,20 @@ class FaceModel:
             self.model = None
             logging.error("face_model_unavailable")
 
-    def encode(self, image, body, roi):
+    def locate(self, image):
         if self.model is not None:
             try:
                 with self.lock:
-                    return self.model.encode(image, body, roi)
+                    return self.model.locate(image)
+            except (cv2.error, ValueError):
+                logging.warning("face_detection_error")
+        return ()
+
+    def encode(self, image, body, roi, **kwargs):
+        if self.model is not None:
+            try:
+                with self.lock:
+                    return self.model.encode(image, body, roi, **kwargs)
             except (cv2.error, ValueError):
                 logging.warning("face_inference_error")
         return None, "model_unavailable"

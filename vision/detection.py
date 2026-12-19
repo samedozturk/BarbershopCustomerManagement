@@ -29,46 +29,94 @@ def box_iou(left, right):
     return overlap / union if union > 0 else 0
 
 
+MIN_WIDTH, MIN_HEIGHT, MIN_OVERLAP = .20, .30, .40
+MIN_AREA, MIN_LOWER_EDGE = .145, .64
+MIN_SCORE_GAP = .15
+CLOSE_FACE, DISTANT_FACE = .15, .085
+MIN_PARTIAL_AREA = .10
+
+
 def continues_body_track(previous, current):
-    """Use overlap, or a small move with a comparable visible body area."""
-    if box_iou(previous, current) >= .30:
-        return True
+    """A scale jump at the same position can be a nearer person entering."""
     x, y, r, b = previous
     a, c, d, e = current
     previous_area = (r - x) * (b - y)
     current_area = (d - a) * (e - c)
+    if not .5 * previous_area <= current_area <= 2 * previous_area:
+        return False
     center_shift = np.hypot((a + d - x - r) / 2, (c + e - y - b) / 2)
-    return center_shift <= .10 * np.sqrt(2) and .5 * previous_area <= current_area <= 2 * previous_area
+    return box_iou(previous, current) >= .30 or center_shift <= .10 * np.sqrt(2)
 
 
-def chair_observation(boxes, roi, previous=None):
+def clipped(box):
+    return tuple(max(0, min(1, float(coord))) for coord in box)
+
+
+def body_faces(faces, body, roi, shape, boxes=()):
+    """Return None for contested ownership. Never assign a face by size alone."""
+    height, width = shape[:2]
+
+    def contains(box, cx, cy):
+        return in_box(cx, cy, (*box[:3], box[1] + .60 * (box[3] - box[1])))
+
     candidates = []
-    for box in boxes:
-        x1, y1, x2, y2 = (max(0, min(1, coord)) for coord in box)
-        if x2 - x1 < .20 or y2 - y1 < .30:
+    for face in faces:
+        x, y, w, h = face[:4]
+        cx, cy = (x + w / 2) / width, (y + h / 2) / height
+        if not (roi[0] <= cx <= roi[2] and cy <= roi[3] and contains(body, cx, cy)):
             continue
-        area = (x2 - x1) * (y2 - y1)
-        overlap = max(0, min(x2, roi[2]) - max(x1, roi[0])) * max(0, min(y2, roi[3]) - max(y1, roi[1]))
-        if area > 0 and overlap / area >= 0.4 and in_box((x1 + x2) / 2, y1 + 0.45 * (y2 - y1), roi):
-            candidates.append((x1, y1, x2, y2))
-    if not candidates:
-        return Observation.EMPTY, None
+        if any(other != body and contains(other, cx, cy) for other in boxes):
+            return None
+        candidates.append(face)
+    return candidates
+
+
+def face_sizes(faces, boxes, roi, shape):
+    sizes = {}
+    for body in boxes:
+        candidates = body_faces(faces, body, roi, shape, boxes)
+        if candidates and len(candidates) == 1:
+            sizes[body] = float(candidates[0][2]) / min(shape[:2])
+    return sizes
+
+
+def chair_observation(boxes, roi, previous=None, sizes=None):
     rx, ry, rr, rb = roi
     center_x, center_y = (rx + rr)/2, (ry + rb)/2
     half_diagonal = np.hypot(rr-rx, rb-ry)/2
     scores = []
-    for x, y, r, b in candidates:
-        dx, dy = (x+r)/2-center_x, y+.45*(b-y)-center_y
-        proximity = max(0, 1-np.hypot(dx,dy)/half_diagonal)
-        size = min(1, (r-x)*(b-y)/((rr-rx)*(rb-ry)))
+    for box in boxes:
+        body = x, y, r, b = clipped(box)
+        w, h = r-x, b-y
+        if w < MIN_WIDTH or h < MIN_HEIGHT:
+            continue
+        area = w*h
+        overlap = max(0, min(r, rr)-max(x, rx))*max(0, min(b, rb)-max(y, ry))
+        cx, cy = (x+r)/2, y+.45*h
+        if overlap + 1e-9 < MIN_OVERLAP*area or not in_box(cx, cy, roi):
+            continue
+        face = (sizes or {}).get(body)
+        # Near the mirror a seated customer's upper body normally fills the lower
+        # part of the frame. A close face can support a partially cropped torso.
+        close = face is not None and face >= CLOSE_FACE
+        if area < MIN_PARTIAL_AREA or (not close and (area < MIN_AREA or b < ry+MIN_LOWER_EDGE*(rb-ry))):
+            continue
+        if not close and w < .30 and h > 2.7*w:
+            continue
+        if face is not None and face < DISTANT_FACE and area < .30:
+            continue
+        proximity = max(0, 1-np.hypot(cx-center_x, cy-center_y)/half_diagonal)
+        size = min(1, area/((rr-rx)*(rb-ry)))
         score = .35*proximity + .30*size
-        if previous is None:
-            score /= .65
-        else:
-            score += .35*box_iou((x,y,r,b), previous)
-        scores.append((score,(x,y,r,b)))
+        if face is not None:
+            score += .18*min(1, face/.20)
+        if previous is not None and continues_body_track(previous, body):
+            score += .28*box_iou(body, previous)
+        scores.append((score, body))
+    if not scores:
+        return Observation.EMPTY, None
     scores.sort(reverse=True)
-    if len(scores)>1 and scores[0][0]-scores[1][0]<.15:
+    if len(scores) > 1 and scores[0][0]-scores[1][0] < MIN_SCORE_GAP:
         return Observation.UNKNOWN, None
     return Observation.OCCUPIED, scores[0][1]
 
@@ -133,18 +181,15 @@ class FaceEncoder:
         _, faces = self.detector.detect(bgr)
         if body is None:
             return faces if faces is not None else ()
-        # The chair ROI selects the torso. A seated head can be above its top edge.
-        face_area = (*body[:3], body[1] + .60 * (body[3] - body[1]))
-        candidates = []
-        for face in faces if faces is not None else ():
-            x, y, w, h = face[:4]
-            cx, cy = (x + w / 2) / width, (y + h / 2) / height
-            if roi[0] <= cx <= roi[2] and cy <= roi[3] and in_box(cx, cy, face_area):
-                candidates.append(face)
-        return candidates
+        return body_faces(faces if faces is not None else (), body, roi, bgr.shape)
 
-    def encode(self, bgr, body=None, roi=None):
-        candidates = self.locate(bgr, body, roi)
+    def encode(self, bgr, body=None, roi=None, *, faces=None, boxes=()):
+        if faces is None:
+            candidates = self.locate(bgr, body, roi)
+        else:
+            candidates = body_faces(faces, body, roi, bgr.shape, boxes)
+            if candidates is None:
+                return None, "ambiguous_face"
         if self.phone_scan and len(candidates) == 0:
             for rotation in (cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180):
                 upright = cv2.rotate(bgr, rotation)

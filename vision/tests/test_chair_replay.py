@@ -1,0 +1,178 @@
+"""2 Hz camera replays. Only the detector, encoder and remote API are stubbed."""
+from datetime import datetime, timedelta, timezone
+from unittest import TestCase
+from unittest.mock import Mock, patch
+
+from PIL import Image
+
+from vision.camera import Frame
+from vision.detection import (DEFAULT_ROI, FaceEncoder, chair_observation,
+                              continues_body_track)
+from vision.session import Observation
+from vision.worker import CameraTask
+
+NEAR = (.29, .12, .71, .96)
+FAR = (.39, .18, .61, .72)
+STANDING = (.36, .05, .64, .96)
+CUSTOMER = [1., 0.]
+OTHER = [0., 1.]
+
+
+class ChairReplay(TestCase):
+    def setUp(self):
+        camera = dict(business_id=1, assignment_id="chair", camera_key="cam")
+        with patch("vision.worker.Thread"):
+            self.task = CameraTask(camera, None, DEFAULT_ROI, Mock(), Mock(), Mock(), Mock())
+        self.time = datetime.now(timezone.utc)
+        self.image = Image.new("RGB", (400, 400))
+        self.tick = 0
+        self.events = []
+
+    def play(self, seconds, boxes, vector=CUSTOMER, faces=(), employee=False):
+        task = self.task
+        task.detector.person_boxes.return_value = boxes
+        task.models.locate.return_value = faces
+        task.models.encode.return_value = ((100, .95, vector), None) if vector else (None, "no_face")
+        candidate = None if employee else 1 if vector == CUSTOMER else 2
+        task.client.request.return_value = dict(suggested_customer_id=candidate, employee_match=employee)
+        for _ in range(int(seconds*2)):
+            now = self.tick/2
+            frame = Frame(self.tick, self.time+timedelta(seconds=now), now, self.image)
+            task._observe(frame if boxes is not None else None, now, task.detector)
+            if task.pending:
+                self.events.append((task.pending, task.pending_samples))
+                task.pending = task.pending_samples = None
+            self.tick += 1
+
+    def test_waiting_person_stays_before_during_and_after_service(self):
+        self.play(40, [FAR, STANDING], OTHER)
+        self.assertTrue(self.task.machine.armed)
+        self.assertIsNone(self.task.machine.event_id)
+        self.task.models.encode.assert_not_called()
+        self.play(25, [STANDING, NEAR, FAR])
+        self.assertIsNone(self.task.machine.event_id)
+        self.play(.5, [NEAR, FAR])
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.play(45, [FAR], OTHER)
+        self.assertFalse(self.events)
+        self.play(30, [FAR], OTHER)
+        self.assertEqual(len(self.events), 1)
+        event, samples = self.events[0]
+        self.assertEqual(event["suggested_customer_id"], 1)
+        self.assertEqual(samples[1]["embeddings"], [CUSTOMER]*3)
+        self.assertEqual(event["started_at"], (self.time+timedelta(seconds=40)).isoformat())
+        self.assertEqual(event["ended_at"], (self.time+timedelta(seconds=65.5)).isoformat())
+
+    def test_small_background_face_and_near_partial_body(self):
+        self.play(36, [(.34, .20, .66, .82)], OTHER, [(190, 100, 20, 24)])
+        self.assertTrue(self.task.machine.armed)
+        self.task.models.encode.assert_not_called()
+        self.play(28, [(.32, .32, .68, .69)], CUSTOMER, [(165, 135, 70, 80)])
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.assertLessEqual(self.task.models.locate.call_count, 64)
+
+    def test_same_box_swap_near_deadline_never_combines_start_times(self):
+        self.play(6, [])
+        self.play(24, [NEAR])
+        self.play(10, [NEAR], OTHER)
+        self.assertIsNone(self.task.machine.event_id)
+        self.play(22, [NEAR], OTHER)
+        self.assertEqual(self.task.suggestion, 2)
+        self.assertGreaterEqual(self.task.machine.started_at, self.time+timedelta(seconds=30))
+        self.assertEqual(self.task.identity.reference, [OTHER]*3)
+
+    def test_employee_and_short_outage_do_not_replace_customer(self):
+        self.play(6, [])
+        self.play(27, [NEAR])
+        first = self.task.machine.event_id
+        self.play(4, None)
+        self.play(15, [NEAR], OTHER, employee=True)
+        self.play(10, [NEAR])
+        self.assertEqual(first, self.task.machine.event_id)
+        self.assertIsNone(self.task.machine.vacated_at)
+        self.assertEqual(self.task.identity.reference, [CUSTOMER]*3)
+        self.assertFalse(self.events)
+
+    def test_hidden_face_and_short_passer_do_not_split_service(self):
+        self.play(6, [])
+        self.play(27, [NEAR])
+        first = self.task.machine.event_id
+        self.play(60, [NEAR], None)
+        self.play(2, [NEAR], OTHER)
+        self.play(10, [NEAR])
+        self.assertEqual(first, self.task.machine.event_id)
+        self.assertFalse(self.events)
+
+    def test_face_shared_by_two_bodies_is_not_encoded(self):
+        encoder = FaceEncoder.__new__(FaceEncoder)
+        encoder.phone_scan = False
+        image = Mock(shape=(400, 400, 3))
+        self.assertEqual(encoder.encode(image, NEAR, DEFAULT_ROI, faces=[(165, 90, 90, 95)],
+                                        boxes=[NEAR, FAR]), (None, "ambiguous_face"))
+
+    def test_equal_candidates_and_scale_jump(self):
+        left, right = (.26, .18, .56, .92), (.44, .18, .74, .92)
+        self.assertEqual(chair_observation([left, right], DEFAULT_ROI), (Observation.UNKNOWN, None))
+        self.assertFalse(continues_body_track(FAR, NEAR))
+        self.assertEqual(chair_observation([NEAR, FAR], DEFAULT_ROI, FAR), (Observation.OCCUPIED, NEAR))
+
+    def test_partial_torso_remains_visible_under_towel(self):
+        partial = (.32, .32, .68, .69)
+        self.play(6, [])
+        self.play(28, [partial], CUSTOMER, [(165, 135, 70, 80)])
+        first = self.task.machine.event_id
+        self.assertIsNotNone(first)
+        self.play(55, [partial], None)
+        self.assertEqual(self.task.machine.event_id, first)
+        self.play(46, [])
+        self.assertEqual(len(self.events), 1)
+
+    def test_moving_person_cannot_accumulate_time_across_chair(self):
+        self.play(6, [])
+        for i in range(40):
+            x = .12 + i*.01
+            self.play(1, [(x, .12, x+.36, .96)])
+        self.assertIsNone(self.task.machine.event_id)
+        self.play(26, [NEAR])
+        self.assertIsNotNone(self.task.machine.event_id)
+
+    def test_late_outlier_does_not_freeze_start_when_face_is_covered(self):
+        self.play(6, [])
+        self.play(24, [NEAR])
+        self.play(1, [NEAR], OTHER)
+        self.play(6, [NEAR], None)
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.assertEqual(self.task.identity.reference, [CUSTOMER]*3)
+        self.assertEqual(self.task.suggestion, 1)
+
+    def test_clipped_torso_and_background_head(self):
+        self.assertEqual(chair_observation([(-.1, -.1, 1.1, 1.1)], DEFAULT_ROI),
+                         (Observation.OCCUPIED, (0, 0, 1, 1)))
+        self.assertEqual(chair_observation([(.3, .15, .7, .44)], DEFAULT_ROI),
+                         (Observation.EMPTY, None))
+
+    def test_customer_retains_priority_when_another_person_walks_behind(self):
+        self.play(6, [])
+        self.play(15, [NEAR])
+        self.play(15, [(.47, .2, .8, .9), NEAR])
+        self.assertEqual(self.task.last_body, NEAR)
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.assertEqual(self.task.suggestion, 1)
+
+    def test_two_similar_candidates_never_start_by_guessing(self):
+        self.play(6, [])
+        self.play(40, [(.26, .18, .56, .92), (.44, .18, .74, .92)])
+        self.assertIsNone(self.task.machine.event_id)
+        self.assertFalse(self.task.identity.reference)
+        self.task.models.encode.assert_not_called()
+
+    def test_return_while_waiting_person_stays_in_background(self):
+        self.play(6, [FAR])
+        self.play(30, [NEAR, FAR])
+        first = self.task.machine.event_id
+        self.play(40, [FAR], OTHER)
+        self.play(12, [FAR, NEAR])
+        self.assertIsNotNone(first)
+        self.assertEqual(first, self.task.machine.event_id)
+        self.assertIsNone(self.task.machine.vacated_at)
+        self.assertFalse(self.events)

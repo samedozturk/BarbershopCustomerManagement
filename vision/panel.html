@@ -64,7 +64,7 @@ function render(c) {
   el('bar').max = c.total || 1
   el('bar').value = c.elapsed || 0
   el('bar').style.visibility = c.total?'visible':'hidden'
-  fields('session',{'Aktif süre':duration(c.active),'Son oturum':c.latest?'#'+c.latest.id+' · '+status[c.latest.status]:null})
+  fields('session',{'Koltuk seçimi':c.selection,'Aktif süre':duration(c.active),'Son oturum':c.latest?'#'+c.latest.id+' · '+status[c.latest.status]:null})
   fields('identity',{'İşletme':(c.business || '')+' #'+c.business_id,'Hesap':c.email,
     'Rol':({owner:'İşletme sahibi',employee:'Çalışan'})[c.role],'Kamera anahtarı':c.key})
   fields('match',{'Kayıt işi':c.job,'Kayıt örnekleri':c.samples??0,

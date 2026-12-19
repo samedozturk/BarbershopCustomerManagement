@@ -123,6 +123,7 @@ Bu bölüm §1’deki mevcut akışın üzerine uygulanacak. §2 bağımsızdır
 - [x] İşletme üyeleri kendi çalışan yüzünü kaydedebiliyor. “Bu sen misin?” yanlış olayı reddedip kayıt ekranını açıyor. Kayıt silme, işletme sahibinin uygulama içi kayıt daveti, yetkisiz kayıt ve çalışanın 60 saniye koltukta kalması test edildi.
 - [x] Yeni bekleyen oturum için atanmış çalışanın Expo cihazlarına bildirim kuyruğu ve mobil yönlendirme eklendi. Go testinde doğru alıcı ve aynı olayın yeniden teslimi doğrulandı.
 - [x] Doğrulanmış çalışanı ayırıp ikinci gövdeyi seçme eklendi. Birden fazla kutu çalışan iziyle örtüşüyorsa kutular korunuyor. 32 vision, 21 mobil ve 44 analitik testi, temiz PostgreSQL migration ve entegrasyon testleri ile Android Expo export geçti.
+- [x] Koltuk seçiminde gövde konumu, ölçek, hareket ve destekleyici yüz boyutu birlikte değerlendiriliyor. 2 kare/sn sentetik testlerde arkada bekleyen kişi, müşteri değişimi, çalışan, kısa kesinti, yüzün kapanması ve geri dönüş denendi. Panelde seçim gerekçesi gösteriliyor.
 - [ ] Fiziksel telefonla ayna, kısmi gövde ve iki kişinin örtüşmesini doğrula. Gerçek Expo teslimi ve üretim tahmin kontrolü için ilgili cihaz ve dağıtım ortamı gerekir.
 
 ### A. Önce ölçülebilir bir başlangıç oluştur

@@ -144,7 +144,7 @@ class Panel:
             if error and error != row.get("error"):
                 self._append(row, error)
             job = task.enrollment
-            row.update(state=state.value, action=action, total=total, elapsed=round(elapsed, 1),
+            row.update(state=state.value, selection=task.selection, action=action, total=total, elapsed=round(elapsed, 1),
                        active=active, person=task.detector is not None, face=task.models.model is not None,
                        job=job.id if job else None, samples=len(job.samples) if job else 0,
                        reference_count=len(task.identity.reference), employee_votes=task.employee_votes.count(True),
