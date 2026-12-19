@@ -134,3 +134,10 @@ Her işletmede mevcut Bearer oturumuyla aşağıdaki yollar kullanılır. Önek 
 | GET `/customers/{customerID}/face-enrollments/{id}` | İşi başlatan üye için 200 ve güncel kayıt durumu. |
 
 Yüz kaydı yanıtı `id`, `status`, `expires_at`, `error_code` içerir. Durumlar `pending`, `succeeded`, `failed` ve `expired`. Ağ nedeniyle başlatma sonucu belirsiz kalırsa aynı ID ile durum sorgulanabilir. Çakışma kodları `camera_in_use`, `assignment_changed`, `enrollment_busy` ve `request_conflict`. Bekleyen oturumları inceleme, onay ve ret mevcut yolları kullanır.
+
+### Oturum sınırı ve misafir müşteri
+
+- `GET /service-sessions` en çok üç erişilebilir müşteri adayını `candidates` alanında döndürür. `boundary_review` alanı `review` olduğunda `previous_session_id` ile önceki aralığı bul. `waiting` durumunda ilişkili incelemeyi bekle.
+- `POST /service-sessions/{sessionID}/resolve-boundary` gövdesinde `decision` alanına `same` veya `different` gönder. Başarılı yanıttan sonra listeyi yenile.
+- `POST /service-sessions/{sessionID}/confirm` için `customer_id`, `new_customer` veya `create_guest: true` seçeneklerinden birini ve `service_ids` gönder. `samples_available` alanı geçici yüz örneği olduğuna işaret eder.
+- `GET /customers?is_guest=true` yalnız misafirleri listeler. Müşteri yanıtındaki `is_guest` alanıyla profil türünü göster. Profil bilgileri tamamlanınca aynı müşteri ID'sini kullan.

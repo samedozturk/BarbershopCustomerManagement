@@ -7,6 +7,7 @@ from pathlib import Path
 import socket
 import sqlite3
 from time import time
+from threading import Lock
 
 
 class UnixHTTP(http.client.HTTPConnection):
@@ -50,6 +51,8 @@ class Client:
 
 class Outbox:
     def __init__(self, path):
+        self.samples = {}
+        self.lock = Lock()
         self.path = Path(path)
         self.path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         if self.path.parent.stat().st_mode & 0o777 != 0o700:
@@ -63,8 +66,12 @@ class Outbox:
                 next REAL, attempts INTEGER, PRIMARY KEY(business,event)
             )""")
 
-    def add(self, business, body):
+    def add(self, business, body, samples=None):
         now = time()
+        if samples:
+            with self.lock:
+                if len(self.samples) < 1024:
+                    self.samples.setdefault((business, body["event_id"]), samples)
         with closing(sqlite3.connect(self.path)) as db, db:
             db.execute("INSERT OR IGNORE INTO outbox VALUES(?,?,?,?,?,0)", (
                 business, body["event_id"], json.dumps(body), now, now,
@@ -76,6 +83,10 @@ class Outbox:
 
     def deliver(self, client, panel=None):
         now = time()
+        with self.lock:
+            for key, (expires, _) in tuple(self.samples.items()):
+                if expires <= now:
+                    del self.samples[key]
         with closing(sqlite3.connect(self.path)) as db, db:
             expired = db.execute("DELETE FROM outbox WHERE created < ?", (now - 86400,)).rowcount
         with closing(sqlite3.connect(self.path)) as db:
@@ -88,6 +99,17 @@ class Outbox:
         payload = json.loads(body)
         try:
             result = client.request("POST", "/v1/sessions", payload, business=business)
+            with self.lock:
+                samples = self.samples.get((business, event))
+            if samples:
+                _, data = samples
+                try:
+                    client.request("POST", f"/v1/sessions/{result['session_id']}/samples", data, business=business)
+                except APIError as exc:
+                    if exc.status == 429 or exc.status >= 500:
+                        raise
+                with self.lock:
+                    self.samples.pop((business, event), None)
         except APIError as exc:
             error = exc.status
         with closing(sqlite3.connect(self.path)) as db, db:

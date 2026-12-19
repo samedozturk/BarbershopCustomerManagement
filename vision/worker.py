@@ -1,5 +1,6 @@
 """Read assigned cameras and deliver completed chair sessions."""
-from collections import deque
+from collections import defaultdict, deque
+from statistics import median
 from datetime import datetime, timezone
 import logging
 import os
@@ -13,7 +14,8 @@ import numpy as np
 
 from .camera import CameraReader, TIMEOUT, camera_address
 from .delivery import APIError
-from .detection import DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, validate_roi
+from .detection import DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, box_iou, validate_roi
+from .identity import OccupantIdentity
 from .session import ChairSession, Observation
 
 
@@ -42,8 +44,13 @@ class Enrollment:
             return self.result
         if len(self.samples) < 3:
             return {"error_code": "low_quality" if self.samples else self.error}
-        vector = max(self.samples, key=lambda face: face[:2])[2]
-        return {"model_version": MODEL_VERSION, "embedding": vector}
+        vectors = []
+        for _, _, vector in sorted(self.samples, key=lambda face: face[:2], reverse=True):
+            if all(1 - np.dot(vector, saved) >= 0.015 for saved in vectors):
+                vectors.append(vector)
+            if len(vectors) == 5:
+                break
+        return {"model_version": MODEL_VERSION, "embeddings": vectors}
 
 
 class CameraTask:
@@ -66,10 +73,17 @@ class CameraTask:
         self.last_job = None
         self.enrollment = None
         self.matches = deque(maxlen=5)
+        self.candidate_votes = deque(maxlen=5)
         self.suggestion = None
         self.identity_conflict = False
         self.last_match = float("-inf")
+        self.last_identity = float("-inf")
+        self.identity = OccupantIdentity()
+        self.returning = None
+        self.last_body = None
         self.pending = None
+        self.pending_samples = None
+        self.previous_event = None
         self.sampled = 0
         self.unknown = 0
         self.thread = Thread(target=self.run, daemon=True)
@@ -118,6 +132,15 @@ class CameraTask:
         self.last_job = job.id
         self.enrollment = None
 
+    def candidate_ids(self):
+        distances = defaultdict(list)
+        for observation in self.candidate_votes:
+            for item in observation:
+                distances[item["customer_id"]].append(item["distance"])
+        ranked = sorted((-len(values), median(values), customer)
+                        for customer, values in distances.items() if len(values) >= 2)
+        return [customer for _, _, customer in ranked[:3]]
+
     def _recognize(self, face, now):
         self.last_match = now
         try:
@@ -133,9 +156,11 @@ class CameraTask:
             self.last_candidate = dict(id=candidate, name=response.get("name"), distance=response.get("distance"))
             self.report(f"Aday müşteri #{candidate}" if candidate else "Güvenilir eşleşme yok")
         self.matches.append(response["suggested_customer_id"])
+        self.candidate_votes.append(response.get("candidates") or [])
         positive = {value for value in self.matches if value is not None}
         if len(positive) > 1:
             self.identity_conflict = True
+            self.suggestion = None
             self.report("Çelişkili oylar · öneri yapılmayacak")
         elif positive:
             candidate = next(iter(positive))
@@ -150,41 +175,91 @@ class CameraTask:
         if frame is not None and model is not None:
             try:
                 bgr = cv2.cvtColor(np.asarray(frame.image), cv2.COLOR_RGB2BGR)
-                state, body = model.detect(bgr, self.roi)
+                state, body = model.detect(bgr, self.roi, self.last_body)
             except (cv2.error, RuntimeError, ValueError):
                 error = "person_inference_error"
                 logging.warning("person_inference_error")
         self.sampled += frame is not None
         self.unknown += state is Observation.UNKNOWN
         previous = self.machine.event_id
+        if body is not None:
+            if previous and self.last_body is not None and box_iou(body,self.last_body) < .15:
+                self.machine.mark_vacated(frame.received_at)
+            self.last_body = body
+        elif state is Observation.EMPTY or frame is None:
+            self.last_body = None
+        if state is not Observation.OCCUPIED:
+            self.identity.votes.clear()
+            self.returning = None
+            if previous is None:
+                self.identity.reference.clear()
+        fresh_job_frame = job and frame and frame.received_monotonic > job.observed_after
+        face = None
+        if body is not None and (fresh_job_frame or now - self.last_identity >= 1):
+            face, error = self.models.encode(bgr, body, self.roi)
+            self.last_identity = now
+            if face is not None:
+                if self.machine.vacated_at is not None:
+                    self.returning = self.identity.compare(face[2])
+                else:
+                    self.identity.sample(face[2])
+        center = ((body[0]+body[2])/2, (body[1]+body[3])/2) if body is not None else None
         event = self.machine.observe(state, frame.received_monotonic if frame else now,
-                                     frame.received_at if frame else datetime.now(timezone.utc))
+                                     frame.received_at if frame else datetime.now(timezone.utc),
+                                     identity=self.returning, center=center)
+        if self.machine.vacated_at is None:
+            self.returning = None
+            self.identity.votes.clear()
         if event:
+            self.pending_samples = None
+            if len(self.identity.reference) >= 3:
+                self.pending_samples = (event.ended_at.timestamp() + 900, {
+                    "event_id": event.event_id, "assignment_id": event.assignment_id,
+                    "model_version": MODEL_VERSION, "embeddings": self.identity.reference,
+                })
+            self.identity = OccupantIdentity()
             self.report("Oturum olayı oluşturuldu")
             self.pending = {
                 "event_id": event.event_id, "camera_key": self.camera["camera_key"],
                 "assignment_id": event.assignment_id, "started_at": event.started_at.isoformat(),
                 "ended_at": event.ended_at.isoformat(), "suggested_customer_id": self.suggestion,
             }
+            if self.previous_event:
+                self.pending["previous_event_id"] = self.previous_event
+            self.previous_event = event.event_id if event.review else None
+            if event.review:
+                self.pending["awaits_next"] = True
+                self.pending_samples = None
+            if self.suggestion is None:
+                candidates = self.candidate_ids()
+                if candidates:
+                    self.pending["candidate_customer_ids"] = candidates
+        if not self.machine.armed and self.previous_event:
+            event_id, self.previous_event = self.previous_event, None
+            try:
+                self.client.request("POST", f"/v1/boundaries/{event_id}/release", {
+                    "assignment_id": self.camera["assignment_id"],
+                }, business=self.business)
+            except APIError:
+                self.report("Oturum sınırı incelemeyi bekliyor")
         if previous != self.machine.event_id:
+            if previous is not None:
+                self.identity = OccupantIdentity()
             self.last_candidate = None
             self.matches.clear()
+            self.candidate_votes.clear()
             self.suggestion = None
             self.identity_conflict = False
             self.last_match = float("-inf")
 
-        matching = self.machine.event_id and self.suggestion is None and not self.identity_conflict
-        fresh_job_frame = job and frame and frame.received_monotonic > job.observed_after
-        if bgr is not None and (fresh_job_frame or (not job and matching and now - self.last_match >= 1)):
+        matching = self.machine.event_id and self.machine.vacated_at is None and self.suggestion is None
+        if fresh_job_frame and job.result is None:
             if body is None:
-                if fresh_job_frame:
-                    job.sample(None, "ambiguous_face" if state is Observation.UNKNOWN else "no_face")
+                job.sample(None, "ambiguous_face" if state is Observation.UNKNOWN else "no_face")
             else:
-                face, error = self.models.encode(bgr, body, self.roi)
-                if fresh_job_frame and job.result is None:
-                    job.sample(face, error)
-                elif not job and face is not None:
-                    self._recognize(face, now)
+                job.sample(face, error)
+        elif not job and matching and face is not None and now - self.last_match >= 1:
+            self._recognize(face, now)
         if job:
             if model is None:
                 job.result = {"error_code": "model_unavailable"}
@@ -200,9 +275,9 @@ class CameraTask:
                 tick = max(tick + 0.5, monotonic())
                 if self.pending is not None:
                     try:
-                        self.outbox.add(self.business, self.pending)
+                        self.outbox.add(self.business, self.pending, self.pending_samples)
                         self.report("SQLite kuyruğuna eklendi")
-                        self.pending = None
+                        self.pending = self.pending_samples = None
                     except (OSError, sqlite3.Error):
                         self.report("Kuyruk yazma hatası · outbox_write_failed")
                         logging.error("outbox_write_failed")
@@ -221,7 +296,7 @@ class CameraTask:
                     self._observe(frame, now, self.detector)
             if self.pending is not None:
                 try:
-                    self.outbox.add(self.business, self.pending)
+                    self.outbox.add(self.business, self.pending, self.pending_samples)
                 except (OSError, sqlite3.Error):
                     logging.error("outbox_write_failed")
 

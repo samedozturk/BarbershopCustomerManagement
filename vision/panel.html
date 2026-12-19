@@ -71,6 +71,8 @@ function render(c) {
     'Son aday':c.match?.id?(c.match.name||'')+' #'+c.match.id:null,
     'Mesafe (düşük daha iyi)':c.match?.distance?.toFixed(3),
     'Son 5 oy':c.votes?.map(v=>v?'#'+v:'∅').join(' · ')||'—',
+    'Dönüş karşılaştırması':c.identity_votes?.map(v=>({same:'Aynı',different:'Farklı'})[v]||'Belirsiz').join(' · ')||'—',
+    'Adaylar':c.candidates?.map(id=>'#'+id).join(' · ')||'—',
     'Öneri':c.conflict?'Çelişkili oylar':c.suggestion?'Sabit · #'+c.suggestion:'Bekleniyor'})
   const model = ready => ready==null?'—':ready?'Hazır':'Kullanılamıyor'
   fields('health',{'Son kare yaşı':c.age==null?null:c.age+' sn','Kesinti sayısı':c.interruptions,'Analiz':c.fps+' kare/sn',

@@ -8,6 +8,8 @@
 
 **Hedef** — Bir hizmet için doğru berbere tek bekleyen oturum düşsün. Koltuğa kimin oturduğunu takip et, geçmiş müşteri kaydını ayrıca ara. Kayıtlı yüzü olmayan müşteri de hizmet alabilsin. Ziyaret ve gelir yalnız berber onayıyla oluşsun.
 
+**Uygulama durumu** — Koltuk adayı seçimi, yerel dönüş kontrolü, sınır incelemesi, çoklu yüz kaydı, en fazla üç müşteri adayı ve misafir akışı kodlandı. Migration dosyaları 018–021 olarak ayrıldı. PostgreSQL entegrasyonu, sentetik dönüş senaryoları, misafirin beş ziyaretlik geçmişi ve Android paketleme doğrulandı. Gerçek telefonla eşik kalibrasyonu ve üretim tahmin doğrulaması açık. Bekleyen sınırın hızlı serbest bırakılması özel socket isteğine bağlıdır. İstek ulaşmazsa 24 saatlik süre uygulanır.
+
 ### 1.1 Başlangıç ve değişmeyecek davranışlar
 
 - [ ] Önce `AGENTS.md`, `README.md`, `docs/decisions/0002*` ve `0004*` dosyalarını oku. Git durumunu, güncel main dalını ve son migration numarasını kontrol et. Aşağıdaki test komutlarını değişikliklerden önce ve sonra çalıştır. Her aşamayı ilgili testler geçince ayrı commit'e al. Donanımla doğrulanmayan maddeleri açık bırak.

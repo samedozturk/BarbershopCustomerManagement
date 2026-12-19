@@ -24,7 +24,7 @@ func ClosestFaces(ctx context.Context, tx pgx.Tx, business, member int64, role, 
 		WHERE f.business_id=$1 AND f.model_version=$5 AND vector_dims(f.embedding)=128
 		AND f.revoked_at IS NULL AND COALESCE(f.enrolled_at,f.consented_at) IS NOT NULL AND `+visibleCustomer+`
 	) SELECT customer_id,min(embedding <=> $2::vector) AS distance FROM eligible
-		GROUP BY customer_id ORDER BY distance,customer_id LIMIT 2`, business, vector, member, role, version)
+		GROUP BY customer_id ORDER BY distance,customer_id LIMIT 3`, business, vector, member, role, version)
 	if err != nil {
 		return nil, err
 	}

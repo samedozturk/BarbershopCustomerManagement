@@ -176,6 +176,8 @@ func (h handler) internalMux() *http.ServeMux {
 	mux.HandleFunc("POST /v1/enrollments/{id}/result", h.route(true, h.completeJob))
 	mux.HandleFunc("POST /v1/match", h.route(true, h.match))
 	mux.HandleFunc("POST /v1/sessions", h.route(true, h.session))
+	mux.HandleFunc("POST /v1/sessions/{id}/samples", h.route(true, h.samples))
+	mux.HandleFunc("POST /v1/boundaries/{event}/release", h.route(true, h.releaseBoundary))
 	return mux
 }
 

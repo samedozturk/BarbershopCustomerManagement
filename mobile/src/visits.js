@@ -79,18 +79,21 @@ function CustomerSearch({ prefix, select, header, disabled, dataVersion }) {
   const [search, setSearch] = useState('');
   const [page, setPage] = useState(1);
   const [segment, setSegment] = useState('');
+  const [guestsOnly, setGuestsOnly] = useState(false);
   const [choosingSegment, setChoosingSegment] = useState(false);
   useEffect(() => {
     const timer = setTimeout(() => { setSearch(input.trim()); setPage(1); }, 300);
     return () => clearTimeout(timer);
   }, [input]);
-  const list = useLoad(prefix + '/customers?' + query({ q: search, segment, page }), dataVersion);
+  const list = useLoad(prefix + '/customers?' + query({ q: search, segment, page, is_guest: guestsOnly ? 'true' : undefined }), dataVersion);
   useAutoRefresh(list);
   const contents = <>
     <Field label="Müşteri ara" placeholder="Ad veya telefon" editable={!disabled} value={input} onChangeText={setInput} />
     {header && <Row><Button title={segmentLabels[segment] ?? 'Tümü'} icon="filter-outline"
       accessibilityLabel={'Müşteri segmenti, ' + (segmentLabels[segment] ?? 'Tümü')}
-      onPress={() => setChoosingSegment(true)} /></Row>}
+      onPress={() => setChoosingSegment(true)} />
+      <Chip title="Misafirler" selected={guestsOnly} onPress={() => { setGuestsOnly(!guestsOnly); setPage(1); }} />
+    </Row>}
     {choosingSegment && <FilterDialog title="Müşteri segmenti" onClose={() => setChoosingSegment(false)}>
       <FilterOptions options={customerSegments} value={segment} onChange={value => {
         setSegment(value);
@@ -351,6 +354,8 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
     ? { customer_id: session.suggested_customer_id, name: session.suggested_customer_name } : null);
   const [selected, setSelected] = useState(initialCustomer);
   const [isNew, setIsNew] = useState(Boolean(startNew));
+  const [isGuest, setIsGuest] = useState(false);
+  const [showCandidates, setShowCandidates] = useState(Boolean(session?.candidates?.length));
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
   const originalTime = visitTime(visit?.visited_at);
@@ -369,9 +374,9 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
   const changedServices = ids.length !== existing.length || ids.some(id => !existing.some(s => s.service_id === id));
   const changedCustomer = Boolean(selected && selected.customer_id !== initialCustomer?.customer_id);
   const changedVisit = changedCustomer || changedTime || changedServices;
-  const canSave = (isNew ? name.trim() && validPhone(phone) : selected || visit) &&
+  const canSave = (isGuest || (isNew ? name.trim() && validPhone(phone) : selected || visit)) &&
     (!visit || changedVisit) && (!changedTime || updatedTime) && ids.length && !services.loading && !services.error;
-  const dirty = name || phone || isNew !== Boolean(startNew) || selected?.customer_id !== initialCustomer?.customer_id || changedVisit;
+  const dirty = isGuest || name || phone || isNew !== Boolean(startNew) || selected?.customer_id !== initialCustomer?.customer_id || changedVisit;
   const draft = useDraftGuard(Boolean(dirty) && !uncertain, action.busy);
 
   function submit() {
@@ -384,7 +389,7 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
         await api(prefix + '/visits/' + visit.visit_id, { method: 'PATCH', body });
         draft.finish(() => done('Ziyaret güncellendi.'));
       } else {
-        const body = isNew ? { new_customer: { name: name.trim(), phone: phone || null } } : { customer_id: selected.customer_id };
+        const body = isGuest ? { create_guest: true } : isNew ? { new_customer: { name: name.trim(), phone: phone || null } } : { customer_id: selected.customer_id };
         const path = session ? '/service-sessions/' + session.session_id + '/confirm' : '/visits';
         try {
           await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids } });
@@ -410,16 +415,23 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
     <Title>{visit ? 'Ziyareti düzenle' : session ? 'Oturumu onayla' : 'Yeni ziyaret'}</Title>
     <Section title="Müşteri">
       {!visit && <Row>
-        <Chip title="Mevcut müşteri" selected={!isNew} disabled={locked} onPress={() => setIsNew(false)} />
-        <Chip title="Yeni müşteri" selected={isNew} disabled={locked} onPress={() => setIsNew(true)} />
+        <Chip title="Mevcut müşteri" selected={!isNew && !isGuest} disabled={locked} onPress={() => { setIsNew(false); setIsGuest(false); }} />
+        <Chip title="Yeni müşteri" selected={isNew} disabled={locked} onPress={() => { setIsNew(true); setIsGuest(false); }} />
+        {session && <Chip title="Misafir olarak kaydet" selected={isGuest} disabled={locked}
+          onPress={() => { setIsGuest(true); setIsNew(false); }} />}
       </Row>}
-      {isNew ? <>
+      {isGuest ? <Label muted>{session.samples_available ? 'Yeni misafir profiline bu oturumun yüz örnekleri bağlanır.' : 'Yüz örneği bulunamadı. Kaydı daha sonra müşteri kartından alabilirsin.'}</Label> : isNew ? <>
         <CustomerNameField value={name} onChangeText={setName} editable={!locked} />
         <PhoneField value={phone} onChangeText={setPhone} editable={!locked} />
       </> : selected ? <Box>
         <Label bold>{selected.name}</Label>
         {selected.phone && <Label muted>{formatPhone(selected.phone)}</Label>}
         <Row><Button title="Müşteriyi değiştir" disabled={locked} onPress={() => setSelected(null)} /></Row>
+      </Box> : showCandidates ? <Box>
+        <Label bold>Müşterin hangisiydi?</Label>
+        {session.candidates.map(candidate => <Button key={candidate.customer_id} title={candidate.name}
+          disabled={locked} onPress={() => setSelected(candidate)} />)}
+        <Button title="Hiçbiri" disabled={locked} onPress={() => setShowCandidates(false)} />
       </Box> : <CustomerSearch prefix={prefix} select={setSelected} disabled={locked} />}
     </Section>
     {visit && <VisitDateTime value={date} onChange={setDate} disabled={locked}
@@ -473,7 +485,17 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
     <Result load={list} empty="Onay bekleyen oturum yok.">{data => data.map(session => <Box key={session.session_id}>
       <Label bold>{session.suggested_customer_name ? 'Önerilen müşteri · ' + session.suggested_customer_name : 'Müşteri önerisi yok'}</Label>
       <Label muted numeric>{time(session.started_at)} – {time(session.ended_at)}</Label>
-      <Row>
+      {session.boundary_review === 'review' ? <Section title="Aynı müşteri devam mı etti?">
+        {data.filter(item => item.session_id === session.previous_session_id).map(item =>
+          <Label key={item.session_id} muted>Önceki aralık · {time(item.started_at)} – {time(item.ended_at)}</Label>)}
+        <Row>{[['same','Aynı müşteri'],['different','Farklı müşteri']].map(([decision, title]) =>
+          <Button key={decision} title={title} disabled={action.busy || action.uncertain || list.loading}
+            onPress={() => action.run(async () => {
+              await api(prefix + '/service-sessions/' + session.session_id + '/resolve-boundary', { method: 'POST', body: { decision } });
+              refreshWorkspace();
+            })} />)}</Row>
+      </Section> : session.boundary_review === 'waiting' ?
+        <Label muted>Bağlı oturumun incelemesi bekleniyor.</Label> : <Row>
         <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
         <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
           try {
@@ -485,7 +507,7 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
             refreshWorkspace();
           }
         }))} />
-      </Row>
+      </Row>}
     </Box>)}</Result>
   </Screen>;
 }

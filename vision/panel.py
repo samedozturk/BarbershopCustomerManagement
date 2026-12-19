@@ -27,6 +27,8 @@ def timers(machine, state, at):
     if machine.event_id:
         if state is Observation.EMPTY:
             return "Oturumun bitmesine", END_SECONDS, elapsed
+        if state is Observation.OCCUPIED and machine.vacated_at is not None:
+            return "Müşterinin dönüşü doğrulanıyor", 0, 0
         return ("Ölçüm bekleniyor" if state is Observation.UNKNOWN else "Oturum aktif"), 0, 0
     if state is Observation.OCCUPIED:
         return "Oturumun başlamasına", START_SECONDS, elapsed
@@ -146,7 +148,8 @@ class Panel:
                        active=active, person=task.detector is not None, face=task.models.model is not None,
                        job=job.id if job else None, samples=len(job.samples) if job else 0,
                        votes=list(task.matches), suggestion=task.suggestion, conflict=task.identity_conflict,
-                       match=task.last_candidate, error=error, connected=frame is not None)
+                       match=task.last_candidate, candidates=task.candidate_ids(),
+                       identity_votes=list(task.identity.votes), error=error, connected=frame is not None)
             row["reader"] = task.reader
             row["body"] = body
 

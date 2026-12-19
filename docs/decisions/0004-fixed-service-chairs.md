@@ -13,3 +13,8 @@
 - Go API üyelik, kamera ataması, kayıt, aday arama ve oturum verisini yönetir. Tek Python worker tüm işletmelerin aktif kameralarını aynı makinede özel Unix socket üzerinden alır. Socket dizini 0700, dosya 0600 izinleriyle çalışır. Worker işletme kimliğini eşleşme koşulu olarak gönderir. Go her istekte kamera atamasını ilgili işletme ve aktif üyelikle doğrular. Kamera görevleri işletme ve atama kimliğiyle, teslim kuyruğu işletme ve olay kimliğiyle ayrılır.
 - Yeni olaylarda kamera sürümü ve UUIDv4 olay kimliği kullanılır. Aynı olayın tekrarı aynı oturumu döndürür. Atama değişince önceki sürümden yeni olay kabul edilmez.
 - Worker müşteri önerisini atanmış üyenin erişimiyle sınırlar. API oturum ekleme, listeleme ve onay anında erişimi yeniden denetler.
+
+## Müşteri geçişi ve misafir profili
+
+- Görüntü işleme koltuk izini aynı oturumdaki geçici yüz örnekleriyle destekler. Kesin olmayan geçişlerde iki hizmet aralığı arasındaki sınırı atanmış üye karara bağlar.
+- Üye ad veya telefon olmadan bir oturumu yeni misafir profiline bağlayabilir. Uygun yüz örnekleri 15 dakikaya kadar bellekte bekler ve onay işlemi sırasında bu profile kaydedilir. Profil bilgileri sonradan aynı müşteri kaydına eklenir.

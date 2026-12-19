@@ -156,23 +156,38 @@ func checkCustomer(ctx context.Context, tx pgx.Tx, business int64, m member, cus
 
 func (h handler) completeJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, _ member) (result, error) {
 	var input struct {
-		Assignment string    `json:"assignment_id"`
-		Version    string    `json:"model_version"`
-		Embedding  []float64 `json:"embedding"`
-		Error      string    `json:"error_code"`
+		Assignment string      `json:"assignment_id"`
+		Version    string      `json:"model_version"`
+		Embedding  []float64   `json:"embedding"`
+		Embeddings [][]float64 `json:"embeddings"`
+		Error      string      `json:"error_code"`
 	}
 	jobID := r.PathValue("id")
 	if decode(w, r, &input) != nil || !uuidPattern.MatchString(jobID) || !uuidPattern.MatchString(input.Assignment) {
 		return result{}, badInput
 	}
-	vector, valid := embedding(input.Version, input.Embedding)
+	var vectors []string
+	samples := input.Embeddings
+	if input.Embedding != nil {
+		if samples != nil {
+			return result{}, badInput
+		}
+		samples = [][]float64{input.Embedding}
+	}
+	for _, sample := range samples {
+		vector, ok := embedding(input.Version, sample)
+		if !ok {
+			return result{}, badInput
+		}
+		vectors = append(vectors, vector)
+	}
 	switch input.Error {
 	case "":
-		if !valid {
+		if len(vectors) == 0 || len(vectors) > 5 {
 			return result{}, badInput
 		}
 	case "camera_offline", "no_face", "ambiguous_face", "low_quality", "model_unavailable":
-		if input.Version != "" || input.Embedding != nil {
+		if input.Version != "" || samples != nil {
 			return result{}, badInput
 		}
 	default:
@@ -226,9 +241,11 @@ func (h handler) completeJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 			AND model_version=$3 AND revoked_at IS NULL`, business, j.customer, input.Version); err != nil {
 			return result{}, err
 		}
-		if _, err = tx.Exec(ctx, `INSERT INTO face_embeddings(business_id,customer_id,model_version,embedding,enrolled_at)
+		for _, vector := range vectors {
+			if _, err = tx.Exec(ctx, `INSERT INTO face_embeddings(business_id,customer_id,model_version,embedding,enrolled_at)
 			VALUES($1,$2,$3,$4::vector,now())`, business, j.customer, input.Version, vector); err != nil {
-			return result{}, err
+				return result{}, err
+			}
 		}
 	}
 	err = tx.QueryRow(ctx, `UPDATE face_enrollment_jobs SET status=$2,error_code=NULLIF($3,''),finished_at=now()

@@ -72,6 +72,11 @@ Python 3.11 veya 3.12 kurulu olmalı. Proje kökünde `./scripts/start.sh` çal�
 3. IP Webcam için `192.168.1.50` girişi `http://192.168.1.50:8080/video` olarak kaydedilir. Özel port için `192.168.1.50:9000`, farklı bir yol için tam HTTP/MJPEG veya H.264 RTSP adresi kullan. Örnek RTSP adresi `rtsp://192.168.1.50:554/live`.
 4. Müşteri kartından **Kameradan yüz kaydet** seçeneğini kullan. Koltuk başlangıçta 5 saniye boş kalmalı. Oturum 25 saniye doluluk ve hizmet sonunda 45 saniye boşlukla doğrulanır. Berber öneriyi **Bekleyen oturumlar** ekranında kontrol eder.
 
+
+Koltuk boşaldıktan sonra aynı kişi doğrulanırsa mevcut oturum devam eder. Farklı kişi doğrulanırsa yeni oturum başlar. Belirsiz geçişlerde **Bekleyen oturumlar** ekranında iki aralığın aynı müşteriye ait olup olmadığını seç. Birden fazla yüz eşleşmesi varsa en fazla üç müşteri önerisi görürsün.
+
+Ad veya telefon bilinmiyorsa **Misafir olarak kaydet** seçeneğini kullan. Oturumun geçerli yüz örnekleri varsa profil sonraki ziyaretlerde önerilebilir. Örnekler onay beklerken 15 dakikaya kadar bellekte tutulur. Gerekirse müşteri kartından yeniden yüz kaydet. **Müşteriler → Misafirler** filtresiyle profili bulabilir, bilgilerini daha sonra tamamlayabilirsin. Ziyaret geçmişi aynı profilde kalır.
+
 Tek servis tüm işletmelerin atamalarını yaklaşık iki saniyede bir yeniler. İşletmeyi mobil oturum ve seçilen atama belirler. Telefonların özel IPv4 adreslerine bilgisayardan erişim gerekir. Ayrı ağlarda aynı IP ve portu kullanan telefonlar için bilgisayardan ayırt edilebilir yayın adresleri gerekir.
 
 Bağlantı sorununda `.run/vision.log` dosyasını kontrol et. İsteğe bağlı yerel kamera testi için aşağıdaki komutta telefon adresini değiştir. `--preview` yerel Tk penceresinde koltuk alanını gösterir.

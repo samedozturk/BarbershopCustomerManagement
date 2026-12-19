@@ -26,7 +26,7 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(enrollment.finish(), {"error_code": "low_quality"})
         enrollment.sample((120, 0.95, [0.99, 0.14]), None)
         enrollment.sample((90, 0.97, [1.0, 0.0]), None)
-        self.assertEqual(enrollment.finish()["embedding"], [0.99, 0.14])
+        self.assertEqual(enrollment.finish()["embeddings"][0], [0.99, 0.14])
         enrollment.sample((110, 0.97, [0.0, 1.0]), None)
         self.assertEqual(enrollment.finish(), {"error_code": "ambiguous_face"})
 

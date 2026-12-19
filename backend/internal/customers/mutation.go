@@ -34,7 +34,8 @@ func (h *Handler) ChangeCustomer() http.Handler {
 					SELECT id, role FROM business_memberships WHERE business_id = $1 AND user_id = $2
 						AND removed_at IS NULL FOR SHARE
 				)
-				UPDATE customers c SET name = $4, phone = NULLIF($5::text, '')
+				UPDATE customers c SET name = CASE WHEN c.is_guest AND $4=c.name AND NULLIF($5::text, '') IS NOT NULL THEN 'Müşteri #' || c.id ELSE $4 END,
+                phone = NULLIF($5::text, ''), is_guest = c.is_guest AND $4=c.name AND NULLIF($5::text, '') IS NULL
 				WHERE c.business_id = $1 AND c.id = $3 AND c.deleted_at IS NULL
 				AND EXISTS (SELECT 1 FROM member m WHERE `+VisibleCustomerSQL+`)
 				RETURNING c.id`, businessID, userID, customerID, input.Name, input.Phone).Scan(&id)
@@ -70,8 +71,10 @@ func (h *Handler) deleteCustomer(ctx context.Context, businessID, userID, custom
 			RETURNING id
 		), erased AS (
 			DELETE FROM face_embeddings WHERE business_id = $1 AND customer_id IN (SELECT id FROM removed)
-		)
-		SELECT id FROM removed`, businessID, userID, customerID).Scan(&customerID)
+		), removed_candidates AS (
+            DELETE FROM service_session_candidates WHERE business_id=$1 AND customer_id IN (SELECT id FROM removed)
+        )
+        SELECT id FROM removed`, businessID, userID, customerID).Scan(&customerID)
 	if err != nil {
 		return err
 	}

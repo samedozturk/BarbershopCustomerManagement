@@ -98,6 +98,12 @@ func (r repository) changeVisit(ctx context.Context, businessID, userID, visitID
 		return err
 	}
 	if correction == nil || correction.CustomerID != nil {
+		if _, err := tx.Exec(ctx, `UPDATE face_embeddings f SET revoked_at=now()
+            FROM service_sessions s JOIN visits v ON v.business_id=s.business_id AND v.id=s.visit_id
+            WHERE s.business_id=$1 AND v.id=$2 AND f.business_id=s.business_id AND f.source_session_id=s.id
+            AND f.revoked_at IS NULL AND (v.cancelled_at IS NOT NULL OR f.customer_id<>v.customer_id)`, businessID, visitID); err != nil {
+			return err
+		}
 		if _, err := tx.Exec(ctx, `DELETE FROM visit_return_ratings r USING visits v
 			WHERE r.business_id = $1 AND r.visit_id = $2 AND v.business_id = r.business_id
 				AND v.id = r.visit_id AND (v.cancelled_at IS NOT NULL OR v.customer_id <> r.customer_id)`,

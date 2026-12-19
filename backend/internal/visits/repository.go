@@ -2,6 +2,8 @@ package visits
 
 import (
 	"context"
+
+	"barbershop/internal/customers"
 	"encoding/json"
 	"errors"
 	"time"
@@ -21,6 +23,7 @@ type newCustomer struct {
 }
 
 type confirmInput struct {
+	CreateGuest bool         `json:"create_guest"`
 	CustomerID  *int64       `json:"customer_id"`
 	NewCustomer *newCustomer `json:"new_customer"`
 	Services    []int64      `json:"service_ids"`
@@ -33,13 +36,23 @@ type createSessionInput struct {
 	SuggestedCustomerID *int64 `json:"suggested_customer_id"`
 }
 
+type sessionCandidate struct {
+	ID      int64  `json:"customer_id"`
+	Name    string `json:"name"`
+	IsGuest bool   `json:"is_guest"`
+}
+
 type sessionItem struct {
-	ID                    int64   `json:"session_id"`
-	SuggestedCustomerID   *int64  `json:"suggested_customer_id,omitempty"`
-	SuggestedCustomerName *string `json:"suggested_customer_name,omitempty"`
-	StartedAt             string  `json:"started_at"`
-	EndedAt               string  `json:"ended_at"`
-	CreatedAt             string  `json:"created_at"`
+	SamplesAvailable      bool               `json:"samples_available"`
+	PreviousSessionID     *int64             `json:"previous_session_id,omitempty"`
+	BoundaryReview        string             `json:"boundary_review"`
+	Candidates            []sessionCandidate `json:"candidates"`
+	ID                    int64              `json:"session_id"`
+	SuggestedCustomerID   *int64             `json:"suggested_customer_id,omitempty"`
+	SuggestedCustomerName *string            `json:"suggested_customer_name,omitempty"`
+	StartedAt             string             `json:"started_at"`
+	EndedAt               string             `json:"ended_at"`
+	CreatedAt             string             `json:"created_at"`
 }
 
 type visitHistoryItem struct {
@@ -264,9 +277,20 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		return nil, errNotMember
 	}
 	rows, err := r.db.Query(ctx, `
-		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text
+		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text, p.id,
+            CASE WHEN p.id IS NOT NULL THEN
+                CASE WHEN p.previous_event_id IS NULL THEN 'review' ELSE 'waiting' END
+            WHEN ss.awaits_next AND (ss.created_at>now()-interval '24 hours' OR EXISTS (
+                SELECT 1 FROM service_sessions child WHERE child.business_id=ss.business_id AND child.previous_event_id=ss.event_id
+                AND child.assigned_membership_id=ss.assigned_membership_id)) THEN 'waiting' ELSE 'none' END,
+            COALESCE((SELECT jsonb_agg(jsonb_build_object('customer_id',c.id,'name',c.name,'is_guest',c.is_guest) ORDER BY sc.rank)
+               FROM service_session_candidates sc JOIN customers c ON c.business_id=sc.business_id AND c.id=sc.customer_id
+               WHERE sc.business_id=ss.business_id AND sc.session_id=ss.id AND c.deleted_at IS NULL
+               AND `+customers.VisibleCustomerSQL+`), '[]'::jsonb)
 		FROM service_sessions ss
-		LEFT JOIN customers c ON c.business_id = ss.business_id AND c.id = ss.suggested_customer_id AND c.deleted_at IS NULL
+		LEFT JOIN service_sessions p ON p.business_id=ss.business_id AND p.event_id=ss.previous_event_id
+            AND p.status='pending' AND p.assigned_membership_id=ss.assigned_membership_id AND p.source_assignment_id=ss.source_assignment_id
+        LEFT JOIN customers c ON c.business_id = ss.business_id AND c.id = ss.suggested_customer_id AND c.deleted_at IS NULL
             AND (ss.event_id IS NULL OR EXISTS (
                 SELECT 1 FROM business_memberships assigned WHERE assigned.id=ss.assigned_membership_id
                 AND assigned.business_id=ss.business_id AND (assigned.role='owner' OR c.created_by_membership_id=assigned.id
@@ -284,9 +308,10 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		var item sessionItem
 		var suggestedID *int64
 		var suggestedName *string
-		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt); err != nil {
+		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.BoundaryReview, &item.Candidates); err != nil {
 			return nil, err
 		}
+		item.SamplesAvailable = customers.SessionFacesAvailable(businessID, item.ID)
 		item.SuggestedCustomerID = suggestedID
 		item.SuggestedCustomerName = suggestedName
 		items = append(items, item)
@@ -310,22 +335,29 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 		return 0, err
 	}
 	var status string
+	var blocked bool
 	var endedAt time.Time
 	var suggestedID *int64
 	var workerEvent bool
-	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id, event_id IS NOT NULL FROM service_sessions
-		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID, &workerEvent)
+	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id, event_id IS NOT NULL, `+boundaryBlockedSQL+` FROM service_sessions ss
+		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID, &workerEvent, &blocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, errNotFound
 	}
 	if err != nil {
 		return 0, err
 	}
-	if status != "pending" {
+	if status != "pending" || blocked {
 		return 0, errNotPending
 	}
 	var customerID int64
-	if !workerEvent && input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
+	if input.CreateGuest {
+		err = tx.QueryRow(ctx, `INSERT INTO customers (business_id,name,created_by_membership_id,is_guest)
+            VALUES ($1,'Misafir',$2,true) RETURNING id`, businessID, membershipID).Scan(&customerID)
+		if err == nil {
+			_, err = tx.Exec(ctx, `UPDATE customers SET name='Misafir #' || id WHERE business_id=$1 AND id=$2`, businessID, customerID)
+		}
+	} else if !workerEvent && input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
 		// The inference service may link the assigned barber to a first-time customer.
 		err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE business_id = $1 AND id = $2
 			AND deleted_at IS NULL FOR SHARE`, businessID, *suggestedID).Scan(&customerID)
@@ -338,6 +370,11 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	if err != nil {
 		return 0, err
 	}
+	if input.CreateGuest {
+		if err := customers.SaveGuestFaces(ctx, tx, businessID, sessionID, customerID); err != nil {
+			return 0, err
+		}
+	}
 	prices, err := activeServicePrices(ctx, tx, businessID, input.Services)
 	if err != nil {
 		return 0, err
@@ -349,12 +386,16 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	if err := insertVisitServices(ctx, tx, businessID, visitID, input.Services, prices); err != nil {
 		return 0, err
 	}
+	if _, err := tx.Exec(ctx, `DELETE FROM service_session_candidates WHERE business_id=$1 AND session_id=$2`, businessID, sessionID); err != nil {
+		return 0, err
+	}
 	if _, err := tx.Exec(ctx, `UPDATE service_sessions SET status = 'confirmed', reviewed_by_membership_id = $3, reviewed_at = now(), visit_id = $4 WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID, visitID); err != nil {
 		return 0, err
 	}
 	if err := tx.Commit(ctx); err != nil {
 		return 0, err
 	}
+	customers.DiscardSessionFaces(businessID, sessionID)
 	return visitID, nil
 }
 
@@ -373,19 +414,27 @@ func (r repository) dismissSession(ctx context.Context, businessID, userID, sess
 		return err
 	}
 	var status string
-	err = tx.QueryRow(ctx, `SELECT status FROM service_sessions WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status)
+	var blocked bool
+	err = tx.QueryRow(ctx, `SELECT status, `+boundaryBlockedSQL+` FROM service_sessions ss WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &blocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return errNotFound
 	}
 	if err != nil {
 		return err
 	}
-	if status != "pending" {
+	if status != "pending" || blocked {
 		return errNotPending
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM service_session_candidates WHERE business_id=$1 AND session_id=$2`, businessID, sessionID); err != nil {
+		return err
 	}
 	_, err = tx.Exec(ctx, `UPDATE service_sessions SET status = 'dismissed', reviewed_by_membership_id = $3, reviewed_at = now() WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID)
 	if err != nil {
 		return err
 	}
-	return tx.Commit(ctx)
+	if err := tx.Commit(ctx); err != nil {
+		return err
+	}
+	customers.DiscardSessionFaces(businessID, sessionID)
+	return nil
 }

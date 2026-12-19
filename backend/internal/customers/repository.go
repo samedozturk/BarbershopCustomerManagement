@@ -49,16 +49,16 @@ func (h *Handler) create(ctx context.Context, businessID, userID int64, input cu
 func (h *Handler) get(ctx context.Context, businessID, userID, customerID int64) (customer, error) {
 	var item customer
 	err := h.db.QueryRow(ctx, `
-		SELECT c.id, c.name, c.phone, c.created_at::text, s.segment, s.last_visit_at, s.days_since_last_visit
+		SELECT c.id, c.name, c.phone, c.created_at::text, s.segment, s.last_visit_at, s.days_since_last_visit, c.is_guest
 		FROM customers c JOIN business_memberships m ON m.business_id = c.business_id
 		`+segmentSQL+`
 		WHERE c.business_id = $1 AND m.user_id = $2 AND c.id = $3
 		AND m.removed_at IS NULL AND c.deleted_at IS NULL AND `+VisibleCustomerSQL, businessID, userID, customerID).
-		Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt, &item.Segment, &item.LastVisitAt, &item.DaysSinceLastVisit)
+		Scan(&item.ID, &item.Name, &item.Phone, &item.CreatedAt, &item.Segment, &item.LastVisitAt, &item.DaysSinceLastVisit, &item.IsGuest)
 	return item, err
 }
 
-func (h *Handler) search(ctx context.Context, businessID, userID int64, query, segment string, page, pageSize int64) (customerPage, error) {
+func (h *Handler) search(ctx context.Context, businessID, userID int64, query, segment string, page, pageSize int64, guest string) (customerPage, error) {
 	var result customerPage
 	err := h.db.QueryRow(ctx, `
 		WITH member AS (
@@ -66,7 +66,7 @@ func (h *Handler) search(ctx context.Context, businessID, userID int64, query, s
 			WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL
 		), visible AS (
 			SELECT c.* FROM customers c JOIN member m USING (business_id)
-			WHERE c.deleted_at IS NULL
+			WHERE c.deleted_at IS NULL AND (NULLIF($8::text, '') IS NULL OR c.is_guest = NULLIF($8::text, '')::boolean)
 			AND ($3 = '' OR c.name ILIKE '%' || $3 || '%' OR COALESCE(c.phone, '') ILIKE '%' || $3 || '%')
 			AND `+VisibleCustomerSQL+`
 		), candidates AS (
@@ -75,7 +75,7 @@ func (h *Handler) search(ctx context.Context, businessID, userID int64, query, s
 			OFFSET CASE WHEN $4 = '' THEN $7::bigint ELSE 0 END
 		), profiles AS (
 			SELECT c.id AS customer_id, c.name, c.phone, c.created_at::text AS created_at,
-				s.segment, s.last_visit_at, s.days_since_last_visit
+				s.segment, s.last_visit_at, s.days_since_last_visit, c.is_guest
 			FROM candidates c JOIN member m USING (business_id)
 			`+segmentSQL+`
 			WHERE $4 = '' OR s.segment = $4
@@ -88,7 +88,7 @@ func (h *Handler) search(ctx context.Context, businessID, userID int64, query, s
 			'page', $5::bigint, 'page_size', $6,
 			'total', CASE WHEN $4 = '' THEN (SELECT count(*) FROM visible) ELSE (SELECT count(*) FROM profiles) END
 		)
-		FROM member`, businessID, userID, query, segment, page, pageSize, (page-1)*pageSize).Scan(&result)
+		FROM member`, businessID, userID, query, segment, page, pageSize, (page-1)*pageSize, guest).Scan(&result)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return result, errNotMember
 	}

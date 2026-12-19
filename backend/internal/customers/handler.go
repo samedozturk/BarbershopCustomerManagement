@@ -21,6 +21,7 @@ type Handler struct{ db store }
 func NewHandler(db store) *Handler { return &Handler{db: db} }
 
 type customer struct {
+	IsGuest            bool       `json:"is_guest"`
 	ID                 int64      `json:"customer_id"`
 	Name               string     `json:"name"`
 	Phone              *string    `json:"phone"`
@@ -136,7 +137,12 @@ func (h *Handler) Search() http.Handler {
 			writeError(w, http.StatusBadRequest, "page must be positive and page_size must be between 1 and 50")
 			return
 		}
-		items, err := h.search(r.Context(), businessID, userID, query, segment, page, pageSize)
+		guest := r.URL.Query().Get("is_guest")
+		if guest != "" && guest != "true" && guest != "false" {
+			writeError(w, http.StatusBadRequest, "invalid is_guest")
+			return
+		}
+		items, err := h.search(r.Context(), businessID, userID, query, segment, page, pageSize, guest)
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
 			return

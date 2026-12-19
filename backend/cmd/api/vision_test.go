@@ -228,6 +228,77 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if visits != 1 || revenue != "100.00" {
 		t.Fatalf("unexpected visits or revenue: %d %s", visits, revenue)
 	}
+	// A linked camera interval needs a barber decision before either interval can be booked.
+	firstID := "5f1f3771-2d85-45ea-a148-9d4e37f59958"
+	nextID := "9d9985ef-ae24-4610-826d-f057ad9d7f61"
+	t0 := now.Add(-4 * time.Minute).Format(time.RFC3339)
+	t1 := now.Add(-3 * time.Minute).Format(time.RFC3339)
+	t2 := now.Add(-2 * time.Minute).Format(time.RFC3339)
+	makeEvent := func(id, start, end, extra string) string {
+		return fmt.Sprintf(`{"event_id":%q,"camera_key":%q,"assignment_id":%q,"started_at":%q,"ended_at":%q%s}`,
+			id, key, assignment["assignment_id"], start, end, extra)
+	}
+	link := fmt.Sprintf(`,"previous_event_id":%q,"candidate_customer_ids":[%v]`, firstID, customer)
+	nextBody := makeEvent(nextID, t1, t2, link)
+	worker("POST", "/v1/sessions", nextBody, 503)
+	first := worker("POST", "/v1/sessions", makeEvent(firstID, t0, t1, `,"awaits_next":true`), 201)["session_id"]
+	next := worker("POST", "/v1/sessions", nextBody, 201)["session_id"]
+	firstPath := fmt.Sprintf("%s/service-sessions/%v", prefix, first)
+	nextPath := fmt.Sprintf("%s/service-sessions/%v", prefix, next)
+	guestBody := fmt.Sprintf(`{"create_guest":true,"service_ids":[%v]}`, service)
+	call("POST", firstPath+"/confirm", clerk, guestBody, 409)
+	call("POST", nextPath+"/confirm", clerk, guestBody, 409)
+	call("POST", nextPath+"/resolve-boundary", owner, `{"decision":"same"}`, 404)
+	call("POST", nextPath+"/resolve-boundary", clerk, `{"decision":"same"}`, 204)
+	visit := call("POST", firstPath+"/confirm", clerk, guestBody, 201)["visit_id"]
+	call("POST", firstPath+"/confirm", clerk, guestBody, 409)
+	var guest int64
+	if err := db.QueryRow(t.Context(), `SELECT customer_id FROM visits WHERE business_id=$1 AND id=$2`, business, int64(visit.(float64))).Scan(&guest); err != nil {
+		t.Fatal(err)
+	}
+	guestPath := fmt.Sprintf("%s/customers/%d", prefix, guest)
+	if call("GET", prefix+"/customers?is_guest=true", clerk, "", 200)["total"] != float64(1) {
+		t.Fatal("guest filter lost the new profile")
+	}
+	call("PUT", guestPath, clerk, `{"name":"Updated guest"}`, 204)
+	if call("GET", prefix+"/customers?is_guest=true", clerk, "", 200)["total"] != float64(0) {
+		t.Fatal("guest conversion kept the flag")
+	}
+	sampleEvent := "c0584acb-bbc4-4185-9997-a4f9a3a6a3c7"
+	sampleSession := worker("POST", "/v1/sessions", makeEvent(sampleEvent, t1, t2, ""), 201)["session_id"]
+	samples := make([][]float64, 3)
+	for i := range samples {
+		samples[i] = make([]float64, 128)
+		samples[i][1] = 1
+	}
+	rawSamples, _ := json.Marshal(samples)
+	samplePath := fmt.Sprintf("/v1/sessions/%v/samples", sampleSession)
+	sampleBody := fmt.Sprintf(`{"event_id":%q,"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embeddings":%s}`, sampleEvent, assignment["assignment_id"], rawSamples)
+	worker("POST", samplePath, sampleBody, 200)
+	newVisit := call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, sampleSession), clerk, guestBody, 201)["visit_id"]
+	var matchedGuest int64
+	if err := db.QueryRow(t.Context(), `SELECT customer_id FROM visits WHERE business_id=$1 AND id=$2`, business, int64(newVisit.(float64))).Scan(&matchedGuest); err != nil {
+		t.Fatal(err)
+	}
+	rawFace, _ := json.Marshal(samples[0])
+	matchBody := fmt.Sprintf(`{"camera_key":%q,"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embedding":%s}`, key, assignment["assignment_id"], rawFace)
+	if result := worker("POST", "/v1/match", matchBody, 200); result["suggested_customer_id"] != float64(matchedGuest) || len(result["candidates"].([]any)) != 1 {
+		t.Fatal("guest samples did not match a single profile")
+	}
+	worker("POST", samplePath, sampleBody, 404)
+	for _, eventID := range []string{"1d8ac93a-7fe7-48ba-933e-1a628ccb530c", "8dc75b3b-763c-4766-81ff-dd590223cc4f", "a0703907-e6bf-4804-bb42-bf3a27884622", "e640498f-9c6c-42a4-9592-0c53577a483a"} {
+		extra := fmt.Sprintf(`,"suggested_customer_id":%d`, matchedGuest)
+		item := worker("POST", "/v1/sessions", makeEvent(eventID, t1, t2, extra), 201)
+		call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, item["session_id"]), clerk,
+			fmt.Sprintf(`{"customer_id":%d,"service_ids":[%v]}`, matchedGuest, service), 201)
+	}
+	matchedPath := fmt.Sprintf("%s/customers/%d", prefix, matchedGuest)
+	call("PUT", matchedPath, clerk, `{"name":"Returning customer","phone":"5555551234"}`, 204)
+	if err := db.QueryRow(t.Context(), `SELECT count(*),sum(vs.price)::text FROM visits v
+            JOIN visit_services vs ON vs.business_id=v.business_id AND vs.visit_id=v.id
+            WHERE v.business_id=$1 AND v.customer_id=$2`, business, matchedGuest).Scan(&visits, &revenue); err != nil || visits != 5 || revenue != "500.00" {
+		t.Fatalf("guest history should survive conversion: %d %s %v", visits, revenue, err)
+	}
 	call("DELETE", fmt.Sprintf("%s/employees/%d", prefix, membership), owner, "", 204)
 	worker("POST", "/v1/sessions", event, 200)
 	worker("POST", "/v1/sessions", strings.Replace(event, "880f8d2d-7f99-4e50-8b89-19f3597bb75a", "775742a2-7aa3-4137-b890-91d74e73837b", 1), 409)

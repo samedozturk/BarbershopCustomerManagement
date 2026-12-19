@@ -21,16 +21,44 @@ def in_box(x, y, box):
     return box[0] <= x <= box[2] and box[1] <= y <= box[3]
 
 
-def chair_observation(boxes, roi):
+def box_iou(left, right):
+    a, b, c, d = left
+    x, y, r, bottom = right
+    overlap = max(0, min(c, r)-max(a, x)) * max(0, min(d, bottom)-max(b, y))
+    union = (c-a)*(d-b) + (r-x)*(bottom-y) - overlap
+    return overlap / union if union > 0 else 0
+
+
+def chair_observation(boxes, roi, previous=None):
     candidates = []
-    for x1, y1, x2, y2 in boxes:
+    for box in boxes:
+        x1, y1, x2, y2 = (max(0, min(1, coord)) for coord in box)
+        if x2 - x1 < .20 or y2 - y1 < .30:
+            continue
         area = (x2 - x1) * (y2 - y1)
         overlap = max(0, min(x2, roi[2]) - max(x1, roi[0])) * max(0, min(y2, roi[3]) - max(y1, roi[1]))
         if area > 0 and overlap / area >= 0.4 and in_box((x1 + x2) / 2, y1 + 0.45 * (y2 - y1), roi):
             candidates.append((x1, y1, x2, y2))
-    if len(candidates) == 1:
-        return Observation.OCCUPIED, candidates[0]
-    return (Observation.UNKNOWN if candidates else Observation.EMPTY), None
+    if not candidates:
+        return Observation.EMPTY, None
+    rx, ry, rr, rb = roi
+    center_x, center_y = (rx + rr)/2, (ry + rb)/2
+    half_diagonal = np.hypot(rr-rx, rb-ry)/2
+    scores = []
+    for x, y, r, b in candidates:
+        dx, dy = (x+r)/2-center_x, y+.45*(b-y)-center_y
+        proximity = max(0, 1-np.hypot(dx,dy)/half_diagonal)
+        size = min(1, (r-x)*(b-y)/((rr-rx)*(rb-ry)))
+        score = .35*proximity + .30*size
+        if previous is None:
+            score /= .65
+        else:
+            score += .35*box_iou((x,y,r,b), previous)
+        scores.append((score,(x,y,r,b)))
+    scores.sort(reverse=True)
+    if len(scores)>1 and scores[0][0]-scores[1][0]<.15:
+        return Observation.UNKNOWN, None
+    return Observation.OCCUPIED, scores[0][1]
 
 
 class PersonDetector:
@@ -47,7 +75,7 @@ class PersonDetector:
             strides.append(np.full((grid.size // 2, 1), stride))
         self.grid, self.strides = np.concatenate(grids), np.concatenate(strides)
 
-    def detect(self, bgr, roi=DEFAULT_ROI):
+    def detect(self, bgr, roi=DEFAULT_ROI, previous=None):
         height, width = bgr.shape[:2]
         scale = min(self.width / width, self.height / height)
         resized = cv2.resize(bgr, (max(1, int(width * scale)), max(1, int(height * scale))))
@@ -66,7 +94,7 @@ class PersonDetector:
             (x / width, y / height, (x + w) / width, (y + h) / height)
             for x, y, w, h in (boxes[i] for i in indices)
         ]
-        return chair_observation(normalized, roi)
+        return chair_observation(normalized, roi, previous)
 
 
 class FaceEncoder:

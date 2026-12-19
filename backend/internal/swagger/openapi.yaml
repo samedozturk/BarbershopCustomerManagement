@@ -457,6 +457,10 @@ paths:
           required: false
           schema: { type: string, maxLength: 100 }
           description: İsteğe bağlı arama metni
+        - name: is_guest
+          in: query
+          schema: { type: boolean }
+          description: Misafir profili türüne göre filtreler
         - name: segment
           in: query
           schema: { type: string, enum: [insufficient, frequent, regular, at_risk, lost] }
@@ -1079,6 +1083,34 @@ paths:
         '404': { description: Üyeye atanmış oturum, müşteri veya aktif hizmet bulunamadı }
         '409': { description: Oturum artık beklemede değil veya müşteri telefonu işletmede kayıtlı }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/service-sessions/{sessionID}/resolve-boundary:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+      - name: sessionID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [Service sessions]
+      summary: İki oturum aralığının aynı müşteriye ait olup olmadığını kaydeder
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: { type: string, enum: [same, different] }
+      responses:
+        '204': { description: Oturum sınırı sonuçlandı }
+        '400': { $ref: '#/components/responses/BadRequest' }
+        '404': { description: İncelenebilir oturum bulunamadı }
+        '409': { description: Oturum sınırı daha önce sonuçlandı }
   /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss:
     parameters:
       - name: businessID
@@ -1521,6 +1553,18 @@ components:
         session_id: { type: integer, format: int64 }
         suggested_customer_id: { type: integer, format: int64, nullable: true }
         suggested_customer_name: { type: string, nullable: true }
+        previous_session_id: { type: integer, format: int64 }
+        boundary_review: { type: string, enum: [none, waiting, review] }
+        samples_available: { type: boolean }
+        candidates:
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            properties:
+              customer_id: { type: integer, format: int64 }
+              name: { type: string }
+              is_guest: { type: boolean }
         started_at: { type: string, format: date-time }
         ended_at: { type: string, format: date-time }
         created_at: { type: string, format: date-time }
@@ -1536,6 +1580,7 @@ components:
         customer_id: { type: integer, format: int64 }
         name: { type: string }
         phone: { type: string, nullable: true }
+        is_guest: { type: boolean }
         created_at: { type: string, format: date-time }
         segment: { type: string, enum: [insufficient, frequent, regular, at_risk, lost] }
         last_visit_at: { type: string, format: date-time, nullable: true }
@@ -1575,6 +1620,7 @@ components:
       required: [service_ids]
       properties:
         customer_id: { type: integer, format: int64, description: Mevcut müşteriyi seçin; new_customer ile birlikte gönderilemez }
+        create_guest: { type: boolean, description: Yeni misafir profili oluşturur }
         new_customer:
           type: object
           required: [name]
