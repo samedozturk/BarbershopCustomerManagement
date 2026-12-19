@@ -382,8 +382,8 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 		return 0, false, err
 	}
 	faceSaved := false
-	if input.CreateGuest {
-		faceSaved, err = customers.SaveGuestFaces(ctx, tx, businessID, sessionID, customerID)
+	if input.CreateGuest || input.NewCustomer != nil {
+		faceSaved, err = customers.SaveSessionFaces(ctx, tx, businessID, sessionID, customerID)
 		if err != nil {
 			return 0, false, err
 		}

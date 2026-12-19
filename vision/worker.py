@@ -69,11 +69,11 @@ class RecentSession:
     def __init__(self, event, identity):
         self.event = event
         self.identity = identity
-        self.identity.votes.clear()
+        self.identity.clear_votes()
         self.verdict = None
 
     def clear_votes(self):
-        self.identity.votes.clear()
+        self.identity.clear_votes()
         self.verdict = None
 
 
@@ -100,6 +100,7 @@ class CameraTask:
         self.matches = deque(maxlen=5)
         self.employee_votes = deque(maxlen=5)
         self.last_employee_check = float("-inf")
+        self.employee_obscured = False
         self.employee_body = None
         self.employee_seen_at = float("-inf")
         self.candidate_votes = deque(maxlen=5)
@@ -194,8 +195,6 @@ class CameraTask:
             self.employee_votes.clear()
             self.report(f"Eşleştirme hatası · HTTP {exc.status}")
             return
-        if response["suggested_customer_id"] is not None:
-            self.employee_votes.clear()
         self.employee_votes.append(response.get("employee_match", False))
         self.last_employee_check = now
         return response
@@ -301,34 +300,32 @@ class CameraTask:
         track_changed = (body is not None and self.last_body is not None
                          and not continues_body_track(self.last_body, body))
         if track_changed or state is not Observation.OCCUPIED:
+            self.employee_obscured = False
+        if track_changed or state is not Observation.OCCUPIED or now - self.last_employee_check > 3:
             self.employee_votes.clear()
         if track_changed:
             self.returning = None
-            self.identity.votes.clear()
+            self.identity.clear_votes()
             if previous:
                 self.machine.mark_vacated(frame.received_at)
         if body is not None:
             self.last_body = body
         elif state is Observation.EMPTY or frame is None:
             self.last_body = None
-        if state is not Observation.OCCUPIED:
-            self.identity.votes.clear()
-            self.returning = None
-
         fresh_job_frame = job and frame and frame.received_monotonic > job.observed_after
         face = response = None
         staff_sample = False
         if body is not None and (fresh_job_frame or now - self.last_identity >= 1):
             face, error = self.models.encode(bgr, body, self.roi)
             self.last_identity = now
-            if face is None:
-                self.employee_votes.clear()
-            elif not job and now - self.last_match >= 1:
+            if face is not None and not job and now - self.last_match >= 1:
                 response = self._match_face(face, now)
                 staff_sample = bool(response and response.get("employee_match"))
-        employee = (now - self.last_employee_check <= 1.5 and
-                    self.employee_votes.count(True) >= 3 and self.employee_votes[-1])
-        if employee and not job:
+        # Ignore short detection gaps, but never transfer votes across tracks.
+        employee = (not job and self.employee_votes.count(True) >= 3
+                    and any(list(self.employee_votes)[-2:]))
+        if employee:
+            self.employee_obscured = True
             self.employee_body = body
             self.employee_seen_at = now
             others = without_known_employee(boxes, body)
@@ -337,18 +334,42 @@ class CameraTask:
                 state, body = alternative_state, alternative
                 self.last_body = body
                 track_changed = True
+                self.employee_obscured = False
                 self.employee_votes.clear()
             else:
-                # Never infer vacancy through a detected employee during an active service.
-                state = Observation.UNKNOWN if previous or alternative_state is Observation.UNKNOWN else Observation.EMPTY
+                # A barber in front of an active customer can obscure the entire chair.
+                state = Observation.UNKNOWN if previous else alternative_state
+                if previous and len(self.identity.reference) >= 3:
+                    self.machine.mark_vacated(frame.received_at)
             error = "employee_detected"
-        if face is not None and not employee and not staff_sample and self.machine.vacated_at is not None:
-            self.returning = self.identity.compare(face[2])
+        elif not job and self.employee_votes and self.employee_votes[-1]:
+            # During verification a possible employee cannot start or resume a service.
+            state = Observation.UNKNOWN
+            error = "employee_checking"
+        elif response is not None:
+            self.employee_obscured = False
+        elif self.employee_obscured and not job:
+            # A verified employee turning away is not evidence of a new customer.
+            state = Observation.UNKNOWN
+            error = "employee_obscured"
+        if employee or staff_sample or (not job and response is None):
+            face = None
+        if state is not Observation.OCCUPIED:
+            self.identity.clear_votes()
+            self.returning = None
+        elif face is not None and not job and previous:
+            # A replacement can occupy exactly the same box without an empty frame.
+            verdict = self.identity.compare(face[2])
+            if self.machine.vacated_at is None and verdict == "different":
+                self.machine.mark_vacated(frame.received_at)
+            if self.machine.vacated_at is not None:
+                self.returning = verdict
 
         center = ((body[0]+body[2])/2, (body[1]+body[3])/2) if body is not None else None
         observed_at = frame.received_monotonic if frame else now
         utc = frame.received_at if frame else datetime.now(timezone.utc)
-        if employee and previous and not job:
+        if (previous or self.employee_obscured) and state is Observation.UNKNOWN and boxes and frame is not None:
+            # Live occlusion, unlike a camera outage, is not grounds to discard a service.
             self.machine.last_valid = observed_at
         event = self.machine.observe(state, observed_at, utc,
                                      identity=self.returning, center=center, track_changed=track_changed)
@@ -358,14 +379,11 @@ class CameraTask:
             matched_at, match_failed = self.last_match, self.match_failed
             self._clear_matching()
             self.last_match, self.match_failed = matched_at, match_failed
-        if staff_sample:
-            face = None
-        if face is not None and not employee and not event and self.machine.vacated_at is None and self.machine.armed:
+        if face is not None and not job and not event and self.machine.vacated_at is None and self.machine.armed:
             self.identity.sample(face[2])
         if self.machine.vacated_at is None:
             self.returning = None
-            self.identity.votes.clear()
-        held_parent = self._observe_long_return(state, face, utc, now, previous, event)
+        held_parent = self._observe_long_return(state, None if job else face, utc, now, previous, event)
         if event:
             self.recent_session = None
             if state is Observation.EMPTY and len(self.identity.reference) >= 3:

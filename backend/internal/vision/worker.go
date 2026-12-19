@@ -126,6 +126,13 @@ func (h handler) match(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busine
 	if a.Key != input.Key {
 		return result{}, changed
 	}
+	employee, err := employeeFaceMatch(ctx, tx, business, vector, input.Version)
+	if err != nil {
+		return result{}, err
+	}
+	if employee {
+		return result{200, map[string]any{"employee_match": true, "suggested_customer_id": nil, "candidates": []any{}}}, nil
+	}
 	candidates, err := customers.ClosestFaces(ctx, tx, business, a.Membership.ID, a.Membership.Role, vector, input.Version)
 	if err != nil {
 		return result{}, err
@@ -142,11 +149,7 @@ func (h handler) match(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busine
 		}
 	}
 	response := map[string]any{"suggested_customer_id": suggested, "candidates": eligible}
-	employee, err := employeeFaceMatch(ctx, tx, business, vector, input.Version)
-	if err != nil {
-		return result{}, err
-	}
-	response["employee_match"] = employee && len(eligible) == 0
+	response["employee_match"] = false
 	if r.URL.Query().Get("panel") == "1" && len(candidates) > 0 {
 		response["distance"] = candidates[0].Distance
 		if suggested != nil {

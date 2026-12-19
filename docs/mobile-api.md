@@ -143,7 +143,7 @@ Yüz kaydı yanıtı `id`, `status`, `expires_at`, `error_code` içerir. Durumla
 - `GET /customers?is_guest=true` yalnız misafirleri listeler. Müşteri yanıtındaki `is_guest` alanıyla profil türünü göster. Profil bilgileri tamamlanınca aynı müşteri ID'sini kullan.
 
 - Bekleyen oturumlarda `match_reason` önerinin durumunu bildirir. Değerler `strong`, `ambiguous`, `no_match`, `insufficient_samples` ve `match_unavailable`.
-- Oturum onayı `visit_id` ve `face_saved` döndürür. `face_saved` yalnız yeni misafir profiline yüz örnekleri gerçekten kaydedildiyse true olur.
+- Oturum onayı `visit_id` ve `face_saved` döndürür. `face_saved` yeni müşteri veya yeni misafir profiline yüz örnekleri gerçekten kaydedildiyse true olur.
 - Doğrulanan dönüşte ikinci aralık bitene kadar ilk oturum gizlenir. Bu sürede ilk kaydı onaylama ve reddetme istekleri 409 döndürür.
 - `GET /face-enrollment-sources?self=1` üyeye ait kamerayı döndürür. Kendi çalışan yüz kaydı için `POST /employees/me/face-enrollments` ve `GET /employees/me/face-enrollments/{id}` müşteri yüz kaydıyla aynı istek ve yanıt biçimini kullanır.
 - `DELETE /employees/me/face-enrollments` çalışanın örneklerini kaldırır ve bekleyen kaydını iptal eder. İşletme sahibi aynı işlemi `/employees/{membershipID}/face-enrollments` üzerinden ilgili aktif üye için yapabilir.

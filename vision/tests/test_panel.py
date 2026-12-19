@@ -197,3 +197,94 @@ class PanelTests(unittest.TestCase):
         self.assertIsNone(row["suggestion"])
         self.assertEqual(row["votes"], [])
         self.assertEqual(self.task.identity.reference, [])
+
+    def test_employee_at_start_with_missed_frames_allows_arming(self):
+        self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        for n in range(65):
+            self.models.encode.return_value = (None, "no_face") if n % 2 else ((100, 1, [1.0]), None)
+            row = self.observe(n, Observation.OCCUPIED)
+        self.assertTrue(self.task.machine.armed)
+        self.assertEqual(row["error"], "employee_detected")
+        self.assertIsNone(self.task.machine.event_id)
+        self.assertFalse(self.task.identity.reference)
+
+    def test_employee_occlusion_then_same_customer_in_same_box(self):
+        for n in range(6):
+            self.observe(n)
+        self.models.encode.return_value = ((100, 1, [1., 0.]), None)
+        for n in range(6, 35):
+            self.observe(n, Observation.OCCUPIED)
+        first = self.task.machine.event_id
+        self.assertTrue(first)
+        self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        self.models.encode.return_value = ((100, 1, [0., 1.]), None)
+        for n in range(35, 95):
+            self.observe(n, Observation.OCCUPIED)
+        self.assertEqual(self.task.machine.event_id, first)
+        self.assertIsNotNone(self.task.machine.vacated_at)
+        self.assertEqual(self.task.identity.reference, [[1., 0.]] * 3)
+        self.client.request.return_value = dict(suggested_customer_id=2)
+        self.models.encode.return_value = ((100, 1, [.5, .8660254]), None)
+        for n in range(95, 105):
+            self.observe(n, Observation.OCCUPIED)
+        self.assertIsNone(self.task.machine.vacated_at)
+        self.assertEqual(self.task.machine.event_id, first)
+        self.assertEqual(self.task.suggestion, 2)
+        self.assertIsNone(self.task.pending)
+
+    def test_different_face_in_same_box_splits_without_empty_frame(self):
+        for n in range(6):
+            self.observe(n)
+        self.models.encode.return_value = ((100, 1, [1., 0.]), None)
+        for n in range(6, 35):
+            self.observe(n, Observation.OCCUPIED)
+        first = self.task.machine.event_id
+        self.models.encode.return_value = ((100, 1, [0., 1.]), None)
+        self.client.request.return_value = dict(suggested_customer_id=3)
+        for n in range(35, 70):
+            self.observe(n, Observation.OCCUPIED)
+        self.assertEqual(self.task.pending["event_id"], first)
+        self.assertEqual(self.task.pending["suggested_customer_id"], 2)
+        self.assertNotEqual(self.task.machine.event_id, first)
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.assertEqual(self.task.suggestion, 3)
+
+    def test_incidental_first_face_does_not_poison_guest_samples(self):
+        self.client.request.return_value = dict(suggested_customer_id=None)
+        for n in range(6):
+            self.observe(n)
+        self.models.encode.return_value = ((100, 1, [0., 1.]), None)
+        self.observe(6, Observation.OCCUPIED)
+        self.models.encode.return_value = ((100, 1, [1., 0.]), None)
+        for n in range(7, 33):
+            self.observe(n, Observation.OCCUPIED)
+        for n in range(33, 79):
+            self.observe(n)
+        self.assertEqual(self.task.pending_samples[1]["embeddings"], [[1., 0.]] * 3)
+
+    def test_employee_turning_away_does_not_start_service(self):
+        self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        for n in range(10):
+            self.observe(n, Observation.OCCUPIED)
+        self.assertTrue(self.task.machine.armed)
+        self.models.encode.return_value = (None, "no_face")
+        for n in range(10, 60):
+            self.observe(n, Observation.OCCUPIED)
+        self.assertIsNone(self.task.machine.event_id)
+        self.client.request.return_value = dict(suggested_customer_id=3)
+        self.models.encode.return_value = ((100, 1, [1.]), None)
+        for n in range(60, 87):
+            self.observe(n, Observation.OCCUPIED)
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.assertEqual(self.task.suggestion, 3)
+
+    def test_unrelated_faces_do_not_split_active_service(self):
+        for n in range(6):
+            self.observe(n)
+        for n in range(6, 56):
+            vector = np.eye(4)[0 if n < 35 else 1 + n % 3].tolist()
+            self.models.encode.return_value = ((100, 1, vector), None)
+            self.observe(n, Observation.OCCUPIED)
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.assertIsNone(self.task.machine.vacated_at)
+        self.assertIsNone(self.task.pending)

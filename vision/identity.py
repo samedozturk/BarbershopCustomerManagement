@@ -1,27 +1,52 @@
 """Compare a returning occupant to samples from the current chair session."""
 from collections import deque
+from itertools import combinations
 from statistics import median
 
 import numpy as np
 
 
+def distance(left, right):
+    return 1 - np.dot(left, right)
+
+
 class OccupantIdentity:
     def __init__(self):
         self.reference = []
+        self.pending = deque(maxlen=7)
         self.votes = deque(maxlen=5)
+        self.challengers = deque(maxlen=3)
+
+    def clear_votes(self):
+        self.votes.clear()
+        self.challengers.clear()
 
     def sample(self, vector):
         if len(self.reference) < 3:
-            if all(1 - np.dot(vector, saved) <= .45 for saved in self.reference):
+            # An incidental first face must not block a later consistent trio.
+            for a, b in combinations(self.pending, 2):
+                if max(distance(a, b), distance(a, vector), distance(b, vector)) <= .55:
+                    self.reference = [a, b, vector]
+                    self.pending.clear()
+                    return
+            self.pending.append(vector)
+        elif len(self.reference) < 5:
+            # Keep the original anchors and add distinct, compatible views only.
+            distances = [distance(vector, saved) for saved in self.reference]
+            if min(distances) >= .05 and max(distances) <= .55:
                 self.reference.append(vector)
-            return
 
     def compare(self, vector):
         if len(self.reference) < 3:
             return None
-        distance = median(1 - np.dot(vector, saved) for saved in self.reference)
-        self.votes.append("same" if distance <= .45 else "different" if distance >= .65 else None)
-        for result, opposite in (("same", "different"), ("different", "same")):
-            if self.votes.count(result) >= 3 and opposite not in self.votes:
-                return result
+        score = median(distance(vector, saved) for saved in self.reference)
+        self.votes.append("same" if score <= .55 else "different" if score >= .65 else None)
+        if self.votes[-1] == "different":
+            self.challengers.append(vector)
+        if self.votes.count("same") >= 3 and "different" not in self.votes:
+            return "same"
+        # Three unrelated passers-by do not constitute one new customer.
+        if (self.votes.count("different") >= 3 and "same" not in self.votes
+                and all(distance(a, b) <= .55 for a, b in combinations(self.challengers, 2))):
+            return "different"
         return None

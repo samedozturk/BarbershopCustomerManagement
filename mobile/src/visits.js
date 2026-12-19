@@ -410,7 +410,7 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
         const path = session ? '/service-sessions/' + session.session_id + '/confirm' : '/visits';
         try {
           const result = await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids, ...(session && { session_revision: session.session_revision ?? 0 }) } });
-          const message = session && isGuest && result?.face_saved === false
+          const message = session && (isGuest || isNew) && result?.face_saved === false
             ? 'Ziyaret kaydedildi. Sonraki eşleşme için müşteri kartından yüz kaydı alabilirsin.'
             : session ? 'Hizmet oturumu onaylandı.' : 'Ziyaret kaydedildi.';
           draft.finish(() => done(message));
@@ -442,6 +442,7 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
           onPress={() => { setIsGuest(true); setIsNew(false); }} />
       </Row>}
       {isGuest ? <Label muted>{!session ? 'Ziyaret için yeni bir misafir profili açılır.' : session.samples_available ? 'Yeni misafir profiline bu oturumun yüz örnekleri bağlanır.' : 'Yüz örneği bulunamadı. Kaydı daha sonra müşteri kartından alabilirsin.'}</Label> : isNew ? <>
+        {session && <Label muted>{session.samples_available ? 'Oturumun yüz örnekleri yeni müşteri profiline kaydedilir.' : 'Yüz örneği bulunamadı. Kaydı daha sonra müşteri kartından alabilirsin.'}</Label>}
         <CustomerNameField value={name} onChangeText={setName} editable={!locked} />
         <PhoneField value={phone} onChangeText={setPhone} editable={!locked} />
       </> : selected ? <Box>

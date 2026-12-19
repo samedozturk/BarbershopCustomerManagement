@@ -44,7 +44,7 @@ func DiscardSessionFaces(business, session int64) {
 	delete(temporaryFaces.entries, sessionKey{business, session})
 }
 
-func SaveGuestFaces(ctx context.Context, tx pgx.Tx, business, session, customer int64) (bool, error) {
+func SaveSessionFaces(ctx context.Context, tx pgx.Tx, business, session, customer int64) (bool, error) {
 	temporaryFaces.Lock()
 	entry := temporaryFaces.entries[sessionKey{business, session}]
 	temporaryFaces.Unlock()

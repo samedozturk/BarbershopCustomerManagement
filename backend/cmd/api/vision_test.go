@@ -426,6 +426,10 @@ func TestCameraWorkerFlow(t *testing.T) {
 	}
 	employeeVector := make([]float64, 128)
 	employeeVector[120] = 1
+	// An employee may already have been saved as a customer before enrollment.
+	namedEvent := "7cfacc04-3cf0-4364-87e4-d992b5a5c003"
+	namedSession := worker("POST", "/v1/sessions", makeEvent(namedEvent, t1, t2, ""), 201)["session_id"]
+	namedInput := fmt.Sprintf(`{"new_customer":{"name":"Test Customer"},"service_ids":[%v]}`, service)
 	staffSamples, _ := json.Marshal([][]float64{employeeVector, employeeVector, employeeVector})
 	startScan := func(token, revision string) <-chan *httptest.ResponseRecorder {
 		t.Helper()
@@ -472,6 +476,16 @@ func TestCameraWorkerFlow(t *testing.T) {
 	postScan := func(id, result string) {
 		worker("POST", "/v1/phone-scans/"+id, result, 200)
 	}
+	namedSamples := strings.Replace(strings.Replace(sampleBody, sampleEvent, namedEvent, 1), string(rawSamples), string(staffSamples), 1)
+	worker("POST", fmt.Sprintf("/v1/sessions/%v/samples", namedSession), namedSamples, 200)
+	if call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, namedSession), clerk, namedInput, 201)["face_saved"] != true {
+		t.Fatal("new named customer lost session samples")
+	}
+	staffVector, _ := json.Marshal(employeeVector)
+	staffMatch := strings.Replace(matchBody, string(rawFace), string(staffVector), 1)
+	if worker("POST", "/v1/match", staffMatch, 200)["suggested_customer_id"] == nil {
+		t.Fatal("named customer was not recognized on return")
+	}
 	validScan := fmt.Sprintf(`{"model_version":"sface-2021dec-yunet-2023mar-v1","embeddings":%s}`, staffSamples)
 	ownerScan := startScan(owner, "0")
 	postScan(takeScan(), validScan)
@@ -495,11 +509,15 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if call("GET", statusPath, clerk, "", 200)["status"] != "ready" {
 		t.Fatal("failed renewal invalidated the old profile")
 	}
-	staffVector, _ := json.Marshal(employeeVector)
-	staffMatch := fmt.Sprintf(`{"camera_key":%q,"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embedding":%s}`,
-		key, assignment["assignment_id"], staffVector)
-	if worker("POST", "/v1/match", staffMatch, 200)["employee_match"] != true {
-		t.Fatal("employee should be excluded")
+	result := worker("POST", "/v1/match", staffMatch, 200)
+	if result["employee_match"] != true || result["suggested_customer_id"] != nil || len(result["candidates"].([]any)) != 0 {
+		t.Fatal("employee should override an existing customer profile")
+	}
+	oblique := make([]float64, 128)
+	oblique[120], oblique[121] = .5, .8660254
+	angledVector, _ := json.Marshal(oblique)
+	if worker("POST", "/v1/match", strings.Replace(staffMatch, string(staffVector), string(angledVector), 1), 200)["employee_match"] != true {
+		t.Fatal("multiple compatible employee samples should support an angled view")
 	}
 	pendingRenewal := startScan(clerk, "1")
 	renewalID := takeScan()

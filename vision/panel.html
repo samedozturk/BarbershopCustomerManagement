@@ -68,7 +68,8 @@ function render(c) {
   fields('identity',{'İşletme':(c.business || '')+' #'+c.business_id,'Hesap':c.email,
     'Rol':({owner:'İşletme sahibi',employee:'Çalışan'})[c.role],'Kamera anahtarı':c.key})
   fields('match',{'Kayıt işi':c.job,'Kayıt örnekleri':c.samples??0,
-    'Oturum yüz örnekleri':(c.reference_count??0)+' / 3',
+    'Çalışan kontrolü':c.error==='employee_detected'?'Çalışan tanındı':c.error==='employee_checking'?'Doğrulanıyor':c.error==='employee_obscured'?'Yüz tekrar bekleniyor':(c.employee_votes??0)+' / 5 oy',
+    'Oturum yüz örnekleri':(c.reference_count??0)+(c.reference_count>=3?' · Yeterli':' / 3'),
     'Son aday':c.match?.id?'#'+c.match.id:null,
     'Mesafe (düşük daha iyi)':c.match?.distance?.toFixed(3),
     'Geçerli sorgu':c.votes?.length??0,
@@ -78,7 +79,7 @@ function render(c) {
     'Öneri':c.conflict?'Çelişkili oylar':c.suggestion?'Sabit · #'+c.suggestion:'Bekleniyor'})
   const model = ready => ready==null?'—':ready?'Hazır':'Kullanılamıyor'
   fields('health',{'Son kare yaşı':c.age==null?null:c.age+' sn','Kesinti sayısı':c.interruptions,'Analiz':c.fps+' kare/sn',
-    'Kişi modeli':model(c.person),'Yüz modeli':model(c.face),'Hata kodu':c.error})
+    'Kişi modeli':model(c.person),'Yüz modeli':model(c.face),'Hata kodu':c.error?.startsWith('employee_')?null:c.error})
   el('events').replaceChildren(...c.events.map(([at,message])=>{
     const li = node('li','')
     li.append(node('time',at),node('span',message))

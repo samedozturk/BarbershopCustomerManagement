@@ -72,6 +72,8 @@ func employeeFaceMatch(ctx context.Context, tx pgx.Tx, business int64, vector, v
 	err := tx.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM employee_face_embeddings e JOIN business_memberships m ON m.business_id=e.business_id AND m.id=e.membership_id
 		WHERE e.business_id=$1 AND e.model_version=$3 AND m.removed_at IS NULL AND m.employee_face_model=$3
-		AND (e.embedding <=> $2::vector)<=0.45)`, business, vector, version).Scan(&matched)
+		GROUP BY e.membership_id
+		HAVING min(e.embedding <=> $2::vector) <= 0.45
+		    OR count(*) FILTER (WHERE (e.embedding <=> $2::vector) <= 0.55) >= 2)`, business, vector, version).Scan(&matched)
 	return matched, err
 }

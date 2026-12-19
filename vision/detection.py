@@ -122,8 +122,8 @@ class PersonDetector:
 class FaceEncoder:
     def __init__(self, *, phone_scan=False):
         self.phone_scan = phone_scan
-        # Live phone enrollment can supply slightly oblique views of a single face.
-        threshold = 0.85 if phone_scan else 0.9
+        # Use the same detector sensitivity for enrollment and chair observations.
+        threshold = 0.85
         self.detector = cv2.FaceDetectorYN.create(verified_model("yunet.onnx"), "", (320, 320), threshold)
         self.encoder = cv2.FaceRecognizerSF.create(verified_model("sface.onnx"), "")
 
@@ -133,12 +133,13 @@ class FaceEncoder:
         _, faces = self.detector.detect(bgr)
         if body is None:
             return faces if faces is not None else ()
-        face_area = (*body[:3], (body[1] + body[3]) / 2)
+        # The chair ROI selects the torso. A seated head can be above its top edge.
+        face_area = (*body[:3], body[1] + .60 * (body[3] - body[1]))
         candidates = []
         for face in faces if faces is not None else ():
             x, y, w, h = face[:4]
             cx, cy = (x + w / 2) / width, (y + h / 2) / height
-            if in_box(cx, cy, roi) and in_box(cx, cy, face_area):
+            if roi[0] <= cx <= roi[2] and cy <= roi[3] and in_box(cx, cy, face_area):
                 candidates.append(face)
         return candidates
 

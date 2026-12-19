@@ -79,9 +79,9 @@ Python 3.11 veya 3.12 kurulu olmalı. Proje kökünde `./scripts/start.sh` çal�
 4. Müşteri kartından **Kameradan yüz kaydet** seçeneğini kullan. Koltuk başlangıçta 5 saniye boş kalmalı. Oturum 25 saniye doluluk ve hizmet sonunda 45 saniye boşlukla doğrulanır. Berber öneriyi **Bekleyen oturumlar** ekranında kontrol eder.
 
 
-Koltuk boşaldıktan sonra aynı kişi doğrulanırsa mevcut oturum devam eder. Farklı kişi doğrulanırsa yeni oturum başlar. Belirsiz geçişlerde **Bekleyen oturumlar** ekranında iki aralığın aynı müşteriye ait olup olmadığını seç. Birden fazla yüz eşleşmesi varsa en fazla üç müşteri önerisi görürsün.
+Koltuk boşaldıktan sonra aynı kişi doğrulanırsa mevcut oturum devam eder. Farklı kişi doğrulanırsa yeni oturum başlar. Belirsiz geçişler ayrı kalır. 45–300 saniyelik bir moladan sonra aynı kişi doğrulanırsa önceki oturum hâlâ onay bekliyorsa aralıklar otomatik birleştirilir. Birden fazla yüz eşleşmesi varsa en fazla üç müşteri önerisi görürsün.
 
-Ad veya telefon bilinmiyorsa **Misafir olarak kaydet** seçeneğini kullan. Oturumun geçerli yüz örnekleri varsa profil sonraki ziyaretlerde önerilebilir. Örnekler onay beklerken 15 dakikaya kadar bellekte tutulur. Gerekirse müşteri kartından yeniden yüz kaydet. **Müşteriler → Misafirler** filtresiyle profili bulabilir, bilgilerini daha sonra tamamlayabilirsin. Ziyaret geçmişi aynı profilde kalır.
+Ad veya telefon bilinmiyorsa **Misafir olarak kaydet** seçeneğini kullan. Oturum onayında **Yeni müşteri** ve **Misafir olarak kaydet** seçenekleri geçerli yüz örneklerini yeni profile bağlar. Mevcut müşteri seçildiğinde yüz kaydı değişmez. Örnekler onay beklerken 15 dakikaya kadar bellekte tutulur. Gerekirse müşteri kartından yeniden yüz kaydet. **Müşteriler → Misafirler** filtresiyle profili bulabilir, bilgilerini daha sonra tamamlayabilirsin. Ziyaret geçmişi aynı profilde kalır.
 
 Tek servis tüm işletmelerin atamalarını yaklaşık iki saniyede bir yeniler. İşletmeyi mobil oturum ve seçilen atama belirler. Telefonların özel IPv4 adreslerine bilgisayardan erişim gerekir. Ayrı ağlarda aynı IP ve portu kullanan telefonlar için bilgisayardan ayırt edilebilir yayın adresleri gerekir.
 
@@ -100,6 +100,7 @@ Terminalde “Kamera testi” adresi göründüğünde aynı bilgisayarda [kamer
 
 - Tek kamerayı seç. Yeşil kutu koltuktaki kişiyi, mor kutu görüntüde tespit edilen yüzü gösterir. Koltuk alanı görünmez. Mor kutu tek başına müşteri eşleşmesi anlamına gelmez. Boş koltuk yeşil, dolu kırmızı, belirsiz sarıdır. Sayaçlar doğrudan servisin 5, 25 ve 45 saniyelik ölçümlerini izler. Panel en güncel görüntüyü saniyede en fazla 20 kez alır. Oturum analizi saniyede 2 kez çalışır. Görüntü 3 saniye boyunca yenilenmezse gizlenir. Okuyucu 5 saniyelik kesintide yeniden bağlanır.
 - Takılma olursa paneldeki kare hızını, son kare yaşını ve kesinti sayısını kontrol et. Telefonda önce 640×480 veya 1280×720 MJPEG ve 15–20 kare/sn dene. Dikey çözünürlükler de desteklenir. Uzun kenar en fazla 1920, kısa kenar en fazla 1080 piksel olmalı.
+- **Çalışan kontrolü** alanında kayıtlı çalışan tek başınayken “Çalışan tanındı” durumunu kontrol et. Böylece başlangıçtaki 5 saniye tamamlanabilir. Aktif hizmette çalışan görüşü kapatırsa sistem müşterinin dönüşünü bekler. **Oturum yüz örnekleri** alanında en az üç tutarlı örnek gerekir.
 - Hesap e-postası ve rolü, yüz kaydı, son beş oy (∅ eşleşme yok), kosinüs mesafesi ve teslim sonucunu kontrol et. Son oturumun onay durumu yaklaşık iki saniyede bir sunucudan alınır. Bu durum mobil ekranın açıldığını göstermez. Deneme sırasında gerçek oturumlar oluşabilir.
 - Panel yalnızca 127.0.0.1 üzerinde çalışır. Bilgisayardaki diğer kullanıcılar da işletme ve müşteri bilgilerini görebileceği için yalnız güvenilir geliştirme bilgisayarında test verisiyle kullan. Panel görüntüyü ve son 32 olayı bellekte tutar. Normal kayıt ve teslim kuyruğu çalışmaya devam eder.
 
