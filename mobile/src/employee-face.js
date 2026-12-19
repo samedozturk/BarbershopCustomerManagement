@@ -1,21 +1,14 @@
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { AppState, Linking, StyleSheet, View } from 'react-native';
 import { useIsFocused } from '@react-navigation/native';
-import { CameraView, useCameraPermissions } from 'expo-camera';
-import { manipulateAsync, SaveFormat } from 'expo-image-manipulator';
-import { File } from 'expo-file-system';
+import { useCameraPermissions } from 'expo-camera';
+import { requireNativeView, requireOptionalNativeModule } from 'expo';
+import { createGuide, uploadScan } from './face-guide';
 import {
   ActionFeedback, Api, Banner, Box, Button, Label, Result, Row, Screen, Title, useAction, useConfirm,
 } from './ui';
 
-const poses = [
-  'Karşıya bak.', 'Karşıya bak ve telefonu sabit tut.',
-  'Başını hafifçe sağa çevir.', 'Başını hafifçe sola çevir.', 'Tekrar karşıya bak.',
-];
-
-function delay(ms) {
-  return new Promise(resolve => setTimeout(resolve, ms));
-}
+const GuideView = requireOptionalNativeModule('FaceGuide') ? requireNativeView('FaceGuide') : null;
 
 export function EmployeeFaces({ prefix, faceStatus }) {
   const api = useContext(Api);
@@ -23,17 +16,17 @@ export function EmployeeFaces({ prefix, faceStatus }) {
   const removal = useAction();
   const focused = useIsFocused();
   const [permission, requestPermission] = useCameraPermissions();
-  const camera = useRef(null);
+  const guide = useRef(null);
   const activeScan = useRef(null);
   const [preview, setPreview] = useState(false);
-  const [ready, setReady] = useState(false);
+  const [progress, setProgress] = useState(null);
   const [phase, setPhase] = useState('');
   const [message, setMessage] = useState(null);
 
   function stop() {
     activeScan.current?.abort();
     setPreview(false);
-    setReady(false);
+    guide.current = null;
     setPhase('');
   }
 
@@ -44,16 +37,22 @@ export function EmployeeFaces({ prefix, faceStatus }) {
     });
     return () => {
       subscription.remove();
+      guide.current = null;
       activeScan.current?.abort();
     };
   }, [focused, prefix]);
 
   async function openCamera() {
+    if (!GuideView) {
+      setMessage('Canlı tarama için güncel uygulamayı yükle.');
+      return;
+    }
     setMessage(null);
     try {
       const access = permission?.granted ? permission : await requestPermission();
       if (access.granted) {
-        setReady(false);
+        guide.current = createGuide();
+        setProgress({ instruction: 'Karşıya bak.', completed: 0 });
         setPreview(true);
       } else {
         setMessage('Yüzünü taramak için kamera izni gerekiyor.');
@@ -63,51 +62,31 @@ export function EmployeeFaces({ prefix, faceStatus }) {
     }
   }
 
-  async function scan(revision) {
-    if (activeScan.current || !ready) return;
+  async function observe({ nativeEvent }, revision) {
+    if (!guide.current || activeScan.current || !focused) return;
+    if (nativeEvent.error) {
+      stop();
+      setMessage('Kamera veya yüz algılama açılamadı. Kamerayı kullanan uygulamaları kapatıp tekrar dene.');
+      return;
+    }
+    const result = guide.current(nativeEvent, Date.now());
+    if (!result.frames) {
+      setProgress(result);
+      return;
+    }
+    guide.current = null;
+    setPreview(false);
     const controller = new AbortController();
     activeScan.current = controller;
-    const files = new Set();
-    function checkActive() {
-      if (controller.signal.aborted) throw new Error('Tarama iptal edildi.');
-    }
-    const body = new FormData();
-    body.append('revision', String(revision));
+    setPhase('Yüz kaydın doğrulanıyor…');
     try {
-      for (let i = 0; i < poses.length; i += 1) {
-        for (let countdown = 2; countdown > 0; countdown -= 1) {
-          checkActive();
-          setPhase(`${i + 1}/5 · ${poses[i]} ${countdown}`);
-          await delay(700);
-        }
-        checkActive();
-        const photo = await camera.current.takePictureAsync({ quality: 0.8, exif: false });
-        files.add(photo.uri);
-        checkActive();
-        const resize = photo.width >= photo.height
-          ? { width: Math.min(photo.width, 1280) }
-          : { height: Math.min(photo.height, 1280) };
-        const frame = await manipulateAsync(photo.uri, [{ resize }], { compress: 0.7, format: SaveFormat.JPEG });
-        files.add(frame.uri);
-        checkActive();
-        body.append('frame', { uri: frame.uri, name: `frame-${i + 1}.jpg`, type: 'image/jpeg' });
-      }
-      setPreview(false);
-      setPhase('Görüntüler kontrol ediliyor…');
-      await api(prefix + '/employees/me/face-scan', { method: 'POST', body, signal: controller.signal });
+      await uploadScan(api, prefix, revision, result.frames, controller.signal);
       if (!controller.signal.aborted) setMessage('Yüz kaydın hazır.');
     } catch (error) {
-      if (!controller.signal.aborted) setMessage(error.message || 'Kamera görüntüsü alınamadı.');
+      if (!controller.signal.aborted) setMessage(error.message);
     } finally {
-      for (const path of files) {
-        try { new File(path).delete(); } catch { /* File may already have been removed by the OS. */ }
-      }
       activeScan.current = null;
-      if (!controller.signal.aborted) {
-        setPreview(false);
-        setPhase('');
-        setReady(false);
-      }
+      setPhase('');
       faceStatus.refresh();
     }
   }
@@ -121,20 +100,17 @@ export function EmployeeFaces({ prefix, faceStatus }) {
     }} />
     <Result load={faceStatus}>{state => <Box>
       {preview && focused ? <>
-        <Label>Yüzünü ortala, ışık önden gelsin ve kadrajda yalnız sen ol.</Label>
+        <Label bold>{progress.instruction}</Label>
         <View style={styles.preview}>
-          <CameraView ref={camera} facing="front" mode="picture" mute style={StyleSheet.absoluteFill}
-            onCameraReady={() => setReady(true)} onMountError={() => {
-              stop();
-              setMessage('Kamera açılamadı. Kamerayı kullanan diğer uygulamaları kapatıp tekrar deneyin.');
-            }} />
+          <GuideView style={StyleSheet.absoluteFill} onObservation={event => observe(event, state.revision)} />
           <View pointerEvents="none" style={styles.guide} />
         </View>
-        {phase && <Label>{phase}</Label>}
-        <Row>
-          <Button primary title="Taramayı başlat" disabled={!ready || Boolean(phase)} onPress={() => scan(state.revision)} />
-          <Button title="Vazgeç" onPress={stop} />
-        </Row>
+        <View style={styles.steps}>
+          {[0, 1, 2, 3, 4].map(index => <View key={index}
+            style={[styles.step, index < progress.completed && styles.done]} />)}
+        </View>
+        <Label muted>Telefonu dik ve sabit tut. Işık önden gelsin.</Label>
+        <Button title="Vazgeç" onPress={stop} />
       </> : <>
         <Label>{state.status === 'ready' ? 'Yüz kaydın hazır.'
           : state.status === 'needs_refresh' ? 'Mevcut yüz kaydı yetersiz veya eski. Yeni bir tarama yap.'
@@ -164,6 +140,9 @@ export function EmployeeFaces({ prefix, faceStatus }) {
 }
 
 const styles = StyleSheet.create({
-  preview: { height: 320, overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
+  steps: { flexDirection: 'row', gap: 5 },
+  step: { flex: 1, height: 5, borderRadius: 4, backgroundColor: '#92929255' },
+  done: { backgroundColor: '#2a985b' },
+  preview: { height: 320, aspectRatio: 0.75, alignSelf: 'center', overflow: 'hidden', alignItems: 'center', justifyContent: 'center', borderRadius: 16 },
   guide: { width: '52%', maxWidth: 205, height: '74%', borderRadius: 140, borderWidth: 2, borderColor: '#fff' },
 });

@@ -40,10 +40,10 @@ function retryAfterSeconds(value) {
   return Number.isFinite(retryAt) ? Math.max(0, Math.ceil((retryAt - Date.now()) / 1000)) : 0;
 }
 
-export async function request(path, { method = 'GET', body, signal, token, expired, diagnose, server = defaultServer } = {}) {
+export async function request(path, { method = 'GET', body, scan, signal, token, expired, diagnose, server = defaultServer } = {}) {
   if (!server) throw new Error('Önce sunucu adresini girin.');
   const multipart = body instanceof FormData;
-  if (multipart && !server.startsWith('https://')) {
+  if ((scan || multipart) && !server.startsWith('https://')) {
     throw new Error('Yüz taraması için HTTPS kullanan bir sunucu adresi girin.');
   }
   const resource = path.split('?')[0];
@@ -56,10 +56,11 @@ export async function request(path, { method = 'GET', body, signal, token, expir
       method, signal, redirect: 'error',
       headers: {
         Accept: 'application/json',
+        ...(scan && { 'Content-Type': scan.contentType }),
         ...(body !== undefined && !multipart && { 'Content-Type': 'application/json' }),
         ...(token && { Authorization: 'Bearer ' + token }),
       },
-      body: multipart || body === undefined ? body : JSON.stringify(body),
+      body: scan ? scan.bytes.buffer : multipart || body === undefined ? body : JSON.stringify(body),
     });
   } catch (error) {
     if (signal?.aborted) throw error;
