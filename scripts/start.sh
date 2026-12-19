@@ -183,7 +183,7 @@ elif grep -q 'vision_panel_unavailable' "$runtime/vision.log"; then
 fi
 
 start_mobile_tunnel() {
-    local log="$runtime/mobile-tunnel.log" url='' deadline attempt reason
+    local log="$runtime/mobile-tunnel.log" url='' deadline reason
     if ! docker compose up -d --force-recreate --no-deps mobile-tunnel >"$runtime/mobile-tunnel-start.log" 2>&1; then
         printf 'Mobil HTTPS tüneli başlatılamadı. Ayrıntılar: .run/mobile-tunnel-start.log\n' >&2
         return 1
@@ -197,19 +197,8 @@ start_mobile_tunnel() {
         url=${url%%$'\n'*}
         [[ -n $(docker compose ps --status running -q mobile-tunnel) ]] || break
         if [[ -n "$url" ]] && grep -q 'INF Registered tunnel connection' "$log"; then
-            for ((attempt=1; attempt<=3; attempt++)); do
-                if curl -fsS --max-time 3 "$url/api/health" >/dev/null 2>"$runtime/mobile-tunnel-health.log"; then
-                    printf '%s\n' "$url"
-                    return 0
-                fi
-                (( attempt == 3 )) || sleep 1
-            done
-            if [[ -n $(docker compose ps --status running -q mobile-tunnel) ]]; then
-                printf 'Mobil HTTPS bu bilgisayardan doğrulanamadı. Tünel açık, adresi telefondan dene. Ayrıntılar: .run/mobile-tunnel-health.log\n' >&2
-                printf '%s\n' "$url"
-                return 0
-            fi
-            break
+            printf '%s\n' "$url"
+            return 0
         fi
         sleep 0.5
     done
