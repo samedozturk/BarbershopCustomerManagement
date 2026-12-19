@@ -124,6 +124,7 @@ class CameraTask:
         self.recent_session = None
         self.return_hold = None
         self.next_renewal = 0
+        self.live = None
         self.sampled = 0
         self.unknown = 0
         self.thread = Thread(target=self.run, daemon=True)
@@ -488,6 +489,22 @@ class CameraTask:
             if model is None:
                 job.result = {"error_code": "model_unavailable"}
             self._send_enrollment(job, now)
+        # Publish one immutable observation. Network calls stay off the camera thread.
+        seconds = 0
+        if frame is None:
+            status = "offline"
+        elif self.machine.event_id:
+            boundary = self.machine.vacated_at
+            seconds = max(0, int(((boundary or utc) - self.machine.started_at).total_seconds()))
+            status = ("obscured" if state is Observation.UNKNOWN else
+                      "break" if boundary else "active")
+        elif state is Observation.UNKNOWN:
+            status = "unknown"
+        elif not self.machine.armed:
+            status = "arming"
+        else:
+            status = "starting" if state is Observation.OCCUPIED else "empty"
+        self.live = observed_at, status, seconds
         if self.panel:
             self.panel.update(self.key, self, state, frame, body, error)
 
@@ -607,6 +624,22 @@ def consume_phone_scans(client, stop):
             stop.wait(1)
 
 
+def publish_status(client, cameras, now):
+    for (business, assignment), task in cameras.items():
+        observation = task.live
+        if observation is None or now - observation[0] >= TIMEOUT:
+            status, seconds = "offline", 0
+        else:
+            _, status, seconds = observation
+        try:
+            client.request("POST", "/v1/chair-status", {
+                "assignment_id": assignment, "state": status, "seconds": seconds,
+            }, business=business)
+        except APIError:
+            # Stale summaries expire on the server. Never stop capture on a missed update.
+            continue
+
+
 def run(client, outbox, roi_path, stop):
     cameras = {}
     # ONNX Runtime supports concurrent inference. Per-camera inputs stay local to detect().
@@ -656,6 +689,8 @@ def run(client, outbox, roi_path, stop):
                 if last_config == float("-inf"):
                     logging.info("vision_ready")
                 last_config = monotonic()
+                if not stop.is_set():
+                    publish_status(client, cameras, last_config)
             except (APIError, OSError, ValueError):
                 if monotonic() - last_config >= 10:
                     for task in cameras.values():

@@ -1136,6 +1136,7 @@ paths:
       security: [{ bearerAuth: [] }]
       parameters:
         - { name: session_revision, in: query, schema: { type: integer, minimum: 0 } }
+        - { name: reason, in: query, description: Hizmet verilmediyse kullanılır, schema: { type: string, enum: [no_service] } }
       responses:
         '204': { description: Oturum reddedildi }
         '401': { description: Giriş gerekli veya token geçersiz }
@@ -1336,6 +1337,35 @@ paths:
         '401': { description: Kimlik doğrulanamadı }
         '404': { description: Aktif ziyaret veya müşteri bulunamadı ya da erişim yok }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/chair-status:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+    get:
+      tags: [AI integration]
+      summary: Üyenin görebildiği koltuklar ve son yedi günlük kamera değerlendirmeleri
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200':
+          description: Patron tüm atanmış koltukları, çalışan kendi koltuğunu görür.
+          content:
+            application/json:
+              schema:
+                type: object
+                properties:
+                  reviewed: { type: integer }
+                  false_detections: { type: integer }
+                  suggested: { type: integer }
+                  corrected: { type: integer }
+                  chairs:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        membership_id: { type: integer, format: int64 }
+                        email: { type: string }
+                        state: { type: string, enum: [offline, arming, empty, unknown, starting, active, break, obscured] }
+                        seconds: { type: integer, minimum: 0 }
+        '403': { description: Aktif üyelik gerekli }
   /api/businesses/{businessID}/service-chairs:
     parameters:
       - $ref: '#/components/parameters/VisionBusinessID'

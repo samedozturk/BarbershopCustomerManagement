@@ -169,6 +169,7 @@ func Register(mux *http.ServeMux, db *database.DB, requireAuth func(http.Handler
 	h := handler{db: db, scans: scans}
 	const prefix = " /api/businesses/{businessID}"
 	for path, op := range map[string]operation{
+		"GET" + prefix + "/chair-status":                                      h.chairStatus,
 		"GET" + prefix + "/service-chairs":                                    h.listChairs,
 		"PUT" + prefix + "/service-chairs/{membershipID}":                     h.changeChair,
 		"DELETE" + prefix + "/service-chairs/{membershipID}":                  h.changeChair,
@@ -197,6 +198,7 @@ func (h handler) internalMux() *http.ServeMux {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /v1/phone-scans", h.takePhoneScan)
 	mux.HandleFunc("POST /v1/phone-scans/{id}", h.completePhoneScan)
+	mux.HandleFunc("POST /v1/chair-status", h.route(true, h.updateStatus))
 	mux.HandleFunc("GET /v1/work", h.route(true, h.work))
 	mux.HandleFunc("POST /v1/enrollments/{id}/result", h.route(true, h.completeJob))
 	mux.HandleFunc("POST /v1/match", h.route(true, h.match))

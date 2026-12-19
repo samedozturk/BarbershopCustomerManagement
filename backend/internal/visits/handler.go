@@ -283,7 +283,12 @@ func (h *Handler) DismissSession() http.Handler {
 				return
 			}
 		}
-		err = h.service.dismissSession(r.Context(), businessID, userID, sessionID, revision)
+		reason := r.URL.Query().Get("reason")
+		if reason != "" && reason != "no_service" {
+			writeError(w, http.StatusBadRequest, "invalid dismissal reason")
+			return
+		}
+		err = h.service.dismissSession(r.Context(), businessID, userID, sessionID, revision, reason == "no_service")
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
 			return

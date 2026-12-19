@@ -6,6 +6,7 @@ import (
 	"barbershop/internal/customers"
 	"encoding/json"
 	"errors"
+	"log/slog"
 	"time"
 
 	"github.com/jackc/pgx/v5"
@@ -231,7 +232,7 @@ func resolveCustomer(ctx context.Context, tx pgx.Tx, businessID, membershipID in
 		var customerID int64
 		err := tx.QueryRow(ctx, `SELECT c.id FROM customers c WHERE c.business_id = $1 AND c.id = $2 AND c.deleted_at IS NULL
 			AND ($3 = 'owner' OR c.created_by_membership_id = $4 OR EXISTS (SELECT 1 FROM visits v WHERE v.business_id = c.business_id AND v.customer_id = c.id
-				AND v.employee_membership_id = $4 AND v.cancelled_at IS NULL)) FOR SHARE`, businessID, *input.CustomerID, role, membershipID).Scan(&customerID)
+				AND v.employee_membership_id = $4 AND v.cancelled_at IS NULL)) FOR NO KEY UPDATE`, businessID, *input.CustomerID, role, membershipID).Scan(&customerID)
 		if errors.Is(err, pgx.ErrNoRows) {
 			return 0, errNotFound
 		}
@@ -355,9 +356,9 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	var revision int
 	var endedAt time.Time
 	var suggestedID *int64
-	var workerEvent bool
-	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id, event_id IS NOT NULL, revision, `+boundaryBlockedSQL+` FROM service_sessions ss
-		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID, &workerEvent, &revision, &blocked)
+	var workerEvent, strong bool
+	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id, event_id IS NOT NULL, COALESCE(match_reason='strong',false), revision, `+boundaryBlockedSQL+` FROM service_sessions ss
+		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID, &workerEvent, &strong, &revision, &blocked)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, false, errNotFound
 	}
@@ -384,9 +385,23 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	faceSaved := false
 	if input.CreateGuest || input.NewCustomer != nil {
 		faceSaved, err = customers.SaveSessionFaces(ctx, tx, businessID, sessionID, customerID)
-		if err != nil {
-			return 0, false, err
+	} else if workerEvent && strong && suggestedID != nil && customerID == *suggestedID {
+		// Optional profile maintenance must not prevent a valid service from being booked.
+		nested, beginErr := tx.Begin(ctx)
+		if beginErr != nil {
+			return 0, false, beginErr
 		}
+		faceSaved, err = customers.LearnConfirmedFace(ctx, nested, businessID, sessionID, customerID)
+		if err != nil {
+			slog.WarnContext(ctx, "camera profile update skipped")
+			faceSaved = false
+			err = nested.Rollback(ctx)
+		} else {
+			err = nested.Commit(ctx)
+		}
+	}
+	if err != nil {
+		return 0, false, err
 	}
 	prices, err := activeServicePrices(ctx, tx, businessID, input.Services)
 	if err != nil {
@@ -402,7 +417,9 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	if _, err := tx.Exec(ctx, `DELETE FROM service_session_candidates WHERE business_id=$1 AND session_id=$2`, businessID, sessionID); err != nil {
 		return 0, false, err
 	}
-	if _, err := tx.Exec(ctx, `UPDATE service_sessions SET status = 'confirmed', reviewed_by_membership_id = $3, reviewed_at = now(), visit_id = $4 WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID, visitID); err != nil {
+	if _, err := tx.Exec(ctx, `UPDATE service_sessions SET status = 'confirmed', reviewed_by_membership_id = $3, reviewed_at = now(), visit_id = $4, false_detection=false,
+        suggestion_accepted = CASE WHEN match_reason='strong' THEN suggested_customer_id = $5 END
+        WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID, visitID, customerID); err != nil {
 		return 0, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
@@ -412,7 +429,7 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	return visitID, faceSaved, nil
 }
 
-func (r repository) dismissSession(ctx context.Context, businessID, userID, sessionID int64, expectedRevision int) error {
+func (r repository) dismissSession(ctx context.Context, businessID, userID, sessionID int64, expectedRevision int, noService bool) error {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
 		return err
@@ -442,7 +459,7 @@ func (r repository) dismissSession(ctx context.Context, businessID, userID, sess
 	if _, err := tx.Exec(ctx, `DELETE FROM service_session_candidates WHERE business_id=$1 AND session_id=$2`, businessID, sessionID); err != nil {
 		return err
 	}
-	_, err = tx.Exec(ctx, `UPDATE service_sessions SET status = 'dismissed', reviewed_by_membership_id = $3, reviewed_at = now() WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID)
+	_, err = tx.Exec(ctx, `UPDATE service_sessions SET status = 'dismissed', reviewed_by_membership_id = $3, reviewed_at = now(), false_detection = $4 WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID, noService)
 	if err != nil {
 		return err
 	}

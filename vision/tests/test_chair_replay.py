@@ -176,3 +176,29 @@ class ChairReplay(TestCase):
         self.assertEqual(first, self.task.machine.event_id)
         self.assertIsNone(self.task.machine.vacated_at)
         self.assertFalse(self.events)
+
+    def test_live_summary_without_web_panel_or_personal_data(self):
+        from vision.worker import publish_status
+        self.play(6, [])
+        self.assertEqual(self.task.live[1:], ("empty", 0))
+        self.play(5, [NEAR])
+        self.assertEqual(self.task.live[1:], ("starting", 0))
+        self.play(22, [NEAR])
+        self.assertEqual(self.task.live[1:], ("active", 26))
+        self.play(2, [])
+        self.assertEqual(self.task.live[1:], ("break", 27))
+        client = Mock()
+        publish_status(client, {self.task.key: self.task}, self.tick/2)
+        client.request.assert_called_once_with("POST", "/v1/chair-status",
+            {"assignment_id": "chair", "state": "break", "seconds": 27}, business=1)
+        publish_status(client, {self.task.key: self.task}, self.tick/2+5)
+        self.assertEqual(client.request.call_args.args[2]["state"], "offline")
+
+    def test_live_status_failure_does_not_block_another_business(self):
+        from vision.worker import publish_status
+        from vision.delivery import APIError
+        client = Mock()
+        client.request.side_effect = [APIError(503), {}]
+        publish_status(client, {(1, "a"): self.task, (2, "b"): self.task}, 1)
+        self.assertEqual(client.request.call_count, 2)
+        self.assertEqual(client.request.call_args.kwargs["business"], 2)

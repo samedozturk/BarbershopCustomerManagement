@@ -34,6 +34,7 @@ type phoneScan struct {
 }
 
 type ScanQueue struct {
+	live liveStore
 	mu   sync.Mutex
 	jobs map[string]*phoneScan
 }

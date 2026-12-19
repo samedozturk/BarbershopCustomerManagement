@@ -19,6 +19,7 @@ import (
 	"testing"
 	"time"
 
+	"barbershop/internal/customers"
 	"barbershop/internal/platform/database"
 	"barbershop/internal/vision"
 )
@@ -125,6 +126,29 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if call("PUT", chair, owner, `{"stream_url":"http://192.168.55.50:8080/video"}`, 200)["assignment_id"] != assignment["assignment_id"] {
 		t.Fatal("same URL rotated assignment")
 	}
+	livePath := prefix + "/chair-status"
+	heartbeat := fmt.Sprintf(`{"assignment_id":%q,"state":"active","seconds":39}`, assignment["assignment_id"])
+	worker("POST", "/v1/chair-status", heartbeat, 200)
+	worker("POST", "/v1/chair-status", strings.Replace(heartbeat, "active", "bogus", 1), 400)
+	call("POST", "/v1/chair-status", owner, heartbeat, 404)
+	var boss int64
+	if err := db.QueryRow(t.Context(), "SELECT id FROM business_memberships WHERE business_id=$1 AND role='owner'", business).Scan(&boss); err != nil {
+		t.Fatal(err)
+	}
+	bossPath := fmt.Sprintf("%s/%d", chairs, boss)
+	bossChair := call("PUT", bossPath, owner, `{"stream_url":"10.0.0.123"}`, 200)
+	if len(call("GET", livePath, owner, "", 200)["chairs"].([]any)) != 2 {
+		t.Fatal("owner needs both chairs")
+	}
+	mine := call("GET", livePath, clerk, "", 200)["chairs"].([]any)
+	if len(mine) != 1 {
+		t.Fatal("unexpected chair visibility")
+	}
+	summary := mine[0].(map[string]any)
+	if summary["state"] != "active" || summary["seconds"] != float64(39) || summary["stream_url"] != nil || summary["assignment_id"] != nil {
+		t.Fatal("invalid live summary")
+	}
+	call("DELETE", bossPath+"?assignment_id="+bossChair["assignment_id"].(string), owner, "", 204)
 	work := worker("GET", "/v1/work", "", 200)
 	if len(work["cameras"].([]any)) != 1 {
 		t.Fatal("worker did not see camera")
@@ -187,6 +211,8 @@ func TestCameraWorkerFlow(t *testing.T) {
 		t.Fatal("incomplete multi-business discovery")
 	}
 	scope = other
+	worker("POST", "/v1/chair-status", heartbeat, 409)
+	call("GET", livePath, otherOwner, "", 403)
 	worker("POST", "/v1/match", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 409)
 	secondBody := strings.Replace(faceBody, assignment["assignment_id"].(string), second["assignment_id"].(string), 1)
 	if worker("POST", "/v1/match", fmt.Sprintf(`{"camera_key":%q,%s}`, second["camera_key"], secondBody), 200)["suggested_customer_id"] != nil {
@@ -251,7 +277,11 @@ func TestCameraWorkerFlow(t *testing.T) {
 	firstPath := fmt.Sprintf("%s/service-sessions/%v", prefix, first)
 	nextPath := fmt.Sprintf("%s/service-sessions/%v", prefix, next)
 	guestBody := fmt.Sprintf(`{"create_guest":true,"service_ids":[%v]}`, service)
-	call("POST", nextPath+"/dismiss", clerk, "", 204)
+	call("POST", nextPath+"/dismiss?reason=invalid", clerk, "", 400)
+	call("POST", nextPath+"/dismiss?reason=no_service", clerk, "", 204)
+	if call("GET", livePath, owner, "", 200)["false_detections"] != float64(1) {
+		t.Fatal("missing camera feedback")
+	}
 	visit := call("POST", firstPath+"/confirm", clerk, guestBody, 201)["visit_id"]
 	call("POST", firstPath+"/confirm", clerk, guestBody, 409)
 	var guest int64
@@ -305,6 +335,54 @@ func TestCameraWorkerFlow(t *testing.T) {
             WHERE v.business_id=$1 AND v.customer_id=$2`, business, matchedGuest).Scan(&visits, &revenue); err != nil || visits != 5 || revenue != "500.00" {
 		t.Fatalf("guest history should survive conversion: %d %s %v", visits, revenue, err)
 	}
+	t.Run("learn only confirmed strong and compatible views", func(t *testing.T) {
+		for i, kind := range []string{"accepted", "duplicate", "outlier", "corrected", "ambiguous", "accepted", "accepted"} {
+			eventID := fmt.Sprintf("06d75340-715b-4605-a6d5-%012d", i)
+			extra := fmt.Sprintf(`,"match_reason":"strong","suggested_customer_id":%d`, matchedGuest)
+			if kind == "ambiguous" {
+				extra = `,"match_reason":"ambiguous"`
+			}
+			sid := worker("POST", "/v1/sessions", makeEvent(eventID, t1, t2, extra), 201)["session_id"]
+			vec := make([]float64, 128)
+			vec[1], vec[10+i] = .8, .6
+			if kind == "duplicate" {
+				vec[10], vec[11] = .6, 0
+			}
+			if kind == "outlier" {
+				vec[1], vec[12] = 0, 1
+			}
+			views, _ := json.Marshal([][]float64{vec, vec, vec})
+			body := strings.Replace(strings.Replace(sampleBody, sampleEvent, eventID, 1), string(rawSamples), string(views), 1)
+			worker("POST", fmt.Sprintf("/v1/sessions/%v/samples", sid), body, 200)
+			selected := matchedGuest
+			if kind == "corrected" {
+				selected = int64(customer.(float64))
+			}
+			response := call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, sid), clerk, fmt.Sprintf(`{"customer_id":%d,"service_ids":[%v]}`, selected, service), 201)
+			if response["face_saved"] != (kind == "accepted") {
+				t.Fatalf("unexpected learning decision for %s", kind)
+			}
+		}
+		var count, trained int
+		if err := db.QueryRow(t.Context(), `SELECT count(*),count(*) FILTER(WHERE learned) FROM face_embeddings WHERE business_id=$1 AND customer_id=$2 AND revoked_at IS NULL`, business, matchedGuest).Scan(&count, &trained); err != nil || count != 5 || trained != 2 {
+			t.Fatal("invalid bounded profile", err, count, trained)
+		}
+		metrics := call("GET", livePath, clerk, "", 200)
+		if metrics["corrected"] != float64(1) || metrics["suggested"] != float64(6) {
+			t.Fatal("wrong review counters", metrics)
+		}
+	})
+	t.Run("optional learning failure preserves service", func(t *testing.T) {
+		eventID := "8e6ca543-e7a6-4c12-a445-d34a9f68ca2c"
+		extra := fmt.Sprintf(`,"match_reason":"strong","suggested_customer_id":%d`, matchedGuest)
+		sid := worker("POST", "/v1/sessions", makeEvent(eventID, t1, t2, extra), 201)["session_id"]
+		// Simulate an invalid vector in temporary storage after the API validation step.
+		customers.KeepSessionFaces(business, int64(sid.(float64)), "sface-2021dec-yunet-2023mar-v1", []string{"invalid", "invalid", "invalid"}, time.Now().Add(time.Minute))
+		response := call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, sid), clerk, fmt.Sprintf(`{"customer_id":%d,"service_ids":[%v]}`, matchedGuest, service), 201)
+		if response["face_saved"] != false || response["visit_id"] == nil {
+			t.Fatal("learning failure affected confirmation")
+		}
+	})
 	t.Run("manual guest creation and reuse", func(t *testing.T) {
 		profiles := prefix + "/customers"
 		manual := prefix + "/visits"
