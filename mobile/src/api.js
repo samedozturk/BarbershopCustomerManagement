@@ -42,6 +42,10 @@ function retryAfterSeconds(value) {
 
 export async function request(path, { method = 'GET', body, signal, token, expired, diagnose, server = defaultServer } = {}) {
   if (!server) throw new Error('Önce sunucu adresini girin.');
+  const multipart = body instanceof FormData;
+  if (multipart && !server.startsWith('https://')) {
+    throw new Error('Yüz taraması için HTTPS kullanan bir sunucu adresi girin.');
+  }
   const resource = path.split('?')[0];
   const event = method === 'GET' && (resource === '/businesses' ? 'businesses_response'
     : /^\/businesses\/\d+\/revenue-summary$/.test(resource) ? 'summary_response'
@@ -52,10 +56,10 @@ export async function request(path, { method = 'GET', body, signal, token, expir
       method, signal, redirect: 'error',
       headers: {
         Accept: 'application/json',
-        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(body !== undefined && !multipart && { 'Content-Type': 'application/json' }),
         ...(token && { Authorization: 'Bearer ' + token }),
       },
-      body: body === undefined ? undefined : JSON.stringify(body),
+      body: multipart || body === undefined ? body : JSON.stringify(body),
     });
   } catch (error) {
     if (signal?.aborted) throw error;
@@ -71,12 +75,21 @@ export async function request(path, { method = 'GET', body, signal, token, expir
     if (response.status === 401 && token && !accountPasswordRejected && !signal?.aborted) expired?.();
     const retryAfter = response.status === 429 ? retryAfterSeconds(response.headers.get('Retry-After')) : 0;
     let message = errors[response.status] ?? 'Sunucu işlemi tamamlayamadı.';
-    const details = [400, 409].includes(response.status) ? await response.json().catch(() => null) : null;
+    const details = [400, 409, 503].includes(response.status) ? await response.json().catch(() => null) : null;
     const conflict = response.status === 409 ? details?.error : null;
     const visionErrors = {
       invalid_camera_address: 'Telefonun yerel IP adresini veya HTTP/RTSP yayın adresini girin.',
       camera_in_use: 'Bu kamera başka bir üyeye atanmış.',
       assignment_changed: 'Kamera ataması değişti. Güncel atamayı kontrol edin.',
+      employee_face_update_required: 'Yüz kaydetmek için uygulamayı güncelleyin.',
+      employee_face_changed: 'Yüz kaydı başka bir işlemle değişti. Güncel durumu kontrol edin.',
+      scan_unavailable: 'Yüz tarama servisine ulaşılamadı. Biraz sonra yeniden deneyin.',
+      no_face: 'Yüz bulunamadı. Yüzünüzü ovalin ortasına hizalayın.',
+      ambiguous_face: 'Tek başınıza olduğunuzdan emin olun ve taramayı yeniden yapın.',
+      blurry_face: 'Görüntü bulanık. Telefonu sabit tutun.',
+      poor_light: 'Yüzünüze önden aydınlatma sağlayın.',
+      low_quality: 'Yeterli sayıda net görüntü alınamadı. Işığı ve hizalamayı ayarlayın.',
+      model_unavailable: 'Yüz tarama servisi şu anda kullanılamıyor.',
       enrollment_busy: 'Bu kamera veya müşteri için yüz kaydı sürüyor.',
     };
     if (Object.hasOwn(visionErrors, details?.code)) message = visionErrors[details.code];

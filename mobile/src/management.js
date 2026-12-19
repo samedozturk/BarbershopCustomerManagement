@@ -12,7 +12,7 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
   const confirm = useConfirm();
   const api = useContext(Api);
   const deletion = useAction();
-  if (section === 'management') return <ManagementHome {...{ prefix, owner, business, changeBusiness, openSettings, go }} />;
+  if (section === 'management') return <ManagementHome {...{ owner, business, changeBusiness, openSettings, go }} />;
   if (section === 'services') return <Services {...{ prefix, owner, go, message, dataVersion }} />;
   if (section === 'cameras' && owner) return <CameraAssignments prefix={prefix} />;
   if (section === 'team' && owner) return <Team prefix={prefix} />;
@@ -31,12 +31,9 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
   </Screen>;
 }
 
-function ManagementHome({ prefix, owner, business, changeBusiness, openSettings, go }) {
-  const employeeFaceRequest = useLoad(prefix + '/employees/me/face-enrollment-request');
-  useAutoRefresh(employeeFaceRequest);
-  return <Screen refresh={[employeeFaceRequest]}>
+function ManagementHome({ owner, business, changeBusiness, openSettings, go }) {
+  return <Screen>
     <Title>Yönetim</Title>
-    {employeeFaceRequest.data?.requested && <Banner message="İşletme sahibi çalışan yüz kaydını tamamlamanı istiyor." />}
     <Box>
       <Label bold size={type.section}>{business.name}</Label>
       <StatusBadge>{owner ? 'İşletme sahibi' : 'Çalışan'}</StatusBadge>

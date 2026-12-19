@@ -1,4 +1,4 @@
-import { EmployeeFaces } from './cameras';
+import { EmployeeFaces } from './employee-face';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -14,7 +14,7 @@ import { radius } from './theme';
 import { CustomerEdit, CustomerForm, Customers, Sessions, VisitForm, Visits } from './visits';
 import { Dashboard } from './dashboard';
 import { Reports } from './reporting';
-import { AlertBell, WeeklyAlerts, WeeklyReport } from './alerts';
+import { AlertBell, Inbox, WeeklyReport, inboxCount } from './alerts';
 import { Management, ServiceEdit } from './management';
 import { recordDiagnostic } from './diagnostics';
 
@@ -54,9 +54,10 @@ export function Workspace({ business, changeBusiness, signOut, openSettings, ope
   const prefix = '/businesses/' + business.business_id;
   const enrollmentJobs = useMemo(() => new Map(), [prefix]);
   const alerts = useLoad(owner ? prefix + '/alerts' : null, dataVersion);
-  useRefreshOnForeground(alerts);
+  const faceStatus = useLoad(prefix + '/employees/me/face-status', dataVersion);
+  useRefreshOnForeground(alerts, faceStatus);
   const workspace = {
-    business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace, prefix, owner, alerts, enrollmentJobs,
+    business, changeBusiness, signOut, openSettings, openMenu, reduced, dataVersion, refreshWorkspace, prefix, owner, alerts, faceStatus, enrollmentJobs,
   };
 
   useEffect(() => { recordDiagnostic('workspace_ready'); }, []);
@@ -103,7 +104,7 @@ function WorkspaceStack({ route }) {
 }
 
 function WorkspaceRoot(props) {
-  const { business, owner, openMenu, openSettings, changeBusiness, alerts } = useContext(BusinessWorkspace);
+  const { business, owner, openMenu, openSettings, changeBusiness, alerts, faceStatus } = useContext(BusinessWorkspace);
   const palette = useContext(Theme);
   const active = props.route.params.tab;
   function showMenu() {
@@ -120,10 +121,11 @@ function WorkspaceRoot(props) {
   }
   return <SafeAreaView edges={['top']} style={[styles.scene, { backgroundColor: palette.surface }]}>
     <WorkspaceBar title={tabs.find(([name]) => name === active)?.[1]} onMenu={showMenu}
-      action={owner ? <AlertBell count={alerts.data?.unseen_count} onPress={() => {
-        alerts.refresh();
+      action={<AlertBell count={inboxCount(owner, alerts.data, faceStatus.data)} onPress={() => {
+        if (owner) alerts.refresh();
+        faceStatus.refresh();
         props.navigation.push('alerts');
-      }} /> : undefined} />
+      }} />} />
     <View style={[styles.scene, { backgroundColor: palette.background }]}><WorkspaceScreen {...props} /></View>
   </SafeAreaView>;
 }
@@ -217,7 +219,7 @@ function WorkspaceScreen({ route, navigation }) {
         ? <ServiceEdit {...props} service={params.service} done={complete} close={() => navigation.goBack()} />
         : null;
     case 'alerts':
-      return workspace.owner ? <WeeklyAlerts {...props} /> : null;
+      return <Inbox {...props} />;
     case 'weekly-report':
       return workspace.owner && validDay(params.weekStart) && weekStart(params.weekStart) === params.weekStart
         ? <WeeklyReport key={params.weekStart} {...props} weekStart={params.weekStart} notified={params.notified} />

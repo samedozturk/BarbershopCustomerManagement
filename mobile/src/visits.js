@@ -519,13 +519,6 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
       <Label muted numeric>{time(session.started_at)} – {time(session.ended_at)}</Label>
       <Row>
         <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
-        <Button title="Bu sen misin?" disabled={action.busy || action.uncertain || list.loading}
-          onPress={() => confirm('Bu sen misin?', 'Evet, benim seçilirse oturum reddedilir ve kendi yüzünü kaydetme ekranı açılır.',
-            () => action.run(async () => {
-              await api(prefix + '/service-sessions/' + session.session_id + '/dismiss?session_revision=' + (session.session_revision ?? 0), { method: 'POST' });
-              refreshWorkspace();
-              go('employee-face');
-            }), { confirmTitle: 'Evet, benim' })} />
         <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
           try {
             await api(prefix + '/service-sessions/' + session.session_id + '/dismiss?session_revision=' + (session.session_revision ?? 0), { method: 'POST' });

@@ -137,3 +137,27 @@ test('camera assignment conflicts preserve the code used to refresh a draft', as
     globalThis.fetch = original;
   }
 });
+
+test('employee face scans send multipart only over HTTPS', async () => {
+  const body = new FormData();
+  body.append('revision', '0');
+  await assert.rejects(
+    request('/businesses/1/employees/me/face-scan', { server: 'http://192.168.1.42', method: 'POST', body }),
+    /HTTPS/,
+  );
+  const original = globalThis.fetch;
+  globalThis.fetch = async (_url, options) => {
+    assert.equal(options.body, body);
+    assert.equal(options.headers['Content-Type'], undefined);
+    assert.equal(options.headers.Authorization, 'Bearer session');
+    return new Response(JSON.stringify({ status: 'ready', has_record: true, revision: 1 }));
+  };
+  try {
+    const state = await request('/businesses/1/employees/me/face-scan', {
+      server: 'https://example.test', method: 'POST', body, token: 'session',
+    });
+    assert.equal(state.status, 'ready');
+  } finally {
+    globalThis.fetch = original;
+  }
+});

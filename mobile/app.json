@@ -8,6 +8,7 @@
     "plugins": [
       "expo-secure-store",
       "expo-font",
+      ["expo-camera", { "cameraPermission": "Çalışan yüz kaydı için kameraya izin ver.", "recordAudioAndroid": false, "microphonePermission": false, "barcodeScannerEnabled": false }],
       ["expo-notifications", { "defaultChannel": "alerts" }],
       "@react-native-community/datetimepicker",
       ["expo-splash-screen", {

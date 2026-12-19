@@ -32,18 +32,34 @@ export function AlertBell({ count, onPress }) {
   </Pressable>;
 }
 
-export function WeeklyAlerts({ alerts, go }) {
+export function faceReminder(status) {
+  if (status?.status === 'missing') return 'Çalışan yüz kaydını oluştur';
+  if (status?.status === 'needs_refresh') return 'Çalışan yüz kaydını yenile';
+  return null;
+}
+
+export function inboxCount(owner, alerts, faceStatus) {
+  return (owner ? alerts?.unseen_count ?? 0 : 0) + Number(Boolean(faceReminder(faceStatus)));
+}
+
+export function Inbox({ alerts, faceStatus, owner, go }) {
   const palette = useContext(Theme);
-  return <Screen refresh={[alerts]}>
+  const reminder = faceReminder(faceStatus.data);
+  const unread = owner ? alerts.data?.items.filter(alert => !alert.seen) ?? [] : [];
+  const empty = faceStatus.data && !faceStatus.error && !faceStatus.loading && !reminder &&
+    (!owner || (alerts.data && !alerts.error && !alerts.loading && !unread.length));
+  return <Screen refresh={owner ? [alerts, faceStatus] : [faceStatus]}>
     <Title>Bildirim kutusu</Title>
-    <Result load={alerts}>{data => {
-      const unread = data.items.filter(alert => !alert.seen);
-      return unread.length ? unread.map(alert => <NavigationRow key={alert.week_start}
-        title={reportTitle(alert.week_start)} icon="notifications-outline"
-        onPress={() => go('weekly-report', { weekStart: alert.week_start, notified: true })}>
-        <View style={[styles.dot, { backgroundColor: palette.accent }]} />
-      </NavigationRow>) : <EmptyState>Görülmemiş bildirim yok.</EmptyState>;
-    }}</Result>
+    <Result load={faceStatus}>{() => reminder && <NavigationRow title={reminder}
+      icon="person-circle-outline" onPress={() => go('employee-face')}>
+      <View style={[styles.dot, { backgroundColor: palette.accent }]} />
+    </NavigationRow>}</Result>
+    {owner && <Result load={alerts}>{() => unread.map(alert => <NavigationRow key={alert.week_start}
+      title={reportTitle(alert.week_start)} icon="notifications-outline"
+      onPress={() => go('weekly-report', { weekStart: alert.week_start, notified: true })}>
+      <View style={[styles.dot, { backgroundColor: palette.accent }]} />
+    </NavigationRow>)}</Result>}
+    {empty && <EmptyState>Görülmemiş bildirim yok.</EmptyState>}
   </Screen>;
 }
 

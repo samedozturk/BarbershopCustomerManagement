@@ -67,17 +67,6 @@ export function CameraAssignments({ prefix }) {
           {chair.assignment_id && <Button title="Kaldır" danger disabled={!canEdit} onPress={() => confirm(
             'Kamera atamasını kaldır', 'Üyenin kamera ataması kaldırılacak.', () => action.run(() => save(true)),
           )} />}
-          {chair.stream_url && <Button title="Çalışandan yüz kaydı iste" disabled={!canEdit} onPress={() => action.run(async () => {
-            await api(prefix + '/employees/' + selected + '/face-enrollment-request', { method: 'POST' });
-            setNotice('Kayıt isteği çalışanın Yönetim ekranına eklendi.');
-          })} />}
-          <Button title="Çalışan yüz kaydını kaldır" danger disabled={!canEdit} onPress={() => confirm(
-            'Çalışan yüz kaydını kaldır', 'Seçili üye kamerada yeniden yüz kaydı alabilir.',
-            () => action.run(async () => {
-              await api(prefix + '/employees/' + selected + '/face-enrollments', { method: 'DELETE' });
-              setNotice('Çalışan yüz kaydı kaldırıldı.');
-            }),
-          )} />
         </Row>
       </>}
     </Box>}</Result>
@@ -94,10 +83,10 @@ const enrollmentErrors = {
   expired: 'Yüz kaydı için ayrılan süre doldu.',
 };
 
-export function FaceEnrollment({ prefix, customerID, jobs, employee = false }) {
+export function FaceEnrollment({ prefix, customerID, jobs }) {
   const api = useContext(Api);
-  const sources = useLoad(prefix + '/face-enrollment-sources' + (employee ? '?self=1' : ''));
-  const path = prefix + (employee ? '/employees/me' : '/customers/' + customerID) + '/face-enrollments';
+  const sources = useLoad(prefix + '/face-enrollment-sources');
+  const path = prefix + '/customers/' + customerID + '/face-enrollments';
   const isFocused = useIsFocused();
   const [appState, setAppState] = useState(AppState.currentState);
   const [entry, setEntry] = useState(() => jobs.get(path));
@@ -138,7 +127,7 @@ export function FaceEnrollment({ prefix, customerID, jobs, employee = false }) {
   }, [api, appState, isFocused, jobID, jobs, path, pending, retry]);
 
   if (sources.error?.status === 404) return null;
-  return <Section title={employee ? "Çalışan yüz kaydı" : "Yüz kaydı"}>
+  return <Section title="Yüz kaydı">
     <Result load={sources} empty="Önce kamera atanmalı.">{items => {
       const assignment = items.length === 1 ? items[0].assignment_id : selected;
       async function start(previous) {
@@ -179,25 +168,4 @@ export function FaceEnrollment({ prefix, customerID, jobs, employee = false }) {
       </Box>;
     }}</Result>
   </Section>;
-}
-
-export function EmployeeFaces({ prefix, enrollmentJobs }) {
-  const api = useContext(Api);
-  const confirm = useConfirm();
-  const action = useAction();
-  const [revision, setRevision] = useState(0);
-  return <Screen>
-    <Title>Çalışan yüzü</Title>
-    <FaceEnrollment key={revision} prefix={prefix} jobs={enrollmentJobs} employee />
-    <ActionFeedback action={action} />
-    <Button title="Yüz kaydımı kaldır" danger disabled={action.busy} onPress={() => confirm(
-      'Yüz kaydını kaldır', 'Kamera seni çalışan olarak ayırt etmek için yeni bir yüz kaydına ihtiyaç duyacak.',
-      () => action.run(async () => {
-        const path = prefix + '/employees/me/face-enrollments';
-        await api(path, { method: 'DELETE' });
-        enrollmentJobs.delete(path);
-        setRevision(value => value + 1);
-      }),
-    )} />
-  </Screen>;
 }
