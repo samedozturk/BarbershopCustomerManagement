@@ -2,6 +2,8 @@
 
 > Tamamlanan maddeleri silme. Her aşamada ilgili testleri çalıştır, yalnız doğrulanan işi `[x]` yap ve kanıtını aynı commit içinde yaz. Kısmen tamamlanan işi böl. Fiziksel cihaz ve üretim kontrollerini gerçekten yapılana kadar açık tut. Mola, birleştirme ve onayda §4 önceliklidir. §1 ve §3’te işaretlenmiş manuel inceleme adımları önceki sürümü belgeler.
 
+> Çalışan yüz kaydı ve bildirim kutusunda §5 önceliklidir. §3 ve §4’te tamamlanmış davet ve “Bu sen misin?” davranışları eski sürümü belgeler.
+
 ## Uygulama ve doğrulama kaydı
 
 ## 1. Kamera oturumları, yüz eşleştirme ve kalıcı misafirler
@@ -151,9 +153,8 @@ Bu bölüm §1’deki mevcut akışın üzerine uygulanacak. §2 bağımsızdır
 
 ### D. Çalışanı müşteri adaylarından çıkar
 
-- [ ] `backend/internal/vision` ve `mobile/src/cameras.js` içinde mevcut kamera atamasından “Çalışan yüzünü kaydet” akışı aç. Üye kendi kaydını başlatabilsin. Patron yalnız aynı işletmenin aktif çalışanını davet edebilsin. Bekleyen oturumda “Bu sen misin?” → “Evet, benim” veya “Hayır” göster. Patronun kendi oturumunda ayrıca “Çalışan” seçimi sun. Başka berberin oturumunu patrona açma.
-- [ ] Yanlış oturumu reddetme ve çalışan kaydını ayrı işlemler yap. Eski oturumdaki bilinmeyen yüzü otomatik çalışan yapma. İlgili çalışan kendi hesabıyla doğrulasın ve atanmış kamerada tek kişiyle 10 saniyelik yeni kayıt versin. §1.5 kalite kontrollerini kullan. Başarısızlıkta eski çalışan kaydı korunsun. Reddedilen olay gelir ve müşteri oluşturmasın.
-- [ ] Son migration numarasını yeniden kontrol et. Ayrı çalışan örnekleri tablosunda işletme ve üyeliğe bileşik FK, model sürümü, en çok 5 aktif vektör ve iptal zamanı tut. Müşteri tablosunda sahte çalışan profili açma. Üyelik kaldırma, hesap ve işletme silme yollarını güncelle. Kendi kaydını yenileme/silme ve patronun hatalı dışlamayı kaldırması desteklensin. İptal sonrası önbelleği geçersiz kıl.
+- [ ] Çalışanın kendi telefonundan kayıt, yenileme, silme ve otomatik hatırlatma için §5’i uygula. Yanlış oturumun normal reddini koru. Reddedilen olaydan çalışan, müşteri, ziyaret veya gelir oluşturma.
+- [ ] Çalışan örneklerini müşteri kayıtlarından ayrı, işletme ve aktif üyelik kapsamında tut. Üyelik kaldırma, hesap ve işletme silme yollarını doğrula. Silme ve yenileme sonrasında eski eşleşme kararlarını geçersiz kıl.
 - [ ] Özel socket'teki eşleşmeyi işletmenin aktif çalışanları için ayrı sonuçla genişlet. Go yalnız karar döndürsün. Müşteri adaylarıyla çalışanları karıştırma. Her iz için en çok saniyede bir sorgu, son 5 geçerli ölçümde en az 3 güçlü ve çelişkisiz çalışan oyu iste. Başlangıçta §1.3 aynı kişi eşiğini kullan. Müşteriyle çelişki, yetersiz kalite veya servis hatasında kesin dışlama yapma.
 - [ ] Çalışan kuvvetle doğrulanırsa o izi aday havuzundan çıkar ve diğer gövdeleri yeniden sırala. Çalışan tek başınaysa ve koltuk görünüyorsa boş say. Koltuğu kapatıyorsa BELİRSİZ. Aktif müşteri referansını çalışan örneğiyle güncelleme. Yüzü görülmeyen çalışanı kusursuz ayırt etme garantisi yoktur. Berberin yanlış olayı reddedebilmesini koru.
 - [ ] Tek çalışan 60 saniye, çalışan ve müşteri yan yana, öne eğilme, yanlış kayıt iptali, başka işletme, yetkisiz kayıt ve üyelik kaldırma testleri geçince **commit** `feat(vision): exclude verified employees from chair candidates`.
@@ -226,6 +227,60 @@ Bu bölüm §1’deki mevcut akışın üzerine uygulanacak. §2 bağımsızdır
 - [x] `vision/session.py`, `worker.py` ve `delivery.py` içinde belirsiz dönüşte yeni `awaits_next` veya `previous_event_id` üretimini durdur. Güçlü uzun dönüşte 25 saniyelik kararlılıktan sonra kilit al, 30 saniyede bir yenile. İptalde bırak. Bağlantı kesilirse ikinci olayı kalıcı kuyrukta koru. Yeniden başlatmada kaybolan kimlik kanıtını tahmin etme. Yüz verisini kuyruğa yazma.
 - [ ] İşletme, atama veya çalışan değişimi, araya Ferhat’ın girmesi, yüz örtülmesi, çelişkili öneri, misafir, 44/45/90/300/301 saniye, art arda iki mola, ters teslim, çift teslim, kilit kaybı ve eşzamanlı onay/ret senaryolarını çalıştır. Birleşmede tek bekleyen kart, ikinci onayın engellenmesi ve son onayla tek ziyaret/gelir doğrulansın. Belirsiz dönüşte iki geçerli aralık bağımsız onaylanabilsin. Hiçbir senaryoda berbere ara soru çıkmasın.
 - [ ] API sözleşmesini, OpenAPI’yi, yerel Postman koleksiyonunu ve 0004 kararını güncelle. Aşağıdaki test gruplarını, Android paketlemesini ve §3.G saha denemelerini çalıştır. Sırayla migration ve uyumlu API, eski bekleyen kayıtların dönüşümü, mobil, ardından worker sürümünü devreye al. Geri dönüşte otomatik birleşmeyi durdur, yeni kabul edilmiş olayları ve ziyaretleri koru. Kanıtları kaydet ve doğrulanan kutuları işaretle. **Commit** `test(vision): verify automatic break recovery end to end`.
+
+## 5. Çalışan yüzünü kendi telefonundan kaydet ve eksik kaydı otomatik hatırlat
+
+**Hedef akış** — Patron ve çalışan aynı adımları izler. Bildirim kutusundaki hatırlatma veya Yönetim → Çalışan yüzü kişisel kayıt ekranını açar. Üye kendi telefonunun ön kamerasıyla tarama yapar. Geçerli kayıt hatırlatmayı kaldırır. Silme veya yetersiz kayıt hatırlatmayı geri getirir. Koltuk, kamera ataması ve IP yayını gerekmez. Yüz kaydı eksikliği diğer işlemleri engellemez.
+
+**Dağıtım sırası** — Commit sırası yayın sırası değildir. Önce geriye uyumlu migration, worker ve API’yi birlikte hazırla. Yeni taramayı açmadan önce §5.5’teki eski yazma yollarını kapat ve açık çalışan işlerini geçersiz kıl. Yeni APK’yı aynı geçişte sun. Eski APK’dan gelen çalışan kaydı isteğine güncelleme gerektiğini bildir. Geri alma sırasında silinmiş verileri veya iptal edilmiş işleri geri yükleme.
+
+### 5.1 Önce mevcut davranışı koru ve kayıt durumunu tanımla
+
+- [ ] Önce §5.6’daki otomatik testlerin mevcut sonuçlarını kaydet. `backend/internal/vision/employees.go`, `enrollment.go`, `http.go`, `vision/worker.py` ve mobil kayıt çağrılarını incele. Müşteri kartının atanmış kameradan kayıt yolunu, oturum takibini, mola birleştirmeyi ve çalışan tanıma eşiklerini ayrı regresyon testleriyle sabitle.
+- [x] İşletme öneki altında `GET /employees/me/face-status` ekle. Kimliği oturumdan ve doğrulanmış aktif üyelikten al. Yanıtta yalnız `status`, `has_record`, `revision` dön. Başka üyeyi sorgulatma. Aynı hesap farklı işletmelerde bağımsız kayıt ve hatırlatma görsün.
+- [ ] `missing` hiç örnek yok demektir. `ready` için mevcut model sürümünde aynı kişiye ait 3–5 geçerli, normalize edilmiş örnek ve her çiftte kosinüs uzaklığı ≤0,55 iste. Diğer mevcut kayıtlar `needs_refresh` olsun. `has_record` son iki durumda true olsun. Aynı tutarlılık kuralını yazma ve okuma sırasında uygula. Geçerli eski kayıtları koru. Eski vektörlerden fotoğraf netliği ölçülemez. Tek tanıma hatası, ışık değişimi, servis kesintisi veya başarısız yenileme sağlam kaydı bozmasın. Durum okunamazsa hata ve tekrar deneme göster.
+- [x] Sadece geçerli profilleri çalışan eşleştirmesine kat. Her karede tüm profillerin kalitesini tekrar hesaplama. Geçişte mevcut veriyi bir kez değerlendir, yazma/silmede ve model değişiminde güncelle. Gerekli durum ve sürüm alanlarını yeni sıralı migration ile üyelikte tut. Örnekler için mevcut `employee_face_embeddings` tablosunu kullan. Üyelik kapanınca veriyi temizle.
+- [ ] Eski ve yeni kayıtlar, farklı model, tutarsız vektörler, işletme değişimi ve yetkisiz erişim testlerinden sonra **commit** `feat(vision): derive employee face status per membership`.
+
+### 5.2 Telefon taramasını mevcut yüz modeliyle işle
+
+- [x] İşletme öneki altında `POST /employees/me/face-scan` ekle. `multipart/form-data` ile 5 ayrı JPEG kare ve okunan `revision` gönder. Üye, işletme, model veya vektör seçimini istemciye bırakma. İstek başına 5 MiB, kare başına 900 KiB ve çözülmüş görüntü başına 2 megapiksel sınırı uygula. Dosya türünü içerikten ve boyutları tam çözmeden önce doğrula. Genel JSON limitini artırma. Üye başına aynı anda tek tarama çalıştır.
+- [x] Mevcut özel Unix socket bağlantısında Python worker için ayrı bir telefon tarama kuyruğu oluştur. Go kareleri yalnız bellekte kısa süreli iş kimliğiyle tutsun. Worker özel uçtan işi alsın, sonucu aynı kimlikle Go’ya dönsün. İş kimliğini sunucuda işletme, üyelik ve sürüme bağla. Sahte koltuk veya kamera işi üretme. Atama gerektiren müşteri kayıt kontrollerini gevşetme. Kamerasız işletmede de worker işleri alabilsin. Tek tüketici, sınırlı kuyruk ve 20 saniye zaman aşımı kullan. Analiz döngüsünü ve canlı kamera teslimlerini bekletme.
+- [x] Python’da mevcut yüz bulma, hizalama, kalite ve örnek seçimini paylaş. Koltuk veya gövde arama. §1.5 ölçütlerini uygula. Aynı karenin tekrarını sayma. Çoklu yüz veya kişiler arası tutarsızlıkta tüm denemeyi reddet. En az 3 ayrı kaliteli ve tutarlı kareden en fazla 5 vektör üret. Go model sürümünü, boyutları, sonlu değerleri, norm ve tutarlılığı tekrar doğrulasın.
+- [x] Analiz sırasında veritabanı kilidi tutma. Sonuç gelince aktif üyeliği transaction içinde kilitle, sürümü ve işin hâlâ geçerli olduğunu denetle. `replaceEmployeeFaces` ile örnekleri atomik değiştir, sürümü artır ve güncel durumu dön. Eski sürümde 409 ile durumu yeniden okut. Silme de sürümü artırıp bekleyen işleri iptal etsin. Geç veya yinelenmiş sonuç silinmiş kaydı geri getirmesin. Hata ve zaman aşımında önceki kayıt korunsun.
+- [ ] HTTPS kullan. Kareleri galeriye, sunucu diskine, teslim kuyruğunun kalıcı deposuna, loglara veya hata raporlarına yazma. Bellek referanslarını başarı, iptal, hata ve süre aşımında bırak. Mobil geçici dosyaları temizle. Yalnız şablonları sakla. Geçersiz yük, worker kesintisi ve eşzamanlı silme testlerinden sonra **commit** `feat(vision): process employee phone scans without chair assignments`.
+
+### 5.3 Kişisel kayıt ekranı ve yönlendirme
+
+- [x] `mobile/src/cameras.js` içinde `EmployeeFaces` ekranını müşteri `FaceEnrollment` akışından ayır. Çalışan ekranında kaynak listesi veya IP kamera çağrısı yapma. `missing` için “Yüzümü kaydet”, `needs_refresh` için gerekçeyle “Yüz kaydımı yenile”, `ready` için kayıtlı bilgisi ve isteğe bağlı yenileme göster. “Yüz kaydımı kaldır” yalnız `has_record=true` ise görünsün. Yükleme veya hata sırasında yanlış düğme gösterme.
+- [x] Expo SDK ile uyumlu `expo-camera` ve gerekli dosya işlemlerini kur. Kamera iznini tarama başlatılınca iste. Mikrofon veya galeri izni isteme. Ret halinde tekrar deneme, kalıcı rette ayarlara gitme, kamera meşgulse açıklama ve geri dönüş sun. IP kamerasına sessizce geçme.
+- [ ] Ön kamera önizlemesinde yüz hizalama ovali, kısa metin, geri sayım ve 5 adımlı ilerleme göster. “Yüzünü ortala, ışık önden gelsin, kadrajda yalnız sen ol” ile başla. Hazır olunca önden 2, hafif sağa ve sola bakarken birer, yeniden önden 1 kare al. Pozlar arasında bekle. Baş hareketini zorunlu kılma. İlerleme çekilen kareleri göstersin, doğrulama sonucunu sunucudan bekle. Dönüş ve aynalamayı düzelt, uzun kenarı en fazla 1280 piksele indir, konum dahil EXIF bilgisini çıkar.
+- [ ] Çekim bitince kamerayı serbest bırak. Gönderimde ikinci dokunmayı engelle. Yüz yok, birden fazla kişi, bulanıklık, ışık, tutarsız örnek ve servis hatasını ayrı, uygulanabilir mesajlarla göster. Ekrandan çıkış, uygulamanın arka plana alınması veya hesap değişiminde çekimi durdur ve dosyaları temizle. Yanıt kaybolursa tekrar yüklemeden önce durumu sorgula.
+- [x] Silme öncesi onay iste. `DELETE /employees/me/face-enrollments` ile yalnız kendi kaydını sil. Başarıda ekran ve kutuyu birlikte yenile. Hata halinde yanlış başarı gösterme. **Commit** `feat(mobile): guide self enrollment with the front camera`.
+
+### 5.4 Bildirim kutusunu iki role aç
+
+- [x] `mobile/src/workspace.js` içinde zil ve `alerts` rotasındaki patron kısıtını kaldır. Yüz durumunu iki rol için de işletme kapsamında yükle. Haftalık `/alerts` isteği, rapor rotası, okundu işlemi ve haftalık push yalnız patronda kalsın. Çalışan hesabıyla bu istekleri yapma.
+- [x] `mobile/src/alerts.js` içinde kişisel hatırlatmayı haftalık satırlardan bağımsız göster. `missing` için “Çalışan yüz kaydını oluştur”, `needs_refresh` için “Çalışan yüz kaydını yenile” yaz. Dokununca doğrudan `employee-face` ekranını aç. Haftalık raporun okundu API’sini çağırma. Kutuyu açmak veya taramadan dönmek görevi kapatmasın.
+- [x] Hatırlatmayı durumdan türet. Veritabanına tekrar eden bildirimler veya yeni push işi yazma. Zil sayısı, yetkili görülmemiş rapor sayısı ile açık yüz görevinin toplamı olsun. İki kaynak bağımsız yüklensin. Biri hata verince diğerini gizleme. Boş kutu mesajını sadece ilgili kaynaklar başarıyla yüklenip boşsa göster.
+- [ ] Girişte, işletme değişiminde, ön plana dönüşte, kutu açıldığında, elle yenilemede ve kayıt/silme sonrasında ortak durumu yenile. Eski üyeliğin gecikmiş yanıtını yok say. Başarıda hatırlatma kalksın, silmede hemen tek satır olarak dönsün. Her iki rol ve sayaç testlerinden sonra **commit** `feat(mobile): show one personal face reminder in the inbox`.
+
+### 5.5 Eski daveti ve oturum kısayolunu kaldır
+
+- [x] `cameras.js` kamera atamalarından “Çalışandan yüz kaydı iste” ve çalışan yüzünü kaldırma düğmelerini, isteklerini ve kullanılmayan state’i kaldır. Kamera adresi, atama, test ve bağlantı kontrollerini koru. `management.js` içindeki davet sorgusu ve banner’ı kaldır. Yönetim → Çalışan yüzü iki rolde de kalsın.
+- [x] `visits.js` içinde “Bu sen misin?” düğmesi, onay diyaloğu ve otomatik ret/kayıt yönlendirmesini kaldır. Yanlış oturum normal ret ile kapatılabilsin. Müşteri önerileri, farklı müşteri seçme, misafir oluşturma, onay ve gelir hesapları değişmesin. Oturum görüntüsünden çalışan kaydı çıkarma.
+- [ ] API’de patron dahil başkasının yüzünü silme ve manuel davet yetkisini kapat. Eski istemciler için davet sorgusu geçişte `requested=false` dönsün. Eski çalışan kamera kaydı başlatma yolunu güncelleme mesajıyla kapat. Açık eski çalışan işlerini geçersiz kıl, geç sonuçları reddet. Müşteri işlerine dokunma. Yeni mobil sürüm dağıtıldıktan sonra eski davet rotalarını ve `employee_face_requested_at` bağımlılıklarını kaldır. Kolonu yalnız eski sunucular devreden çıkınca yeni migration ile temizle. Uygulama ve API geçişi hazır. Eski sürüm kaldırılana kadar uyumluluk yanıtı korunuyor.
+- [x] API değişikliklerinde yerel Postman koleksiyonunu güncelle ve Git dışında tut. Özel socket akışını `docs/decisions` altında, yeni kullanımı README’de belgele. **Commit** `refactor: retire employee face invitations and session self identification`.
+
+### 5.6 Kabul ve teslim
+
+- [x] PostgreSQL 17 ve pgvector üzerinde temiz migration ile tüm Go testleri geçti. Kamera entegrasyon testi atanmamış patron taramasını, çalışan taramasını, başarısız yenilemede eski kaydın korunmasını, silme sırasında gelen geç sonucu ve eski kayıt başlatma yolunun kapanmasını doğruladı.
+- [x] 35 vision ve 22 mobil testi geçti. Android Expo export ve Android prebuild tamamlandı. Üretilen Android manifestinde kamera izni görüldü.
+
+- [ ] Aşağıdaki backend, vision ve mobil test komutlarını çalıştır. Temiz kurulum ve eski veriden migration dene. Eski geçerli profil, bekleyen davet, eski iş sonucu, atamasız üye, kapatılan üyelik, farklı işletme, iki cihazda yenileme/silme yarışı ve servis yeniden başlatmayı doğrula.
+- [ ] Patron ve çalışan hesaplarında boş kayıt → tek hatırlatma → açıp vazgeçme → başarısız deneme → başarılı tarama → hatırlatmanın kalkması → başarısız yenilemede eski kaydın korunması → silme → tek hatırlatmanın dönmesi zincirini test et. Yetersiz kayıtla yenileme ve silme de erişilebilir olsun. Patronda iki okunmamış rapor ve bir görev varken sayaç 3, çalışanda yalnız görev varken 1 olsun.
+- [ ] Kamera bağımlılığı için yeni Android test APK’sı oluştur. Cloud ortamında Android SDK olmadığı için APK ve cihaz doğrulaması açık. Gerçek telefonda izin reddi, karanlık, çoklu yüz, ekran dönüşü, çevrimdışı kullanım ve yeniden açılışı dene. Atanmış kamera olmadan kayıt yap. Ardından koltuk kamerasında aynı çalışanı tek başına ve müşteriyle birlikte dene. Çalışan tek başına hizmet başlatmamalı, müşteri izlenebilmeli. Tarama sırasında canlı yayının kesilmediğini ve analiz hızını ölç.
+- [ ] Müşteri kartından IP kamera kaydı, bekleyen oturum bildirimi, normal ret, misafir ve kayıtlı müşteri onayı, mola dönüşü, tek ziyaret/gelir ve haftalık rapor erişimini tekrar doğrula. Saha kanıtı olmayan adımları açık bırak. **Commit** `test: verify employee self enrollment and inbox lifecycle`.
 
 ## Tasarım koruma kuralı
 

@@ -79,6 +79,8 @@ Ad veya telefon bilinmiyorsa **Misafir olarak kaydet** seçeneğini kullan. Otur
 
 Tek servis tüm işletmelerin atamalarını yaklaşık iki saniyede bir yeniler. İşletmeyi mobil oturum ve seçilen atama belirler. Telefonların özel IPv4 adreslerine bilgisayardan erişim gerekir. Ayrı ağlarda aynı IP ve portu kullanan telefonlar için bilgisayardan ayırt edilebilir yayın adresleri gerekir.
 
+Patron ve çalışan kendi yüzünü **Yönetim → Çalışan yüzü** ekranında telefonun ön kamerasıyla kaydeder. Yüz kaydı eksik veya yetersizse bildirim kutusundaki hatırlatma bu ekranı açar. Yüz kaydını kaldırınca hatırlatma geri gelir. Bu tarama için API adresini HTTPS ile gir ve vision servisini çalışır durumda tut. Telefon taraması için koltuk ataması gerekmez.
+
 Bağlantı sorununda `.run/vision.log` dosyasını kontrol et. İsteğe bağlı yerel kamera testi için aşağıdaki komutta telefon adresini değiştir. `--preview` yerel Tk penceresinde koltuk alanını gösterir.
 
 ```bash
