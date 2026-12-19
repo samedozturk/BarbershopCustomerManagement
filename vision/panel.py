@@ -147,6 +147,7 @@ class Panel:
             row.update(state=state.value, action=action, total=total, elapsed=round(elapsed, 1),
                        active=active, person=task.detector is not None, face=task.models.model is not None,
                        job=job.id if job else None, samples=len(job.samples) if job else 0,
+                       reference_count=len(task.identity.reference),
                        votes=list(task.matches), suggestion=task.suggestion, conflict=task.identity_conflict,
                        match=task.last_candidate, candidates=task.candidate_ids(),
                        identity_votes=list(task.identity.votes), error=error, connected=frame is not None)

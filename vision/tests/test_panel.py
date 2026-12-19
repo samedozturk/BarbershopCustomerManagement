@@ -57,7 +57,7 @@ class PanelTests(unittest.TestCase):
             if n < 31:
                 self.assertEqual(row["total"]-row["elapsed"], 31-n)
         self.assertEqual(row["suggestion"], 2)
-        self.assertEqual(row["votes"], [2, 2, 2])
+        self.assertEqual(row["votes"], [2] * 5)
         self.assertEqual(row["match"]["name"], "Test")
         self.assertEqual(row["match"]["distance"], 0.24)
         self.assertNotIn("embedding", json.dumps(row))
@@ -141,3 +141,29 @@ class PanelTests(unittest.TestCase):
         self.panel.sync({})
         self.assertNotIn("camera", json.loads(get("/state?id=test")))
         get("/frame?id=test", 204)
+
+    def test_short_visit_matches_from_startup_frames(self):
+        for n in range(6):
+            self.observe(n)
+        for n in range(6, 31):
+            self.observe(n, Observation.OCCUPIED)
+        self.assertIsNone(self.task.machine.event_id)
+        self.assertEqual(self.panel.snapshot("test")["camera"]["reference_count"], 3)
+        self.models.encode.return_value = (None, "no_face")
+        self.observe(31, Observation.OCCUPIED)
+        for n in range(32, 78):
+            self.observe(n)
+        self.assertEqual(self.task.pending["suggested_customer_id"], 2)
+
+    def test_aborted_start_does_not_suggest_previous_person(self):
+        for n in range(6):
+            self.observe(n)
+        for n in range(6, 12):
+            self.observe(n, Observation.OCCUPIED)
+        self.observe(12)
+        self.models.encode.return_value = (None, "no_face")
+        for n in range(13, 39):
+            row = self.observe(n, Observation.OCCUPIED)
+        self.assertIsNone(row["suggestion"])
+        self.assertEqual(row["votes"], [])
+        self.assertEqual(self.task.identity.reference, [])

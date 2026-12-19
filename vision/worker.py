@@ -132,6 +132,15 @@ class CameraTask:
         self.last_job = job.id
         self.enrollment = None
 
+    def _clear_matching(self):
+        self.identity = OccupantIdentity()
+        self.last_candidate = None
+        self.matches.clear()
+        self.candidate_votes.clear()
+        self.suggestion = None
+        self.identity_conflict = False
+        self.last_match = float("-inf")
+
     def candidate_ids(self):
         distances = defaultdict(list)
         for observation in self.candidate_votes:
@@ -158,15 +167,20 @@ class CameraTask:
         self.matches.append(response["suggested_customer_id"])
         self.candidate_votes.append(response.get("candidates") or [])
         positive = {value for value in self.matches if value is not None}
-        if len(positive) > 1:
-            self.identity_conflict = True
+        self.identity_conflict = len(positive) > 1
+        if self.identity_conflict:
             self.suggestion = None
             self.report("Çelişkili oylar · öneri yapılmayacak")
         elif positive:
             candidate = next(iter(positive))
             if self.matches.count(candidate) >= 3:
+                if self.suggestion != candidate:
+                    self.report(f"Tutarlı eşleşme · #{candidate}")
                 self.suggestion = candidate
-                self.report(f"Öneri sabitlendi · #{candidate}")
+            else:
+                self.suggestion = None
+        else:
+            self.suggestion = None
 
     def _observe(self, frame, now, model):
         job = self._get_enrollment(now)
@@ -191,22 +205,26 @@ class CameraTask:
         if state is not Observation.OCCUPIED:
             self.identity.votes.clear()
             self.returning = None
-            if previous is None:
-                self.identity.reference.clear()
+
         fresh_job_frame = job and frame and frame.received_monotonic > job.observed_after
         face = None
         if body is not None and (fresh_job_frame or now - self.last_identity >= 1):
             face, error = self.models.encode(bgr, body, self.roi)
             self.last_identity = now
-            if face is not None:
-                if self.machine.vacated_at is not None:
-                    self.returning = self.identity.compare(face[2])
-                else:
-                    self.identity.sample(face[2])
+            if face is not None and self.machine.vacated_at is not None:
+                self.returning = self.identity.compare(face[2])
+
         center = ((body[0]+body[2])/2, (body[1]+body[3])/2) if body is not None else None
-        event = self.machine.observe(state, frame.received_monotonic if frame else now,
+        observed_at = frame.received_monotonic if frame else now
+        event = self.machine.observe(state, observed_at,
                                      frame.received_at if frame else datetime.now(timezone.utc),
                                      identity=self.returning, center=center)
+        # Keep votes only for the uninterrupted occupied streak that opens this session.
+        starting = self.machine.armed and state is Observation.OCCUPIED and not self.machine.event_id
+        if previous is None and not self.machine.event_id and (not starting or self.machine.since == observed_at):
+            self._clear_matching()
+        if face is not None and not event and self.machine.vacated_at is None and self.machine.armed:
+            self.identity.sample(face[2])
         if self.machine.vacated_at is None:
             self.returning = None
             self.identity.votes.clear()
@@ -217,7 +235,14 @@ class CameraTask:
                     "event_id": event.event_id, "assignment_id": event.assignment_id,
                     "model_version": MODEL_VERSION, "embeddings": self.identity.reference,
                 })
-            self.identity = OccupantIdentity()
+            if self.suggestion is not None:
+                self.report(f"Oturum önerisi · #{self.suggestion}")
+            elif self.candidate_ids():
+                self.report("Oturum için müşteri seçimi gerekiyor")
+            elif not self.matches:
+                self.report("Oturum için geçerli eşleştirme sonucu alınamadı")
+            else:
+                self.report("Oturumda yeterli eşleşme oyu yok")
             self.report("Oturum olayı oluşturuldu")
             self.pending = {
                 "event_id": event.event_id, "camera_key": self.camera["camera_key"],
@@ -242,23 +267,16 @@ class CameraTask:
                 }, business=self.business)
             except APIError:
                 self.report("Oturum sınırı incelemeyi bekliyor")
-        if previous != self.machine.event_id:
-            if previous is not None:
-                self.identity = OccupantIdentity()
-            self.last_candidate = None
-            self.matches.clear()
-            self.candidate_votes.clear()
-            self.suggestion = None
-            self.identity_conflict = False
-            self.last_match = float("-inf")
-
-        matching = self.machine.event_id and self.machine.vacated_at is None and self.suggestion is None
+        if previous is not None and previous != self.machine.event_id:
+            self._clear_matching()
+        matching = starting or (self.machine.event_id and self.machine.vacated_at is None
+                                and self.suggestion is None)
         if fresh_job_frame and job.result is None:
             if body is None:
                 job.sample(None, "ambiguous_face" if state is Observation.UNKNOWN else "no_face")
             else:
                 job.sample(face, error)
-        elif not job and matching and face is not None and now - self.last_match >= 1:
+        elif not event and not job and matching and face is not None and now - self.last_match >= 1:
             self._recognize(face, now)
         if job:
             if model is None:
