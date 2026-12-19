@@ -120,8 +120,11 @@ class PersonDetector:
 
 
 class FaceEncoder:
-    def __init__(self):
-        self.detector = cv2.FaceDetectorYN.create(verified_model("yunet.onnx"), "", (320, 320), 0.9)
+    def __init__(self, *, phone_scan=False):
+        self.phone_scan = phone_scan
+        # Live phone enrollment can supply slightly oblique views of a single face.
+        threshold = 0.85 if phone_scan else 0.9
+        self.detector = cv2.FaceDetectorYN.create(verified_model("yunet.onnx"), "", (320, 320), threshold)
         self.encoder = cv2.FaceRecognizerSF.create(verified_model("sface.onnx"), "")
 
     def locate(self, bgr, body=None, roi=None):
@@ -141,6 +144,13 @@ class FaceEncoder:
 
     def encode(self, bgr, body=None, roi=None):
         candidates = self.locate(bgr, body, roi)
+        if self.phone_scan and len(candidates) == 0:
+            for rotation in (cv2.ROTATE_90_COUNTERCLOCKWISE, cv2.ROTATE_90_CLOCKWISE, cv2.ROTATE_180):
+                upright = cv2.rotate(bgr, rotation)
+                candidates = self.locate(upright)
+                if len(candidates):
+                    bgr = upright
+                    break
         if len(candidates) != 1:
             return None, "ambiguous_face" if len(candidates) else "no_face"
         face = candidates[0]

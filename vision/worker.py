@@ -459,10 +459,10 @@ class CameraTask:
 
 
 class FaceModel:
-    def __init__(self):
+    def __init__(self, *, phone_scan=False):
         self.lock = Lock()
         try:
-            self.model = FaceEncoder()
+            self.model = FaceEncoder(phone_scan=phone_scan)
         except (OSError, ValueError, cv2.error):
             self.model = None
             logging.error("face_model_unavailable")
@@ -516,7 +516,7 @@ def scan_phone_frames(model, frames):
 
 
 def consume_phone_scans(client, stop):
-    model = FaceModel().model
+    model = FaceModel(phone_scan=True).model
     while not stop.wait(0.3):
         try:
             job = client.request("GET", "/v1/phone-scans")
