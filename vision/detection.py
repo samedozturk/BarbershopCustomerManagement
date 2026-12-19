@@ -29,6 +29,18 @@ def box_iou(left, right):
     return overlap / union if union > 0 else 0
 
 
+def continues_body_track(previous, current):
+    """Use overlap, or a small move with a comparable visible body area."""
+    if box_iou(previous, current) >= .30:
+        return True
+    x, y, r, b = previous
+    a, c, d, e = current
+    previous_area = (r - x) * (b - y)
+    current_area = (d - a) * (e - c)
+    center_shift = np.hypot((a + d - x - r) / 2, (c + e - y - b) / 2)
+    return center_shift <= .10 * np.sqrt(2) and .5 * previous_area <= current_area <= 2 * previous_area
+
+
 def chair_observation(boxes, roi, previous=None):
     candidates = []
     for box in boxes:

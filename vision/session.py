@@ -6,6 +6,7 @@ from uuid import uuid4
 
 
 ARM_SECONDS, START_SECONDS, END_SECONDS = 5, 25, 45
+ARM_PAUSE_SECONDS = 2
 
 
 class Observation(Enum):
@@ -38,6 +39,7 @@ class ChairSession:
         self._clear_streak()
 
     def _clear_streak(self):
+        self.arm_paused_at = None
         self.streak = None
         self.since = None
         self.first_at = None
@@ -47,7 +49,7 @@ class ChairSession:
             self.vacated_at = observed_at
             self._clear_streak()
 
-    def observe(self, state, now, observed_at, *, identity="same", center=None):
+    def observe(self, state, now, observed_at, *, identity=None, center=None, track_changed=False):
         if self.last_valid is not None:
             gap = now - self.last_valid
             if gap > 10:
@@ -55,8 +57,28 @@ class ChairSession:
             elif gap >= 3:
                 self._clear_streak()
         if state is Observation.UNKNOWN:
+            if not self.armed and self.streak is Observation.EMPTY:
+                if self.arm_paused_at is None:
+                    self.arm_paused_at = now
+                if now - self.arm_paused_at <= ARM_PAUSE_SECONDS:
+                    return None
             self._clear_streak()
             return None
+        if self.arm_paused_at is not None:
+            pause = now - self.arm_paused_at
+            if state is Observation.EMPTY and pause <= ARM_PAUSE_SECONDS:
+                self.since += pause
+            else:
+                self._clear_streak()
+            self.arm_paused_at = None
+        if state is Observation.OCCUPIED and track_changed:
+            if self.event_id is None:
+                self._clear_streak()
+            else:
+                self.mark_vacated(observed_at)
+                # A different returning track must earn its own stability window.
+                if self.streak is Observation.OCCUPIED:
+                    self._clear_streak()
         self.last_valid = now
         if state is not self.streak:
             self.streak, self.since, self.first_at = state, now, observed_at

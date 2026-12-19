@@ -89,3 +89,37 @@ class SessionTests(unittest.TestCase):
                     self.feed(Observation.OCCUPIED, 51, 69)
                 self.assertNotEqual(self.chair.event_id, first)
                 self.assertEqual(self.chair.started_at, self.epoch + timedelta(seconds=44))
+
+    def test_start_timer_resets_when_body_track_changes(self):
+        for tick in range(11):
+            self.observe(Observation.EMPTY, tick / 2)
+        for tick in range(12, 42):
+            self.observe(Observation.OCCUPIED, tick / 2)
+        for tick in range(42, 92):
+            now = tick / 2
+            self.chair.observe(Observation.OCCUPIED, now, self.epoch + timedelta(seconds=now),
+                               track_changed=tick == 42)
+            self.assertIsNone(self.chair.event_id)
+        self.observe(Observation.OCCUPIED, 46)
+        self.assertEqual(self.chair.started_at, self.epoch + timedelta(seconds=21))
+
+    def test_short_occlusion_pauses_arming(self):
+        self.feed(Observation.EMPTY, 0, 3)
+        self.observe(Observation.UNKNOWN, 3.5)
+        for now in (4, 4.5, 5, 5.49):
+            self.observe(Observation.EMPTY, now)
+            self.assertFalse(self.chair.armed)
+        self.observe(Observation.EMPTY, 5.5)
+        self.assertTrue(self.chair.armed)
+
+    def test_late_vote_can_confirm_a_return_that_started_before_deadline(self):
+        self.feed(Observation.EMPTY, 0, 5)
+        self.feed(Observation.OCCUPIED, 6, 31)
+        original = self.chair.event_id
+        self.feed(Observation.EMPTY, 32, 75)
+        for now in (76, 77, 78):
+            self.observe(Observation.OCCUPIED, now)
+            self.assertIsNotNone(self.chair.vacated_at)
+        self.chair.observe(Observation.OCCUPIED, 79, self.epoch + timedelta(seconds=79), identity="same")
+        self.assertIsNone(self.chair.vacated_at)
+        self.assertEqual(self.chair.event_id, original)

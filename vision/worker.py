@@ -14,7 +14,7 @@ import numpy as np
 
 from .camera import CameraReader, TIMEOUT, camera_address
 from .delivery import APIError
-from .detection import DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, box_iou, validate_roi
+from .detection import DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, continues_body_track, validate_roi
 from .identity import OccupantIdentity
 from .session import ChairSession, Observation
 
@@ -196,9 +196,14 @@ class CameraTask:
         self.sampled += frame is not None
         self.unknown += state is Observation.UNKNOWN
         previous = self.machine.event_id
-        if body is not None:
-            if previous and self.last_body is not None and box_iou(body,self.last_body) < .15:
+        track_changed = (body is not None and self.last_body is not None
+                         and not continues_body_track(self.last_body, body))
+        if track_changed:
+            self.returning = None
+            self.identity.votes.clear()
+            if previous:
                 self.machine.mark_vacated(frame.received_at)
+        if body is not None:
             self.last_body = body
         elif state is Observation.EMPTY or frame is None:
             self.last_body = None
@@ -218,7 +223,7 @@ class CameraTask:
         observed_at = frame.received_monotonic if frame else now
         event = self.machine.observe(state, observed_at,
                                      frame.received_at if frame else datetime.now(timezone.utc),
-                                     identity=self.returning, center=center)
+                                     identity=self.returning, center=center, track_changed=track_changed)
         # Keep votes only for the uninterrupted occupied streak that opens this session.
         starting = self.machine.armed and state is Observation.OCCUPIED and not self.machine.event_id
         if previous is None and not self.machine.event_id and (not starting or self.machine.since == observed_at):
