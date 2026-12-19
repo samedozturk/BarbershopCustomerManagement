@@ -4,41 +4,110 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Kamera testi · Berber Yönetimi</title>
 <style>
-*{box-sizing:border-box}body{margin:auto;padding:28px 4%;max-width:1440px;background:#0b1017;color:#edf2fa;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
-header,.line,footer{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
-small,dt,time,footer{color:#9eaec3;font-size:13px}h1,h2,p,dl,ol{margin:0}h1{font-size:26px;letter-spacing:-.7px}h2{font-size:17px;margin-bottom:14px}
-select,article{background:#131c28;border:1px solid #283548;border-radius:16px;color:inherit;padding:20px;min-width:0}
-select{padding:12px;font:inherit;border-radius:10px;max-width:100%}header{margin-bottom:20px}
-main,.stack{display:grid;gap:16px;align-content:start;min-width:0}main{grid-template-columns:1.5fr 1fr}
-[hidden]{display:none!important}#video{aspect-ratio:16/10;background:#080d13;border-radius:10px;display:grid;place-items:center;overflow:hidden;margin:16px 0;position:relative}
-img{position:absolute;width:100%;height:100%;object-fit:contain}footer{justify-content:start;gap:18px}
-i{display:inline-block;width:11px;height:11px;border:2px solid;margin-right:6px}
-#state{color:#ffd269;border-radius:8px;background:#ffffff08;padding:6px 12px;font-weight:700}
-#state[data-value=empty]{color:#59e99f}#state[data-value=occupied]{color:#ff757d}
-progress{width:100%;accent-color:#73caff;height:10px;margin:12px 0}
-#clock{font-size:24px;font-weight:600}dl{display:grid;grid-template-columns:auto 1fr;gap:9px 16px}dd{margin:0;text-align:right;overflow-wrap:anywhere}
-ol{padding:0;list-style:none;max-height:254px;overflow:auto}li{display:flex;gap:18px;border-top:1px solid #263244;padding:9px 0}
-#notice{color:#ffd269;margin-bottom:16px}#link{font-size:14px;color:#aac0da}
-@media(max-width:850px){main{grid-template-columns:1fr}body{padding:16px}article{padding:14px}}
+:root{color-scheme:dark;--bg:#0a1014;--panel:#121b21;--line:#26343d;--dim:#a0b1bd;--mint:#64e5be;--yellow:#ffce77;--red:#ff8588}
+*{box-sizing:border-box}
+body{margin:auto;padding:24px clamp(14px,3vw,48px) 48px;max-width:1580px;background:var(--bg);color:#eff5f6;font:15px/1.45 system-ui,sans-serif;font-variant-numeric:tabular-nums}
+[hidden],:empty#notice{display:none!important}
+h1,h2,p,dl,ol,dd{margin:0}
+h1{font-size:clamp(22px,2.2vw,30px);line-height:1.2;letter-spacing:-1px}
+h2,summary{font-size:16px;letter-spacing:-.25px;font-weight:650}
+svg{width:20px;height:20px;stroke:currentColor;fill:none;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+small,dt,time,footer,legend,.sub{color:var(--dim);font-size:13px}
+.eyebrow{color:var(--mint);font-size:11px;font-weight:700;letter-spacing:1.8px;text-transform:uppercase}
+header,.row,.spread,footer,h2,summary{display:flex;gap:10px;align-items:center;min-width:0}
+.spread,header{justify-content:space-between;flex-wrap:wrap}
+header{margin-bottom:24px;gap:18px}
+.logo{display:grid;place-items:center;width:48px;height:48px;border-radius:15px;background:var(--mint);color:#102923}
+.logo svg{width:31px;height:31px}
+select,button{font:inherit;font-size:14px;color:inherit;background:#172229;border:1px solid #34434c;padding:10px 13px;border-radius:10px;cursor:pointer;min-width:0;max-width:100%}
+select{width:clamp(215px,28vw,420px);text-overflow:ellipsis}
+button{font-weight:600;white-space:nowrap}
+button:hover,select:hover,summary:hover{color:var(--mint)}
+button[aria-pressed=true]{background:#19382f;color:var(--mint);border-color:#3a826b}
+button:focus-visible,select:focus-visible,summary:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+main,.stack,.diagnostics{display:grid;gap:16px;min-width:0;align-content:start;align-items:start}
+main{grid-template-columns:minmax(0,1.85fr) minmax(340px,1fr)}
+article,details{background:var(--panel);border:1px solid var(--line);border-radius:18px;min-width:0;padding:20px;overflow-wrap:anywhere}
+h2 svg,summary svg{color:var(--mint)}
+#notice{margin-bottom:18px;color:var(--yellow);padding:12px 16px;border:1px solid #645234;border-radius:12px;background:#29241c}
+.feed{padding:0;overflow:hidden}
+.feed .spread,footer{padding:14px 18px}
+#link,#state{font-weight:650;font-size:13px;display:inline-flex;align-items:center;gap:8px;color:var(--yellow)}
+#link:before,#state:before,li:before{content:'';width:7px;height:7px;border-radius:50%;background:currentColor;flex:none}
+#link[data-live=true],#state[data-value=empty]{color:var(--mint)}
+#state[data-value=occupied]{color:var(--red)}
+#state{background:#ffffff08;border-radius:20px;padding:5px 11px}
+#video{position:relative;width:100%;aspect-ratio:16/10;max-height:61vh;min-height:235px;background:#05080b;display:grid;place-items:center;isolation:isolate}
+#waiting{position:absolute;inset:0;display:grid;place-content:center;justify-items:center;text-align:center;padding:18px;gap:9px;background:radial-gradient(ellipse,#17303655,transparent 72%),linear-gradient(#26394036 1px,transparent 1px),linear-gradient(90deg,#26394036 1px,transparent 1px);background-size:auto,36px 36px,36px 36px}
+#waiting svg{color:#769c9d;width:64px;height:64px;stroke-width:1;margin-bottom:7px}
+#waiting b{font-size:18px}
+#waiting small{max-width:380px}
+img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+footer{gap:18px;flex-wrap:wrap}
+footer i{display:inline-block;width:11px;height:11px;border:2px solid var(--mint);margin-right:6px;border-radius:3px}
+#speed{margin-left:auto}
+#action,#decision{font-size:21px;letter-spacing:-.6px;font-weight:650;line-height:1.28;margin:18px 0 6px}
+#clock{font-size:38px;line-height:1.3;letter-spacing:-1.5px;font-weight:600;color:var(--mint)}
+progress{display:block;width:100%;appearance:none;height:6px;background:var(--line);border:none;border-radius:6px;overflow:hidden;accent-color:var(--mint);margin:10px 0 16px}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:var(--mint);transition:width .35s linear}
+dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:10px 16px;font-size:14px;margin-top:16px;border-top:1px solid var(--line);padding-top:16px}
+dd{text-align:right}
+#reason,#hint{color:#b9c8d2;font-size:14px}
+#votes{display:flex;gap:5px;margin:14px 0 7px}
+#votes span{height:6px;flex:1;background:#304049;border-radius:8px}
+#votes .yes{background:var(--mint)}
+#votes .other{background:var(--yellow)}
+#votes .miss{background:#657682}
+#decision[data-tone=ok]{color:var(--mint)}
+#decision[data-tone=warn]{color:var(--yellow)}
+ol{padding:0;list-style:none;max-height:233px;overflow:auto;margin-top:14px;scrollbar-color:#3c4e57 transparent}
+li{display:flex;align-items:baseline;gap:14px;border-top:1px solid var(--line);padding:10px 0;font-size:14px}
+li:before{color:#526573}
+li:first-child:before{color:var(--mint)}
+time{font-family:ui-monospace,monospace;flex:none}
+details{grid-column:1/-1;padding:16px 20px}
+summary{cursor:pointer;list-style:none}
+summary:after{content:'+';margin-left:auto;color:var(--dim);font-size:20px}
+details[open] summary:after{content:'−'}
+.diagnostics{grid-template-columns:1fr 1.2fr 1fr;gap:28px;margin-top:24px}
+.present details{display:none}
+@media(max-width:920px){main,.diagnostics{grid-template-columns:1fr}.stack{display:contents}.feed{order:-3}.session{order:-2}.matching{order:-1}#video{max-height:55vh}}
+@media(max-width:650px){body{padding:16px 12px}header{margin-bottom:16px}header>.controls{width:100%}select{width:0;flex:1}button,select{padding:10px;font-size:13px}.controls svg{display:none}article,details{padding:16px}footer{gap:8px;font-size:12px}li{gap:9px}main{gap:12px}#video{min-height:210px}dl{gap:10px}dt{max-width:135px}}
 </style>
-<header><div><small>BERBER YÖNETİMİ &nbsp; / &nbsp; YEREL TEST</small><h1>Kamera testi</h1></div>
-<select id="camera" aria-label="Kamera seç"></select></header>
+<header>
+<div class="row"><div class="logo"><svg viewBox="0 0 32 32"><path d="M4 11V5h6m12 0h6v6M4 21v6h6m12 0h6v-6"/><circle cx="12" cy="21" r="2.5"/><circle cx="20" cy="21" r="2.5"/><path d="M13.5 19 21 9m-2.5 10L11 9"/></svg></div>
+<div><div class="eyebrow">BERBER YÖNETİMİ</div><h1>Kamera testi</h1></div></div>
+<div class="row controls"><select id="camera" aria-label="Kamera seç"><option value="">Kamera bekleniyor</option></select>
+<button class="row" id="present" aria-pressed="false" title="Hesap bilgilerini ve teknik ayrıntıları gizle"><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 17v4m-4 0h8"/></svg><span>Sunum modu</span></button></div>
+</header>
 <p id="notice" role="status">Kamera listesi alınıyor…</p>
-<main hidden id="screen">
+<main id="screen">
 <div class="stack">
-<article>
-<div class="line"><span id="link"></span><span id="state"></span></div>
-<div id="video"><small>Görüntü bekleniyor…</small><img hidden id="view" alt="Seçili kameranın son karesi"></div>
-<footer><span><i style="color:#28e9a0"></i>Kişi</span><span><i style="color:#f176ef"></i>Yüz tespiti</span><span id="speed"></span></footer>
+<article class="feed">
+<div class="spread"><h2><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>Canlı görüntü</h2><span id="link">Bekleniyor</span></div>
+<div id="video"><div id="waiting"><svg viewBox="0 0 48 48"><path d="M5 15V8a3 3 0 0 1 3-3h7m18 0h7a3 3 0 0 1 3 3v7M5 33v7a3 3 0 0 0 3 3h7m18 0h7a3 3 0 0 0 3-3v-7"/><circle cx="24" cy="24" r="11"/><circle cx="24" cy="24" r="5"/></svg><b id="waitingTitle">Görüntü bekleniyor</b><small id="waitingHint">Kamera bağlantısı kontrol ediliyor.</small></div><img hidden id="view" alt="Seçili kameranın son karesi"></div>
+<footer><span><i></i>Seçilen kişi</span><span><i style="border-color:#f176ef"></i>Yüz tespiti</span><span id="speed"></span></footer>
 </article>
-<article><h2>Son olaylar</h2><ol id="events"></ol></article>
+<article><h2><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Son olaylar</h2><ol id="events"></ol></article>
 </div>
 <div class="stack">
-<article><div class="line"><b id="action"></b><span id="clock"></span></div><progress id="bar"></progress><dl id="session"></dl></article>
-<article><h2>Atama</h2><dl id="identity"></dl></article>
-<article><h2>Yüz ve eşleşme</h2><dl id="match"></dl></article>
-<article><h2>Tanılama</h2><dl id="health"></dl></article>
+<article class="session">
+<div class="spread"><h2><svg viewBox="0 0 24 24"><circle cx="12" cy="14" r="8"/><path d="M10 2h4m-2 8v4l3 2m2-9 2-2"/></svg>Oturum takibi</h2><span id="state">Belirsiz</span></div>
+<div id="action">Kamera bekleniyor</div>
+<div id="clock"></div><progress id="bar" hidden aria-label="Oturum sayacı"></progress>
+<p id="hint"></p><dl id="session"></dl>
+</article>
+<article class="matching">
+<h2><svg viewBox="0 0 24 24"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg>Yüz ve eşleşme</h2>
+<div id="decision"></div><p id="reason"></p><div id="votes" aria-hidden="true"></div><small id="voteText"></small>
+<dl id="evidence"></dl>
+</article>
 </div>
+<details id="technical"><summary><svg viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M3 12h8m4 0h6"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="18" r="2"/><circle cx="13" cy="12" r="2"/></svg>Teknik ayrıntılar</summary>
+<div class="diagnostics"><div><h2>Atama</h2><dl id="identity"></dl></div>
+<div><h2>Eşleşme ölçümleri</h2><dl id="match"></dl></div>
+<div><h2>Tanılama</h2><dl id="health"></dl></div></div></details>
 </main>
 <script>
 const el = id => document.getElementById(id)
@@ -53,18 +122,77 @@ function fields(id,rows) {
   el(id).replaceChildren(...Object.entries(rows).flatMap(([label,value])=>[node('dt',label),node('dd',value)]))
 }
 const duration = seconds => seconds == null ? '—' : Math.floor(seconds/60)+' dk '+seconds%60+' sn'
-const states = {empty:'BOŞ',occupied:'DOLU',unknown:'BELİRSİZ'}
-const status = {pending:'Onay bekliyor',confirmed:'Onaylandı',dismissed:'Reddedildi'}
+const states = {empty:'Koltuk boş',occupied:'Koltuk dolu',unknown:'Belirsiz'}
+const status = {pending:'Onay bekliyor',confirmed:'Onaylandı',dismissed:'Reddedildi',merged:'Birleştirildi'}
+const messages = {
+  no_face:'Kişiye ait net bir yüz bekleniyor.',
+  low_quality:'Yüz yeterince net değil. Işığı ve kamera mesafesini kontrol edin.',
+  ambiguous_face:'Yüzün kime ait olduğu belirsiz. Bu kare örnek olarak kullanılmıyor.',
+  employee_detected:'Çalışan tanındı ve müşteri takibinden çıkarıldı.',
+  employee_checking:'Çalışan kaydı diğer karelerle doğrulanıyor.',
+  employee_obscured:'Çalışanın yüzü yeniden bekleniyor.',
+  camera_offline:'Kamera bağlantısı kesildi.',
+  person_inference_error:'Kişi tespiti yapılamadı.',
+  model_unavailable:'Yüz modeli kullanılamıyor.',
+  preview_face_unavailable:'Önizlemede yüz kutusu çizilemiyor.'
+}
+function decision(c) {
+  if (!c.connected) return ['Bağlantı bekleniyor','Görüntü geldiğinde yüz analizi başlayacak.']
+  if (c.action==='Analiz bekleniyor') return ['Analiz bekleniyor','Güncel ölçüm henüz gelmedi.']
+  if (c.job) return ['Yüz kaydı sürüyor',(c.samples||0)+' örnek alındı. Kameraya doğru bakın.']
+  if (c.error?.startsWith('employee_')) return [
+    c.error==='employee_detected'?'Çalışan tanındı':'Çalışan kontrolü',messages[c.error],'warn']
+  if (c.face===false || c.person===false) return ['Model hazır değil','Teknik ayrıntılardan model durumunu kontrol edin.','warn']
+  if (c.conflict) return ['Farklı eşleşmeler var','Ölçümler farklı müşterileri gösterdi. Tek bir müşteri önerilemiyor.','warn']
+  if (c.suggestion) return ['Müşteri #'+c.suggestion+' önerildi','En az üç tutarlı ölçüm aynı kaydı gösterdi. Son onay berberde.','ok']
+  if (c.candidates?.length) return ['Olası müşteri bulundu','Adaylar: '+c.candidates.map(id=>'#'+id).join(', ')+'. Kesin öneri için daha fazla kanıt gerekiyor.','warn']
+  if (c.state==='empty' && c.active==null) return ['Müşteri bekleniyor','Mor çerçeve yüz tespitini gösterir. Eşleşme için birden fazla ölçüm gerekir.']
+  if (c.state==='unknown') return ['Seçim belirsiz',c.selection || 'Koltuk görünür olduğunda analiz sürecek.','warn']
+  if (c.action==='Müşterinin dönüşü doğrulanıyor') return ['Dönüş kontrolü','Yüz, oturum başında alınan örneklerle karşılaştırılıyor.']
+  if (c.state==='empty') return ['Müşteri koltukta değil','Aynı kişi doğrulanırsa oturum devam edebilir.']
+  if (c.match_failed && !c.votes?.length) return ['Eşleştirme beklemede','Müşteri kayıtlarına ulaşılamadı.','warn']
+  if (c.votes?.length>=3 && c.votes.every(v=>v==null)) return ['Güçlü eşleşme yok','Berber oturumu onaylarken mevcut bir müşteri seçebilir veya yeni kayıt açabilir.']
+  return ['Yüz inceleniyor',messages[c.error] || 'Koltuktaki kişinin yüzü kayıtlı müşterilerle karşılaştırılıyor.']
+}
 function render(c) {
-  text('link',c.connected?'● Bağlı':'○ Bağlantı yok')
-  text('state','● '+states[c.state])
+  const current = c.connected && c.action!=='Analiz bekleniyor'
+  text('link',c.connected?'Bağlı':'Bağlantı yok')
+  el('link').dataset.live=String(!!c.connected)
+  text('state',states[c.state])
   el('state').dataset.value = c.state
   text('action',c.action)
-  text('clock',c.total ? Math.max(0,Math.ceil(c.total-c.elapsed))+' sn' : '')
+  const remaining = Math.max(0,Math.ceil(c.total-c.elapsed))
+  text('clock',c.total ? remaining+' sn' : current && c.active!=null ? duration(c.active) : '')
   el('bar').max = c.total || 1
   el('bar').value = c.elapsed || 0
-  el('bar').style.visibility = c.total?'visible':'hidden'
-  fields('session',{'Koltuk seçimi':c.selection,'Aktif süre':duration(c.active),'Son oturum':c.latest?'#'+c.latest.id+' · '+status[c.latest.status]:null})
+  el('bar').hidden = !c.total
+  const hints = {
+    'Boş koltuk bekleniyor':'Takip için koltuk '+c.total+' saniye boş kalmalı.',
+    'Oturumun başlamasına':'Aynı kişi koltukta kalırsa oturum başlayacak.',
+    'Oturumun bitmesine':'Koltuk boş kalırsa oturum onaya gönderilecek.',
+    'Müşteri bekleniyor':'Koltuk hazır. Müşteri oturduğunda sayaç başlayacak.',
+    'Müşterinin dönüşü doğrulanıyor':'Önceki müşterinin dönüp dönmediği kontrol ediliyor.',
+    'Ölçüm bekleniyor':'Görüş belirsiz. Oturum korunuyor.'
+  }
+  text('hint',hints[c.action] || '')
+  text('waitingTitle',c.connected?'Görüntü yükleniyor':'Kamera bekleniyor')
+  text('waitingHint',c.connected?'Yeni kare bekleniyor.':'Telefonun yayınını ve ağ bağlantısını kontrol edin. Bağlantı otomatik denenir.')
+  const [title,reason,tone] = decision(c)
+  text('decision',title)
+  text('reason',reason)
+  el('decision').dataset.tone=tone||''
+  const votes = current ? (c.votes||[]) : []
+  const candidate = c.suggestion || votes.find(Boolean)
+  el('votes').replaceChildren(...Array.from({length:5},(_,i)=>{
+    const segment=node('span','')
+    if(i<votes.length) segment.className=votes[i]==null?'miss':votes[i]===candidate?'yes':'other'
+    return segment
+  }))
+  text('voteText',votes.length ? 'Son '+votes.length+' ölçüm · '+votes.filter(Boolean).length+' eşleşme, '+votes.filter(v=>v==null).length+' eşleşmesiz' : 'Henüz eşleşme ölçümü yok')
+  fields('evidence',{'Yüz örnekleri':current?(c.reference_count||0)+(c.reference_count>=3?' · Yeterli':' / 3'):null,
+    'Çalışan kontrolü':current?(c.error==='employee_detected'?'Tanındı':(c.employee_votes||0)+' / 5 oy'):null})
+  fields('session',{'Koltuk seçimi':current?c.selection:null,...(c.total && c.active!=null?{'Aktif süre':duration(c.active)}:{}),
+    'Son oturum':c.latest?'#'+c.latest.id+' · '+(status[c.latest.status]||'Bilinmiyor'):null})
   fields('identity',{'İşletme':(c.business || '')+' #'+c.business_id,'Hesap':c.email,
     'Rol':({owner:'İşletme sahibi',employee:'Çalışan'})[c.role],'Kamera anahtarı':c.key})
   fields('match',{'Kayıt işi':c.job,'Kayıt örnekleri':c.samples??0,
@@ -80,15 +208,26 @@ function render(c) {
   const model = ready => ready==null?'—':ready?'Hazır':'Kullanılamıyor'
   fields('health',{'Son kare yaşı':c.age==null?null:c.age+' sn','Kesinti sayısı':c.interruptions,'Analiz':c.fps+' kare/sn',
     'Kişi modeli':model(c.person),'Yüz modeli':model(c.face),'Hata kodu':c.error?.startsWith('employee_')?null:c.error})
-  el('events').replaceChildren(...c.events.map(([at,message])=>{
+  const history = JSON.stringify(c.events)
+  if (history===lastHistory) return
+  lastHistory=history
+  if (!c.events.length) return el('events').replaceChildren(node('li','Henüz bir olay yok.'))
+  const groups=[]
+  for (const [at,message] of c.events) {
+    const previous = groups.at(-1)
+    if (previous?.message===message) previous.count++
+    else groups.push({at,message,count:1})
+  }
+  el('events').replaceChildren(...groups.map(({at,message,count})=>{
     const li = node('li','')
-    li.append(node('time',at),node('span',message))
+    li.append(node('time',at),node('span',(messages[message] || message)+(count>1?' × '+count:'')))
     return li
   }))
 }
 function show(url) {
   const previous = view.src
   view.hidden = !url
+  el('waiting').hidden = !!url
   if (url) view.src = url
   else view.removeAttribute('src')
   if (previous) URL.revokeObjectURL(previous)
@@ -103,7 +242,7 @@ function select(id) {
   text('speed','')
   show(null)
 }
-camera.onchange = () => {select(''); el('screen').hidden=true}
+camera.onchange = () => idle('Kamera değiştiriliyor','Yeni görüntü bekleniyor.')
 async function video() {
   const start = performance.now(), id = active
   try {
@@ -138,7 +277,31 @@ async function video() {
   }
 }
 video()
-let options
+let options, lastHistory, presenting=false, cameras=[]
+function updateOptions() {
+  const id=camera.value
+  camera.replaceChildren(...cameras.map((c,i)=>new Option(presenting?'Kamera '+(i+1):c.label,c.id)))
+  if (!cameras.length) camera.add(new Option('Kamera atanmadı',''))
+  camera.disabled=!cameras.length
+  if (cameras.some(c=>c.id===id)) camera.value=id
+}
+el('present').onclick=()=>{
+  presenting=!presenting
+  document.body.classList.toggle('present',presenting)
+  el('present').setAttribute('aria-pressed',String(presenting))
+  el('present').querySelector('span').textContent=presenting?'Sunumdan çık':'Sunum modu'
+  updateOptions()
+}
+function idle(title,hint) {
+  select('')
+  render({connected:false,state:'unknown',action:title,events:[]})
+  text('waitingTitle',title)
+  text('waitingHint',hint)
+  text('reason',hint)
+  text('decision','Analiz bekleniyor')
+  text('link','Bekleniyor')
+  el('screen').hidden=false
+}
 async function poll() {
   const id = camera.value, query = '?id='+encodeURIComponent(id)
   try {
@@ -148,17 +311,19 @@ async function poll() {
     const list = JSON.stringify(data.cameras)
     if (options !== list) {
       options = list
-      camera.replaceChildren(...data.cameras.map(c=>new Option(c.label,c.id)))
-      if (data.camera) camera.value = id
+      cameras=data.cameras
+      updateOptions()
     }
-    text('notice',data.error || (data.cameras.length?'':'Kamera atanmadı. Mobilde Yönetim → Kamera atamaları ekranını açın.'))
-    el('screen').hidden = !data.camera
-    if (!data.camera) return select('')
+    text('notice',data.error || '')
+    if (!data.camera) {
+      return cameras.length ? idle('Kameraya bağlanılıyor','İlk görüntü bekleniyor.')
+        : idle('Kamera atanmadı','Mobil uygulamada Yönetim → Kamera atamaları bölümünden telefonun yayın adresini kaydedin.')
+    }
+    el('screen').hidden=false
     render(data.camera)
     select(data.camera.connected ? id : '')
   } catch {
-    select('')
-    el('screen').hidden = true
+    idle('Panel çevrimdışı','Kamera servisine yeniden bağlanılıyor.')
     text('notice','Panel bağlantısı kesildi. Yeniden deneniyor…')
   } finally {setTimeout(poll,500)}
 }

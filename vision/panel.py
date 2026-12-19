@@ -130,7 +130,7 @@ class Panel:
         action, total, elapsed = timers(machine, state, at)
         active = None
         if machine.started_at:
-            end = machine.first_at if state is Observation.EMPTY else datetime.now(machine.started_at.tzinfo)
+            end = machine.vacated_at or (frame.received_at if frame else datetime.now(machine.started_at.tzinfo))
             active = max(0, int((end - machine.started_at).total_seconds()))
         with self.lock:
             row = self.entries.get(key)
@@ -149,7 +149,7 @@ class Panel:
                        job=job.id if job else None, samples=len(job.samples) if job else 0,
                        reference_count=len(task.identity.reference), employee_votes=task.employee_votes.count(True),
                        votes=list(task.matches), suggestion=task.suggestion, conflict=task.identity_conflict,
-                       match=task.last_candidate, candidates=task.candidate_ids(),
+                       match=task.last_candidate, match_failed=task.match_failed, candidates=task.candidate_ids(),
                        identity_votes=list(task.identity.votes), error=error, connected=frame is not None)
             row["reader"] = task.reader
             row["body"] = body

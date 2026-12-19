@@ -288,3 +288,15 @@ class PanelTests(unittest.TestCase):
         self.assertIsNotNone(self.task.machine.event_id)
         self.assertIsNone(self.task.machine.vacated_at)
         self.assertIsNone(self.task.pending)
+
+    def test_active_time_uses_camera_timestamps_and_pauses_during_return_check(self):
+        for n in range(6):
+            self.observe(n)
+        for n in range(6, 34):
+            row = self.observe(n, Observation.OCCUPIED)
+        self.assertEqual(row["active"], 27)
+        self.assertEqual(self.observe(34)["active"], 28)
+        row = self.observe(35, Observation.OCCUPIED)
+        self.assertEqual(row["active"], 28)
+        self.assertEqual(row["action"], "Müşterinin dönüşü doğrulanıyor")
+        self.assertFalse(row["match_failed"])
