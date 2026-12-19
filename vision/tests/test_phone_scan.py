@@ -34,3 +34,10 @@ class PhoneScanTests(unittest.TestCase):
         face = (100, 0.99, [1.0] + [0.0] * 127)
         model.encode.side_effect = [(face, None)] * 3 + [(None, "ambiguous_face")]
         self.assertEqual(scan_phone_frames(model, self.frames(5)), {"error_code": "ambiguous_face"})
+
+
+    def test_partially_detected_scan_reports_insufficient_quality(self):
+        face = (100, 0.99, [1.0] + [0.0] * 127)
+        model = Mock()
+        model.encode.side_effect = [(face, None)] * 2 + [(None, "no_face")] * 3
+        self.assertEqual(scan_phone_frames(model, self.frames(5)), {"error_code": "low_quality"})

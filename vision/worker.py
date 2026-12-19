@@ -1,5 +1,5 @@
 """Read assigned cameras and deliver completed chair sessions."""
-from collections import defaultdict, deque
+from collections import Counter, defaultdict, deque
 from statistics import median
 from datetime import datetime, timezone
 import logging
@@ -479,30 +479,39 @@ class FaceModel:
 
 def scan_phone_frames(model, frames):
     if model is None:
+        logging.info("phone_scan result=model_unavailable")
         return {"error_code": "model_unavailable"}
     enrollment = FaceSamples()
+    rejected = Counter()
     seen = set()
     for encoded in frames:
         raw = b64decode(encoded, validate=True)
         image = cv2.imdecode(np.frombuffer(raw, dtype=np.uint8),
                              cv2.IMREAD_COLOR | cv2.IMREAD_IGNORE_ORIENTATION)
         if image is None:
+            rejected["decode_failed"] += 1
             continue
         digest = sha256(image.tobytes()).digest()
         if digest in seen:
+            rejected["duplicate"] += 1
             continue
         seen.add(digest)
         sample, error = model.encode(image)
+        if error is not None:
+            rejected[error] += 1
         if error == "ambiguous_face":
-            return {"error_code": error}
+            enrollment.result = {"error_code": error}
+            break
         enrollment.sample(sample, error)
         if enrollment.result is not None:
-            return enrollment.result
+            rejected["inconsistent_face"] += 1
+            break
     outcome = enrollment.finish()
-    if outcome.get("error_code") in ("camera_offline", "low_quality") and enrollment.error in (
-        "no_face", "poor_light", "blurry_face"
-    ):
-        return {"error_code": enrollment.error}
+    # A missed frame does not mean no face was found in the whole scan.
+    if enrollment.result is None and len(enrollment.samples) < 3 and enrollment.error in ("poor_light", "blurry_face"):
+        outcome = {"error_code": enrollment.error}
+    logging.info("phone_scan result=%s accepted=%d rejected=%s", outcome.get("error_code", "ok"),
+                 len(enrollment.samples), dict(rejected))
     return outcome
 
 
