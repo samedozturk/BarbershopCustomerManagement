@@ -43,6 +43,7 @@ type sessionCandidate struct {
 }
 
 type sessionItem struct {
+	MatchReason           string             `json:"match_reason"`
 	SamplesAvailable      bool               `json:"samples_available"`
 	PreviousSessionID     *int64             `json:"previous_session_id,omitempty"`
 	BoundaryReview        string             `json:"boundary_review"`
@@ -281,9 +282,10 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		return nil, errNotMember
 	}
 	rows, err := r.db.Query(ctx, `
-		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text, p.id,
+		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text, p.id, COALESCE(ss.match_reason,''),
             CASE WHEN p.id IS NOT NULL THEN
                 CASE WHEN p.previous_event_id IS NULL THEN 'review' ELSE 'waiting' END
+            WHEN ss.return_hold_until>now() THEN 'return_waiting'
             WHEN ss.awaits_next AND (ss.created_at>now()-interval '24 hours' OR EXISTS (
                 SELECT 1 FROM service_sessions child WHERE child.business_id=ss.business_id AND child.previous_event_id=ss.event_id
                 AND child.assigned_membership_id=ss.assigned_membership_id)) THEN 'waiting' ELSE 'none' END,
@@ -312,8 +314,16 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		var item sessionItem
 		var suggestedID *int64
 		var suggestedName *string
-		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.BoundaryReview, &item.Candidates); err != nil {
+		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.MatchReason, &item.BoundaryReview, &item.Candidates); err != nil {
 			return nil, err
+		}
+		switch {
+		case suggestedID != nil:
+			item.MatchReason = "strong"
+		case len(item.Candidates) != 0:
+			item.MatchReason = "ambiguous"
+		case item.MatchReason != "insufficient_samples" && item.MatchReason != "match_unavailable":
+			item.MatchReason = "no_match"
 		}
 		item.SamplesAvailable = customers.SessionFacesAvailable(businessID, item.ID)
 		item.SuggestedCustomerID = suggestedID
@@ -323,20 +333,20 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 	return items, rows.Err()
 }
 
-func (r repository) confirmSession(ctx context.Context, businessID, userID, sessionID int64, input confirmInput) (int64, error) {
+func (r repository) confirmSession(ctx context.Context, businessID, userID, sessionID int64, input confirmInput) (int64, bool, error) {
 	tx, err := r.db.Begin(ctx)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	defer func() { _ = tx.Rollback(context.Background()) }()
 	var membershipID int64
 	var role string
 	err = tx.QueryRow(ctx, `SELECT id, role FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL FOR SHARE`, businessID, userID).Scan(&membershipID, &role)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, errNotMember
+		return 0, false, errNotMember
 	}
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	var status string
 	var blocked bool
@@ -346,13 +356,13 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 	err = tx.QueryRow(ctx, `SELECT status, ended_at, suggested_customer_id, event_id IS NOT NULL, `+boundaryBlockedSQL+` FROM service_sessions ss
 		WHERE business_id = $1 AND id = $2 AND assigned_membership_id = $3 FOR UPDATE`, businessID, sessionID, membershipID).Scan(&status, &endedAt, &suggestedID, &workerEvent, &blocked)
 	if errors.Is(err, pgx.ErrNoRows) {
-		return 0, errNotFound
+		return 0, false, errNotFound
 	}
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if status != "pending" || blocked {
-		return 0, errNotPending
+		return 0, false, errNotPending
 	}
 	var customerID int64
 	if !workerEvent && input.CustomerID != nil && suggestedID != nil && *input.CustomerID == *suggestedID {
@@ -360,41 +370,43 @@ func (r repository) confirmSession(ctx context.Context, businessID, userID, sess
 		err = tx.QueryRow(ctx, `SELECT id FROM customers WHERE business_id = $1 AND id = $2
 			AND deleted_at IS NULL FOR SHARE`, businessID, *suggestedID).Scan(&customerID)
 		if errors.Is(err, pgx.ErrNoRows) {
-			return 0, errNotFound
+			return 0, false, errNotFound
 		}
 	} else {
 		customerID, err = resolveCustomer(ctx, tx, businessID, membershipID, role, input)
 	}
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
+	faceSaved := false
 	if input.CreateGuest {
-		if err := customers.SaveGuestFaces(ctx, tx, businessID, sessionID, customerID); err != nil {
-			return 0, err
+		faceSaved, err = customers.SaveGuestFaces(ctx, tx, businessID, sessionID, customerID)
+		if err != nil {
+			return 0, false, err
 		}
 	}
 	prices, err := activeServicePrices(ctx, tx, businessID, input.Services)
 	if err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	var visitID int64
 	if err := tx.QueryRow(ctx, `INSERT INTO visits (business_id, customer_id, employee_membership_id, visited_at) VALUES ($1, $2, $3, $4::timestamptz) RETURNING id`, businessID, customerID, membershipID, endedAt).Scan(&visitID); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := insertVisitServices(ctx, tx, businessID, visitID, input.Services, prices); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if _, err := tx.Exec(ctx, `DELETE FROM service_session_candidates WHERE business_id=$1 AND session_id=$2`, businessID, sessionID); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if _, err := tx.Exec(ctx, `UPDATE service_sessions SET status = 'confirmed', reviewed_by_membership_id = $3, reviewed_at = now(), visit_id = $4 WHERE business_id = $1 AND id = $2`, businessID, sessionID, membershipID, visitID); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	if err := tx.Commit(ctx); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	customers.DiscardSessionFaces(businessID, sessionID)
-	return visitID, nil
+	return visitID, faceSaved, nil
 }
 
 func (r repository) dismissSession(ctx context.Context, businessID, userID, sessionID int64) error {

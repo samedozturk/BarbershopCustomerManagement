@@ -12,24 +12,7 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
   const confirm = useConfirm();
   const api = useContext(Api);
   const deletion = useAction();
-  if (section === 'management') return <Screen>
-    <Title>Yönetim</Title>
-    <Box>
-      <Label bold size={type.section}>{business.name}</Label>
-      <StatusBadge>{owner ? 'İşletme sahibi' : 'Çalışan'}</StatusBadge>
-      <Row><Button title="İşletme değiştir" variant="ghost" onPress={changeBusiness} /></Row>
-    </Box>
-    <View>
-      <Divider />
-      <NavigationRow title="Hizmetler" icon="cut-outline" onPress={() => go('services')} />
-      {owner && <><Divider /><NavigationRow title="Ekip ve davetler" icon="people-outline" onPress={() => go('team')} /></>}
-      {owner && <><Divider /><NavigationRow title="Kamera atamaları" icon="videocam-outline" onPress={() => go('cameras')} /></>}
-      <Divider />
-      <NavigationRow title="Hesap" icon="person-outline" onPress={() => go('account')} />
-      <Divider />
-      <NavigationRow title="Ayarlar" icon="options-outline" onPress={openSettings} />
-    </View>
-  </Screen>;
+  if (section === 'management') return <ManagementHome {...{ prefix, owner, business, changeBusiness, openSettings, go }} />;
   if (section === 'services') return <Services {...{ prefix, owner, go, message, dataVersion }} />;
   if (section === 'cameras' && owner) return <CameraAssignments prefix={prefix} />;
   if (section === 'team' && owner) return <Team prefix={prefix} />;
@@ -46,6 +29,32 @@ export function Management({ prefix, owner, business, changeBusiness, signOut, o
       <ActionFeedback action={deletion} checkTitle="İşletme listesini kontrol et" onCheck={changeBusiness} />
     </>}
   </Screen>;
+}
+
+function ManagementHome({ prefix, owner, business, changeBusiness, openSettings, go }) {
+  const employeeFaceRequest = useLoad(prefix + '/employees/me/face-enrollment-request');
+  useAutoRefresh(employeeFaceRequest);
+  return <Screen refresh={[employeeFaceRequest]}>
+    <Title>Yönetim</Title>
+    {employeeFaceRequest.data?.requested && <Banner message="İşletme sahibi çalışan yüz kaydını tamamlamanı istiyor." />}
+    <Box>
+      <Label bold size={type.section}>{business.name}</Label>
+      <StatusBadge>{owner ? 'İşletme sahibi' : 'Çalışan'}</StatusBadge>
+      <Row><Button title="İşletme değiştir" variant="ghost" onPress={changeBusiness} /></Row>
+    </Box>
+    <View>
+      <Divider />
+      <NavigationRow title="Hizmetler" icon="cut-outline" onPress={() => go('services')} />
+      {owner && <><Divider /><NavigationRow title="Ekip ve davetler" icon="people-outline" onPress={() => go('team')} /></>}
+      <Divider /><NavigationRow title="Çalışan yüzü" icon="person-circle-outline" onPress={() => go('employee-face')} />
+      {owner && <><Divider /><NavigationRow title="Kamera atamaları" icon="videocam-outline" onPress={() => go('cameras')} /></>}
+      <Divider />
+      <NavigationRow title="Hesap" icon="person-outline" onPress={() => go('account')} />
+      <Divider />
+      <NavigationRow title="Ayarlar" icon="options-outline" onPress={openSettings} />
+    </View>
+  </Screen>;
+
 }
 
 function StatusBadge({ children, active }) {

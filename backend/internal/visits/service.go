@@ -63,15 +63,15 @@ func (s service) createSession(ctx context.Context, businessID, userID int64, in
 	return s.repo.createSession(ctx, businessID, userID, startedAt, endedAt, cameraKey, input.SuggestedCustomerID)
 }
 
-func (s service) confirmSession(ctx context.Context, businessID, userID, sessionID int64, input confirmInput) (int64, error) {
+func (s service) confirmSession(ctx context.Context, businessID, userID, sessionID int64, input confirmInput) (int64, bool, error) {
 	if businessID < 1 || userID < 1 {
-		return 0, errNotMember
+		return 0, false, errNotMember
 	}
 	if sessionID < 1 {
-		return 0, errInvalidInput
+		return 0, false, errInvalidInput
 	}
 	if err := validateRecordInput(&input); err != nil {
-		return 0, err
+		return 0, false, err
 	}
 	return s.repo.confirmSession(ctx, businessID, userID, sessionID, input)
 }

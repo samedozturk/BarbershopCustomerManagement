@@ -161,3 +161,27 @@ func TestPushOutboxRetryAndReceipt(t *testing.T) {
 		t.Fatalf("invalid token was not removed: %d, %v", remaining, err)
 	}
 }
+
+func TestSessionPushPayload(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var request struct {
+			To      string         `json:"to"`
+			Channel string         `json:"channelId"`
+			Data    map[string]any `json:"data"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+			t.Error(err)
+		}
+		if r.URL.Path != "/send" || request.To != "assigned-device" || request.Channel != "sessions" ||
+			len(request.Data) != 3 || request.Data["type"] != "service_session" ||
+			request.Data["business_id"] != float64(6) || request.Data["session_id"] != float64(8) {
+			t.Error("unexpected session notification")
+		}
+		fmt.Fprint(w, `{"data":{"status":"ok","id":"session-ticket"}}`)
+	}))
+	defer server.Close()
+	client := expoClient{client: server.Client(), endpoint: server.URL}
+	if ticket, failure := client.send(t.Context(), delivery{businessID: 6, sessionID: 8, token: "assigned-device"}); ticket != "session-ticket" || failure != "" {
+		t.Fatalf("unexpected session ticket: %q %q", ticket, failure)
+	}
+}

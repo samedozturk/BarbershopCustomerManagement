@@ -40,7 +40,7 @@ class PanelTests(unittest.TestCase):
 
     def observe(self, n, state=Observation.EMPTY):
         body = (.3, .2, .7, .9) if state == Observation.OCCUPIED else None
-        self.task.detector.detect.return_value = (state, body)
+        self.task._detect_chair = Mock(return_value=(state, body, [body] if body else []))
         frame = Frame(n, self.utc + timedelta(seconds=n), self.start+n, Image.new("RGB", (160, 120)))
         self.task.reader.latest = frame
         with patch("vision.panel.monotonic", return_value=self.start+n):
@@ -58,7 +58,7 @@ class PanelTests(unittest.TestCase):
                 self.assertEqual(row["total"]-row["elapsed"], 31-n)
         self.assertEqual(row["suggestion"], 2)
         self.assertEqual(row["votes"], [2] * 5)
-        self.assertEqual(row["match"]["name"], "Test")
+        self.assertNotIn("name", row["match"])
         self.assertEqual(row["match"]["distance"], 0.24)
         self.assertNotIn("embedding", json.dumps(row))
         for n in range(34, 79):
@@ -66,6 +66,7 @@ class PanelTests(unittest.TestCase):
             self.assertEqual(row["total"]-row["elapsed"], 79-n)
             self.assertEqual(row["active"], 28)
         self.observe(79)
+        self.assertEqual(self.task.pending["match_reason"], "strong")
         with TemporaryDirectory() as directory:
             queue = Outbox(Path(directory)/"outbox")
             queue.add(7, self.task.pending)
@@ -76,6 +77,35 @@ class PanelTests(unittest.TestCase):
         events = self.panel.snapshot("test")["camera"]["events"]
         self.assertIn("Onay bekliyor", events[0][1])
         self.assertIn("Oturum #8", events[1][1])
+
+    def test_verified_return_after_long_break_links_the_next_interval(self):
+        for n in range(6):
+            self.observe(n)
+        for n in range(6, 34):
+            self.observe(n, Observation.OCCUPIED)
+        for n in range(34, 80):
+            self.observe(n)
+        first = self.task.pending["event_id"]
+        for n in range(80, 108):
+            self.observe(n)
+        for n in range(108, 135):
+            self.observe(n, Observation.OCCUPIED)
+        second = self.task.machine.event_id
+        self.assertEqual(self.task.return_hold, (first, second))
+        for n in range(135, 181):
+            self.observe(n)
+        self.assertEqual(self.task.pending["event_id"], second)
+        self.assertEqual(self.task.pending["previous_event_id"], first)
+        self.assertIsNone(self.task.return_hold)
+
+    def test_verified_employee_does_not_open_service_by_standing_in_chair(self):
+        self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        for n in range(6):
+            self.observe(n)
+        for n in range(6, 66):
+            self.observe(n, Observation.OCCUPIED)
+        self.assertIsNone(self.task.machine.event_id)
+        self.assertIsNone(self.task.pending)
 
     def test_unknown_interrupts_countdown(self):
         for n in range(6):

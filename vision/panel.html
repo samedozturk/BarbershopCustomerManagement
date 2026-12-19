@@ -69,8 +69,9 @@ function render(c) {
     'Rol':({owner:'İşletme sahibi',employee:'Çalışan'})[c.role],'Kamera anahtarı':c.key})
   fields('match',{'Kayıt işi':c.job,'Kayıt örnekleri':c.samples??0,
     'Oturum yüz örnekleri':(c.reference_count??0)+' / 3',
-    'Son aday':c.match?.id?(c.match.name||'')+' #'+c.match.id:null,
+    'Son aday':c.match?.id?'#'+c.match.id:null,
     'Mesafe (düşük daha iyi)':c.match?.distance?.toFixed(3),
+    'Geçerli sorgu':c.votes?.length??0,
     'Son 5 oy':c.votes?.map(v=>v?'#'+v:'∅').join(' · ')||'—',
     'Dönüş karşılaştırması':c.identity_votes?.map(v=>({same:'Aynı',different:'Farklı'})[v]||'Belirsiz').join(' · ')||'—',
     'Adaylar':c.candidates?.map(id=>'#'+id).join(' · ')||'—',

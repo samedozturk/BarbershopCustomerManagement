@@ -48,15 +48,18 @@ export async function unregisterPush(server, sessionToken) {
   }
 }
 
-export function usePushRegistration({ api, server, owner, sessionToken }) {
+export function usePushRegistration({ api, server, activeMember, sessionToken }) {
   useEffect(() => {
-    if (!enabled || !sessionToken || !owner) return;
+    if (!enabled || !sessionToken || !activeMember) return;
     const controller = new AbortController();
     const { signal } = controller;
     async function register() {
       if (platform === 'android') {
         await Notifications.setNotificationChannelAsync('alerts', {
           name: 'Haftalık uyarılar', importance: Notifications.AndroidImportance.HIGH,
+        });
+        await Notifications.setNotificationChannelAsync('sessions', {
+          name: 'Bekleyen oturumlar', importance: Notifications.AndroidImportance.HIGH,
         });
       }
       const saved = await savedRegistration();
@@ -84,7 +87,7 @@ export function usePushRegistration({ api, server, owner, sessionToken }) {
     }
     register().catch(() => {});
     return () => controller.abort();
-  }, [api, server, owner, sessionToken]);
+  }, [api, server, activeMember, sessionToken]);
 }
 
 export function usePushAlert(api, sessionToken, chooseBusiness) {
@@ -99,16 +102,18 @@ export function usePushAlert(api, sessionToken, chooseBusiness) {
       const notification = response?.notification;
       const data = notification?.request.content.data;
       const id = notification?.request.identifier;
-      if (!id || id === handled || !Number.isSafeInteger(data?.business_id) ||
-          !validDay(data.week_start) || weekStart(data.week_start) !== data.week_start) return;
+      if (!id || id === handled || !Number.isSafeInteger(data?.business_id)) return;
+      const session = data.type === 'service_session';
+      if (session ? !Number.isSafeInteger(data.session_id) || data.session_id < 1
+          : !validDay(data.week_start) || weekStart(data.week_start) !== data.week_start) return;
       handled = id;
       const businesses = await api('/businesses', { signal });
       if (signal.aborted) return;
-      const business = businesses.find(item => item.business_id === data.business_id && item.role === 'owner');
+      const business = businesses.find(item => item.business_id === data.business_id && (session || item.role === 'owner'));
       if (business) {
         await chooseBusiness(business);
         if (signal.aborted) return;
-        setAlert({ businessId: business.business_id, weekStart: data.week_start, sessionToken });
+        setAlert({ businessId: business.business_id, weekStart: data.week_start, sessionID: session ? data.session_id : undefined, sessionToken });
       }
       Notifications.clearLastNotificationResponse();
     }

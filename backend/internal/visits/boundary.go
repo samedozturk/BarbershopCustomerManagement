@@ -11,7 +11,7 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const boundaryBlockedSQL = `ss.previous_event_id IS NOT NULL OR
+const boundaryBlockedSQL = `ss.previous_event_id IS NOT NULL OR COALESCE(ss.return_hold_until>now(),false) OR
 	(ss.awaits_next AND (ss.created_at>now()-interval '24 hours' OR EXISTS (
 	SELECT 1 FROM service_sessions child WHERE child.business_id=ss.business_id AND child.previous_event_id=ss.event_id
 	AND child.assigned_membership_id=ss.assigned_membership_id)))`

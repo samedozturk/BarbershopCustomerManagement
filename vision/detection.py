@@ -73,6 +73,14 @@ def chair_observation(boxes, roi, previous=None):
     return Observation.OCCUPIED, scores[0][1]
 
 
+def without_known_employee(boxes, employee):
+    """Drop only an unambiguously associated box for a verified employee."""
+    matching = [index for index, box in enumerate(boxes) if box_iou(box, employee) >= .50]
+    if len(matching) != 1:
+        return boxes
+    return [box for index, box in enumerate(boxes) if index != matching[0]]
+
+
 class PersonDetector:
     def __init__(self):
         options = ort.SessionOptions()
@@ -88,6 +96,9 @@ class PersonDetector:
         self.grid, self.strides = np.concatenate(grids), np.concatenate(strides)
 
     def detect(self, bgr, roi=DEFAULT_ROI, previous=None):
+        return chair_observation(self.person_boxes(bgr), roi, previous)
+
+    def person_boxes(self, bgr):
         height, width = bgr.shape[:2]
         scale = min(self.width / width, self.height / height)
         resized = cv2.resize(bgr, (max(1, int(width * scale)), max(1, int(height * scale))))
@@ -102,11 +113,10 @@ class PersonDetector:
         corners = centers - sizes / 2
         boxes = np.concatenate((corners, sizes), axis=1)
         indices = cv2.dnn.NMSBoxes(boxes.tolist(), scores.tolist(), 0.499999, 0.45)
-        normalized = [
+        return [
             (x / width, y / height, (x + w) / width, (y + h) / height)
             for x, y, w, h in (boxes[i] for i in indices)
         ]
-        return chair_observation(normalized, roi, previous)
 
 
 class FaceEncoder:

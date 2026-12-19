@@ -25,7 +25,7 @@ type jobDetails struct {
 
 func readJob(ctx context.Context, tx pgx.Tx, business int64, jobID, lock string) (jobDetails, error) {
 	var j jobDetails
-	err := tx.QueryRow(ctx, `SELECT id::text,status,expires_at,error_code,customer_id,requested_by_membership_id,assignment_id::text
+	err := tx.QueryRow(ctx, `SELECT id::text,status,expires_at,error_code,COALESCE(customer_id,0),requested_by_membership_id,assignment_id::text
 		FROM face_enrollment_jobs WHERE business_id=$1 AND id=$2`+lock, business, jobID).
 		Scan(&j.ID, &j.Status, &j.Expires, &j.Error, &j.customer, &j.requester, &j.assignment)
 	if errors.Is(err, pgx.ErrNoRows) {
@@ -48,7 +48,7 @@ func (h handler) sources(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 	rows, err := tx.Query(r.Context(), `SELECT c.assignment_id::text,u.email FROM service_chairs c
 		JOIN business_memberships m ON m.business_id=c.business_id AND m.id=c.membership_id
 		JOIN users u ON u.id=m.user_id WHERE c.business_id=$1 AND c.stream_url IS NOT NULL
-		AND m.removed_at IS NULL AND ($2='owner' OR m.id=$3) ORDER BY m.id`, business, m.Role, m.ID)
+		AND m.removed_at IS NULL AND (($2='owner' AND $4=false) OR m.id=$3) ORDER BY m.id`, business, m.Role, m.ID, r.URL.Query().Get("self") == "1")
 	if err != nil {
 		return result{}, err
 	}
@@ -69,8 +69,8 @@ func (h handler) createJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, bu
 		Assignment string `json:"assignment_id"`
 		ID         string `json:"request_id"`
 	}
-	customer := id(r.PathValue("customerID"))
-	if decode(w, r, &input) != nil || !uuidPattern.MatchString(input.Assignment) || !uuidPattern.MatchString(input.ID) || customer <= 0 {
+	customer, validSubject := enrollmentCustomer(r)
+	if decode(w, r, &input) != nil || !uuidPattern.MatchString(input.Assignment) || !uuidPattern.MatchString(input.ID) || !validSubject {
 		return result{}, badInput
 	}
 	ctx := r.Context()
@@ -91,17 +91,17 @@ func (h handler) createJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, bu
 	if err != nil {
 		return result{}, err
 	}
-	if m.Role != "owner" && a.Membership.ID != m.ID {
+	if (customer == 0 || m.Role != "owner") && a.Membership.ID != m.ID {
 		return result{}, forbidden
 	}
-	if err = checkCustomer(ctx, tx, business, m, customer); err != nil {
+	if err = checkEnrollmentSubject(ctx, tx, business, m, customer); err != nil {
 		return result{}, err
 	}
 	if err = expireJobs(ctx, tx, business); err != nil {
 		return result{}, err
 	}
 	tag, err := tx.Exec(ctx, `INSERT INTO face_enrollment_jobs(id,business_id,customer_id,requested_by_membership_id,assignment_id)
-		VALUES($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING`, input.ID, business, customer, m.ID, a.ID)
+		VALUES($1,$2,NULLIF($3,0),$4,$5) ON CONFLICT DO NOTHING`, input.ID, business, customer, m.ID, a.ID)
 	if err != nil {
 		return result{}, err
 	}
@@ -122,7 +122,7 @@ func (h handler) createJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, bu
 }
 
 func (h handler) currentJob(ctx context.Context, tx pgx.Tx, business int64, m member, customer int64, jobID string) (result, error) {
-	if err := checkCustomer(ctx, tx, business, m, customer); err != nil {
+	if err := checkEnrollmentSubject(ctx, tx, business, m, customer); err != nil {
 		return result{}, err
 	}
 	if err := expireJobs(ctx, tx, business); err != nil {
@@ -139,11 +139,27 @@ func (h handler) currentJob(ctx context.Context, tx pgx.Tx, business int64, m me
 }
 
 func (h handler) jobStatus(_ http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, m member) (result, error) {
-	jobID, customer := r.PathValue("id"), id(r.PathValue("customerID"))
-	if !uuidPattern.MatchString(jobID) || customer <= 0 {
+	jobID := r.PathValue("id")
+	customer, validSubject := enrollmentCustomer(r)
+	if !uuidPattern.MatchString(jobID) || !validSubject {
 		return result{}, badInput
 	}
 	return h.currentJob(r.Context(), tx, business, m, customer, jobID)
+}
+
+func enrollmentCustomer(r *http.Request) (int64, bool) {
+	if r.PathValue("employee") == "me" {
+		return 0, true
+	}
+	customer := id(r.PathValue("customerID"))
+	return customer, customer > 0
+}
+
+func checkEnrollmentSubject(ctx context.Context, tx pgx.Tx, business int64, m member, customer int64) error {
+	if customer == 0 {
+		return nil
+	}
+	return checkCustomer(ctx, tx, business, m, customer)
 }
 
 func checkCustomer(ctx context.Context, tx pgx.Tx, business int64, m member, customer int64) error {
@@ -213,10 +229,14 @@ func (h handler) completeJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 	if err != nil {
 		return result{}, err
 	}
-	if _, err = lockAssignment(ctx, tx, business, j.assignment); err != nil {
+	assignment, err := lockAssignment(ctx, tx, business, j.assignment)
+	if err != nil {
 		return result{}, err
 	}
-	if err = checkCustomer(ctx, tx, business, requester, j.customer); err != nil {
+	if j.customer == 0 && assignment.Membership.ID != requester.ID {
+		return result{}, changed
+	}
+	if err = checkEnrollmentSubject(ctx, tx, business, requester, j.customer); err != nil {
 		return result{}, err
 	}
 	j, err = readJob(ctx, tx, business, jobID, " FOR UPDATE")
@@ -236,6 +256,18 @@ func (h handler) completeJob(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 		status, errorCode = "expired", "expired"
 	case input.Error != "":
 		status = "failed"
+	case j.customer == 0:
+		if len(vectors) < 3 {
+			status, errorCode = "failed", "low_quality"
+		} else if err = replaceEmployeeFaces(ctx, tx, business, j.requester, input.Version, vectors); err != nil {
+			return result{}, err
+		}
+		if status == "succeeded" {
+			if _, err := tx.Exec(ctx, `UPDATE business_memberships SET employee_face_requested_at=NULL WHERE business_id=$1 AND id=$2`,
+				business, j.requester); err != nil {
+				return result{}, err
+			}
+		}
 	default:
 		if _, err = tx.Exec(ctx, `DELETE FROM face_embeddings WHERE business_id=$1 AND customer_id=$2
 			AND model_version=$3 AND revoked_at IS NULL`, business, j.customer, input.Version); err != nil {

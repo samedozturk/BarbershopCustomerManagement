@@ -234,7 +234,7 @@ func (h *Handler) ConfirmSession() http.Handler {
 			writeError(w, http.StatusBadRequest, "invalid request")
 			return
 		}
-		visitID, err := h.service.confirmSession(r.Context(), businessID, userID, sessionID, input)
+		visitID, faceSaved, err := h.service.confirmSession(r.Context(), businessID, userID, sessionID, input)
 		if errors.Is(err, errInvalidInput) {
 			writeError(w, http.StatusBadRequest, "select an existing customer or provide a new customer, and at least one service")
 			return
@@ -260,7 +260,7 @@ func (h *Handler) ConfirmSession() http.Handler {
 			writeError(w, http.StatusInternalServerError, "could not confirm service session")
 			return
 		}
-		writeJSON(w, http.StatusCreated, map[string]int64{"visit_id": visitID})
+		writeJSON(w, http.StatusCreated, map[string]any{"visit_id": visitID, "face_saved": faceSaved})
 	})
 }
 

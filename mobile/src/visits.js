@@ -354,6 +354,14 @@ const visitCardStyles = StyleSheet.create({
   name: { flex: 1, minWidth: 0 },
 });
 
+function sessionMatchLabel(session) {
+  if (session.suggested_customer_name) return 'Önerilen müşteri · ' + session.suggested_customer_name;
+  if (session.candidates?.length) return 'Müşteri seçimi gerekiyor';
+  if (session.match_reason === 'insufficient_samples') return 'Yeterli yüz örneği alınamadı';
+  if (session.match_reason === 'match_unavailable') return 'Eşleştirme servisine ulaşılamadı';
+  return 'Eşleşme bulunamadı';
+}
+
 export function VisitForm({ prefix, customer, visit, session, startNew, done, onCheck }) {
   const api = useContext(Api);
   const palette = useContext(Theme);
@@ -401,8 +409,11 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
         const body = isGuest ? { create_guest: true } : isNew ? { new_customer: { name: name.trim(), phone: phone || null } } : { customer_id: selected.customer_id };
         const path = session ? '/service-sessions/' + session.session_id + '/confirm' : '/visits';
         try {
-          await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids } });
-          draft.finish(() => done(session ? 'Hizmet oturumu onaylandı.' : 'Ziyaret kaydedildi.'));
+          const result = await api(prefix + path, { method: 'POST', body: { ...body, service_ids: ids } });
+          const message = session && isGuest && result?.face_saved === false
+            ? 'Ziyaret kaydedildi. Sonraki eşleşme için müşteri kartından yüz kaydı alabilirsin.'
+            : session ? 'Hizmet oturumu onaylandı.' : 'Ziyaret kaydedildi.';
+          draft.finish(() => done(message));
         } catch (error) {
           if (session && error.status === 409 && !error.duplicatePhone) { draft.finish(() => done(null)); return; }
           throw error;
@@ -423,6 +434,7 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
   return <Screen footer={footer}>
     <Title>{visit ? 'Ziyareti düzenle' : session ? 'Oturumu onayla' : 'Yeni ziyaret'}</Title>
     <Section title="Müşteri">
+      {session && <Label muted>{sessionMatchLabel(session)}</Label>}
       {!visit && <Row>
         <Chip title="Mevcut müşteri" selected={!isNew && !isGuest} disabled={locked} onPress={() => { setIsNew(false); setIsGuest(false); }} />
         <Chip title="Yeni müşteri" selected={isNew} disabled={locked} onPress={() => { setIsNew(true); setIsGuest(false); }} />
@@ -463,7 +475,7 @@ const visitFormStyles = StyleSheet.create({
   footer: { width: '100%', maxWidth: 640, alignSelf: 'center', paddingHorizontal: space.lg, paddingVertical: space.md, gap: space.sm },
 });
 
-export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWorkspace }) {
+export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWorkspace, notifiedSessionID }) {
   const confirm = useConfirm();
   const api = useContext(Api);
   const list = useLoad(prefix + '/service-sessions', dataVersion);
@@ -471,7 +483,16 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
   const action = useAction();
   const focused = useIsFocused();
   const latest = useRef(null);
+  const openedNotification = useRef(false);
+  const notifiedSession = list.data?.find(item => item.session_id === notifiedSessionID);
   latest.current = { list, action };
+  useEffect(() => {
+    if (!focused || !notifiedSession || openedNotification.current) return;
+    openedNotification.current = true;
+    if (!['waiting', 'return_waiting', 'review'].includes(notifiedSession.boundary_review)) {
+      go('form', { session: notifiedSession });
+    }
+  }, [focused, go, notifiedSession]);
   useEffect(() => {
     if (!focused) return;
     const timer = setInterval(() => {
@@ -485,6 +506,8 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
   return <Screen refresh={[list]}>
     <Title>Bekleyen oturumlar</Title>
     <Label muted>Sana atanan oturumlar</Label>
+    {notifiedSessionID && list.data && !list.loading && !notifiedSession && !openedNotification.current
+      ? <Banner message="Oturum artık bekleyen listesinde yok." /> : null}
     <Banner message={message} />
     {conflict && <Banner tone="warning" message="Oturum başka bir işlemde sonuçlandı." />}
     <ActionFeedback action={action} checkTitle="Bekleyen oturumları kontrol et" onCheck={() => {
@@ -492,7 +515,7 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
       refreshWorkspace();
     }} />
     <Result load={list} empty="Onay bekleyen oturum yok.">{data => data.map(session => <Box key={session.session_id}>
-      <Label bold>{session.suggested_customer_name ? 'Önerilen müşteri · ' + session.suggested_customer_name : 'Müşteri önerisi yok'}</Label>
+      <Label bold>{sessionMatchLabel(session)}</Label>
       <Label muted numeric>{time(session.started_at)} – {time(session.ended_at)}</Label>
       {session.boundary_review === 'review' ? <Section title="Aynı müşteri devam mı etti?">
         {data.filter(item => item.session_id === session.previous_session_id).map(item =>
@@ -503,9 +526,18 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
               await api(prefix + '/service-sessions/' + session.session_id + '/resolve-boundary', { method: 'POST', body: { decision } });
               refreshWorkspace();
             })} />)}</Row>
-      </Section> : session.boundary_review === 'waiting' ?
+      </Section> : session.boundary_review === 'return_waiting' ?
+        <Label muted>Müşteri geri dönmüş olabilir. Yeni aralık tamamlanınca inceleyebilirsin.</Label>
+        : session.boundary_review === 'waiting' ?
         <Label muted>Bağlı oturumun incelemesi bekleniyor.</Label> : <Row>
         <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
+        <Button title="Bu sen misin?" disabled={action.busy || action.uncertain || list.loading}
+          onPress={() => confirm('Bu sen misin?', 'Evet, benim seçilirse oturum reddedilir ve kendi yüzünü kaydetme ekranı açılır.',
+            () => action.run(async () => {
+              await api(prefix + '/service-sessions/' + session.session_id + '/dismiss', { method: 'POST' });
+              refreshWorkspace();
+              go('employee-face');
+            }), { confirmTitle: 'Evet, benim' })} />
         <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => confirm('Oturumu reddet', 'Oturum onay listesinden çıkarılacak.', () => action.run(async () => {
           try {
             await api(prefix + '/service-sessions/' + session.session_id + '/dismiss', { method: 'POST' });

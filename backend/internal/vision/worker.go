@@ -142,6 +142,11 @@ func (h handler) match(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busine
 		}
 	}
 	response := map[string]any{"suggested_customer_id": suggested, "candidates": eligible}
+	employee, err := employeeFaceMatch(ctx, tx, business, vector, input.Version)
+	if err != nil {
+		return result{}, err
+	}
+	response["employee_match"] = employee && len(eligible) == 0
 	if r.URL.Query().Get("panel") == "1" && len(candidates) > 0 {
 		response["distance"] = candidates[0].Distance
 		if suggested != nil {
@@ -162,15 +167,16 @@ func (h handler) match(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busine
 
 func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, _ member) (result, error) {
 	var input struct {
-		Event      string    `json:"event_id"`
-		Key        string    `json:"camera_key"`
-		Assignment string    `json:"assignment_id"`
-		Start      time.Time `json:"started_at"`
-		End        time.Time `json:"ended_at"`
-		Suggested  *int64    `json:"suggested_customer_id"`
-		Candidates []int64   `json:"candidate_customer_ids,omitempty"`
-		Previous   string    `json:"previous_event_id,omitempty"`
-		AwaitsNext bool      `json:"awaits_next,omitempty"`
+		Event       string    `json:"event_id"`
+		Key         string    `json:"camera_key"`
+		Assignment  string    `json:"assignment_id"`
+		Start       time.Time `json:"started_at"`
+		End         time.Time `json:"ended_at"`
+		Suggested   *int64    `json:"suggested_customer_id"`
+		Candidates  []int64   `json:"candidate_customer_ids,omitempty"`
+		Previous    string    `json:"previous_event_id,omitempty"`
+		AwaitsNext  bool      `json:"awaits_next,omitempty"`
+		MatchReason string    `json:"match_reason,omitempty"`
 	}
 	if decode(w, r, &input) != nil || !uuidPattern.MatchString(input.Event) ||
 		!uuidPattern.MatchString(input.Assignment) || input.Start.IsZero() || !input.Start.Before(input.End) ||
@@ -181,6 +187,11 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 		return result{}, badInput
 	}
 	if len(input.Candidates) > 3 || (input.Suggested != nil && len(input.Candidates) != 0) {
+		return result{}, badInput
+	}
+	switch input.MatchReason {
+	case "", "strong", "ambiguous", "no_match", "insufficient_samples", "match_unavailable":
+	default:
 		return result{}, badInput
 	}
 	seen := make(map[int64]bool, len(input.Candidates))
@@ -227,10 +238,13 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 		}
 	}
 	if input.Previous != "" {
-		var valid bool
-		err := tx.QueryRow(ctx, `SELECT status='pending' AND awaits_next AND source_assignment_id=$3 AND assigned_membership_id=$4
-            AND ended_at<=$5 AND created_at>now()-interval '24 hours' FROM service_sessions
-            WHERE business_id=$1 AND event_id=$2 FOR UPDATE`, business, input.Previous, input.Assignment, a.Membership.ID, input.Start).Scan(&valid)
+		var valid, heldReturn bool
+		err := tx.QueryRow(ctx, `SELECT status='pending' AND source_assignment_id=$3 AND assigned_membership_id=$4
+            AND ended_at<=$5 AND ((awaits_next AND created_at>now()-interval '24 hours') OR
+              COALESCE(returning_event_id=$6 AND return_hold_until>now(), false)),
+            COALESCE(returning_event_id=$6 AND return_hold_until>now(), false)
+            FROM service_sessions WHERE business_id=$1 AND event_id=$2 FOR UPDATE`, business, input.Previous,
+			input.Assignment, a.Membership.ID, input.Start, input.Event).Scan(&valid, &heldReturn)
 		if errors.Is(err, pgx.ErrNoRows) && input.Start.After(time.Now().Add(-24*time.Hour)) {
 			return result{}, apiError{503, "previous_event_pending"}
 		}
@@ -239,12 +253,17 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 		}
 		if !valid {
 			input.Previous = ""
+		} else if heldReturn {
+			if _, err := tx.Exec(ctx, `UPDATE service_sessions SET awaits_next=true,returning_event_id=NULL,return_hold_until=NULL
+                WHERE business_id=$1 AND event_id=$2`, business, input.Previous); err != nil {
+				return result{}, err
+			}
 		}
 	}
 	var sessionID int64
-	err = tx.QueryRow(ctx, `INSERT INTO service_sessions(business_id,assigned_membership_id,started_at,ended_at,suggested_customer_id,event_id,source_assignment_id,event_hash,previous_event_id,awaits_next)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,'')::uuid,$10) ON CONFLICT(business_id,event_id) DO NOTHING RETURNING id`,
-		business, a.Membership.ID, input.Start, input.End, input.Suggested, input.Event, input.Assignment, digest, input.Previous, input.AwaitsNext).Scan(&sessionID)
+	err = tx.QueryRow(ctx, `INSERT INTO service_sessions(business_id,assigned_membership_id,started_at,ended_at,suggested_customer_id,event_id,source_assignment_id,event_hash,previous_event_id,awaits_next,match_reason)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,'')::uuid,$10,NULLIF($11,'')) ON CONFLICT(business_id,event_id) DO NOTHING RETURNING id`,
+		business, a.Membership.ID, input.Start, input.End, input.Suggested, input.Event, input.Assignment, digest, input.Previous, input.AwaitsNext, input.MatchReason).Scan(&sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return existing()
 	}
@@ -263,6 +282,13 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
             VALUES($1,$2,$3,$4)`, business, sessionID, candidate, i+1); err != nil {
 			return result{}, err
 		}
+	}
+	if _, err := tx.Exec(ctx, `INSERT INTO push_outbox (business_id, session_id, membership_id, token)
+        SELECT $1,$2,m.id,t.token
+        FROM business_memberships m JOIN push_tokens t ON t.user_id=m.user_id
+        WHERE m.business_id=$1 AND m.id=$3 AND m.removed_at IS NULL
+        ON CONFLICT DO NOTHING`, business, sessionID, a.Membership.ID); err != nil {
+		return result{}, err
 	}
 	return result{201, map[string]int64{"session_id": sessionID}}, nil
 }

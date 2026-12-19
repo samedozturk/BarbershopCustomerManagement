@@ -182,9 +182,8 @@ function Application() {
     }).catch(() => {});
     return () => controller.abort();
   }, [api, token]);
-  const owner = business?.role === 'owner' ||
-    (memberships?.token === token && memberships?.items.some(item => item.role === 'owner'));
-  usePushRegistration({ api, server, owner: Boolean(owner), sessionToken: token });
+  const activeMember = Boolean(business || (memberships?.token === token && memberships.items.length));
+  usePushRegistration({ api, server, activeMember, sessionToken: token });
   const [pushAlert, consumePushAlert] = usePushAlert(api, token, chooseBusiness);
 
   function openDiagnostics() {

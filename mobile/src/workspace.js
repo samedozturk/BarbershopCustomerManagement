@@ -1,3 +1,4 @@
+import { EmployeeFaces } from './cameras';
 import React, { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -29,7 +30,7 @@ const tabs = [
   ['management', 'Yönetim', 'settings-outline'],
 ];
 
-const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-edit', 'customer-form', 'form', 'sessions', 'alerts', 'weekly-report', 'services', 'service-edit', 'team', 'cameras', 'account'];
+const detailRoutes = ['visits-list', 'customers-list', 'customer-detail', 'customer-edit', 'customer-form', 'form', 'sessions', 'alerts', 'weekly-report', 'services', 'service-edit', 'team', 'cameras', 'account', 'employee-face'];
 
 export function Workspace({ business, changeBusiness, signOut, openSettings, openMenu, pushAlert, consumePushAlert, reduced, dark }) {
   const palette = useContext(Theme);
@@ -39,11 +40,11 @@ export function Workspace({ business, changeBusiness, signOut, openSettings, ope
   const openedAlert = useRef(null);
   const openPushAlert = useCallback(() => {
     if (!notificationNavigation.isReady() || !pushAlert || openedAlert.current === pushAlert ||
-        pushAlert.businessId !== business.business_id || business.role !== 'owner') return;
+        pushAlert.businessId !== business.business_id || (!pushAlert.sessionID && business.role !== 'owner')) return;
     openedAlert.current = pushAlert;
-    notificationNavigation.navigate('home', {
-      screen: 'weekly-report', params: { weekStart: pushAlert.weekStart, notified: true }, initial: false,
-    });
+    notificationNavigation.navigate('home', pushAlert.sessionID
+      ? { screen: 'sessions', params: { notifiedSessionID: pushAlert.sessionID, notification: Date.now() }, initial: false }
+      : { screen: 'weekly-report', params: { weekStart: pushAlert.weekStart, notified: true }, initial: false });
     consumePushAlert(pushAlert);
   }, [notificationNavigation, pushAlert, business.business_id, business.role, consumePushAlert]);
   useEffect(() => { openPushAlert(); }, [openPushAlert]);
@@ -207,8 +208,10 @@ function WorkspaceScreen({ route, navigation }) {
         if (params.session || parent?.name === 'visits-list' || parent?.params?.tab === 'visits') navigation.goBack();
         else navigation.replace('visits-list');
       }} />;
+    case 'employee-face':
+      return <EmployeeFaces {...props} />;
     case 'sessions':
-      return <Sessions key={revision} {...props} conflict={notice?.conflict} />;
+      return <Sessions key={params.notification ?? revision} {...props} notifiedSessionID={params.notifiedSessionID} conflict={notice?.conflict} />;
     case 'service-edit':
       return workspace.owner && params.service
         ? <ServiceEdit {...props} service={params.service} done={complete} close={() => navigation.goBack()} />

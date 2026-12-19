@@ -20,11 +20,11 @@ const (
 )
 
 type delivery struct {
-	id, businessID int64
-	token, week    string
-	receiptID      string
-	receiptChecks  int
-	attempts       int
+	id, businessID, sessionID int64
+	token, week               string
+	receiptID                 string
+	receiptChecks             int
+	attempts                  int
 }
 
 type expoClient struct {
@@ -74,16 +74,25 @@ func deliverNext(ctx context.Context, db *database.DB, expo expoClient) (bool, e
 	var d delivery
 	// Lock the token while sending so it cannot be deleted or reassigned to another account.
 	err = tx.QueryRow(ctx, `
-		SELECT o.id, o.business_id, o.week_start::text, t.token, o.attempts, COALESCE(o.receipt_id, ''), o.receipt_attempts
+		SELECT o.id, o.business_id, COALESCE(o.week_start::text, ''), COALESCE(o.session_id, 0), t.token, o.attempts, COALESCE(o.receipt_id, ''), o.receipt_attempts
 		FROM push_outbox o
 		JOIN push_tokens t ON t.token = o.token
 		JOIN business_memberships m ON m.id = o.membership_id AND m.user_id = t.user_id
-		WHERE m.removed_at IS NULL AND m.role = 'owner'
+		WHERE m.removed_at IS NULL AND m.business_id = o.business_id
+          AND ((o.session_id IS NULL AND m.role = 'owner') OR EXISTS (
+              SELECT 1 FROM service_sessions s WHERE s.business_id=o.business_id AND s.id=o.session_id
+                AND s.assigned_membership_id=m.id AND (o.receipt_id IS NOT NULL OR (
+                  s.status='pending'
+                  AND (NOT s.awaits_next OR s.created_at <= now()-interval '24 hours')
+                  AND NOT EXISTS (SELECT 1 FROM service_sessions child
+                    WHERE child.business_id=s.business_id AND child.previous_event_id=s.event_id)
+                ))
+          ))
 		  AND o.next_attempt_at <= now()
 		  AND ((o.status <> 'sent' AND o.attempts < $1) OR o.receipt_id IS NOT NULL)
 		ORDER BY o.next_attempt_at, o.id
 		LIMIT 1 FOR UPDATE OF t, o SKIP LOCKED`, maxAttempts).
-		Scan(&d.id, &d.businessID, &d.week, &d.token, &d.attempts, &d.receiptID, &d.receiptChecks)
+		Scan(&d.id, &d.businessID, &d.week, &d.sessionID, &d.token, &d.attempts, &d.receiptID, &d.receiptChecks)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return false, nil
 	}
@@ -103,6 +112,10 @@ func deliverNext(ctx context.Context, db *database.DB, expo expoClient) (bool, e
 			_, err = tx.Exec(ctx, `DELETE FROM push_tokens WHERE token = $1`, d.token)
 		default:
 			delaySeconds := 30 << d.attempts
+			if d.sessionID != 0 {
+				delays := [...]int{30, 120, 600, 600, 600}
+				delaySeconds = delays[d.attempts]
+			}
 			_, err = tx.Exec(ctx, `UPDATE push_outbox SET status = 'failed', last_error = $2, attempts = attempts + 1,
 				next_attempt_at = now() + make_interval(secs => $3::double precision) WHERE id = $1`, d.id, failure, float64(delaySeconds))
 		}
@@ -151,6 +164,11 @@ func (e expoClient) send(ctx context.Context, d delivery) (string, string) {
 	}{
 		To: d.token, Title: "Haftalık uyarı", Body: "İşletmen için yeni bir haftalık uyarı var.",
 		ChannelID: "alerts", Data: map[string]any{"business_id": d.businessID, "week_start": d.week},
+	}
+	if d.sessionID != 0 {
+		payload.Title, payload.Body = "Yeni oturum onay bekliyor", "Oturumu incelemek için dokun."
+		payload.ChannelID = "sessions"
+		payload.Data = map[string]any{"type": "service_session", "business_id": d.businessID, "session_id": d.sessionID}
 	}
 	var ticket struct {
 		Data expoResult `json:"data"`

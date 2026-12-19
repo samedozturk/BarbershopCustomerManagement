@@ -159,12 +159,17 @@ func Register(mux *http.ServeMux, db *database.DB, requireAuth func(http.Handler
 	h := handler{db}
 	const prefix = " /api/businesses/{businessID}"
 	for path, op := range map[string]operation{
-		"GET" + prefix + "/service-chairs":                               h.listChairs,
-		"PUT" + prefix + "/service-chairs/{membershipID}":                h.changeChair,
-		"DELETE" + prefix + "/service-chairs/{membershipID}":             h.changeChair,
-		"GET" + prefix + "/face-enrollment-sources":                      h.sources,
-		"POST" + prefix + "/customers/{customerID}/face-enrollments":     h.createJob,
-		"GET" + prefix + "/customers/{customerID}/face-enrollments/{id}": h.jobStatus,
+		"GET" + prefix + "/service-chairs":                                    h.listChairs,
+		"PUT" + prefix + "/service-chairs/{membershipID}":                     h.changeChair,
+		"DELETE" + prefix + "/service-chairs/{membershipID}":                  h.changeChair,
+		"POST" + prefix + "/employees/{membershipID}/face-enrollment-request": h.requestEmployeeFace,
+		"GET" + prefix + "/employees/me/face-enrollment-request":              h.employeeFaceRequest,
+		"POST" + prefix + "/employees/{employee}/face-enrollments":            h.createJob,
+		"GET" + prefix + "/employees/{employee}/face-enrollments/{id}":        h.jobStatus,
+		"DELETE" + prefix + "/employees/{employee}/face-enrollments":          h.removeEmployeeFaces,
+		"GET" + prefix + "/face-enrollment-sources":                           h.sources,
+		"POST" + prefix + "/customers/{customerID}/face-enrollments":          h.createJob,
+		"GET" + prefix + "/customers/{customerID}/face-enrollments/{id}":      h.jobStatus,
 	} {
 		mux.Handle(path, requireAuth(h.route(false, op)))
 	}
@@ -177,6 +182,7 @@ func (h handler) internalMux() *http.ServeMux {
 	mux.HandleFunc("POST /v1/match", h.route(true, h.match))
 	mux.HandleFunc("POST /v1/sessions", h.route(true, h.session))
 	mux.HandleFunc("POST /v1/sessions/{id}/samples", h.route(true, h.samples))
+	mux.HandleFunc("POST /v1/sessions/{event}/hold-return", h.route(true, h.holdReturn))
 	mux.HandleFunc("POST /v1/boundaries/{event}/release", h.route(true, h.releaseBoundary))
 	return mux
 }

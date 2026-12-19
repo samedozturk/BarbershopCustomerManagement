@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 
 from vision.delivery import APIError, Outbox
-from vision.detection import chair_observation, validate_roi
+from vision.detection import chair_observation, validate_roi, without_known_employee
 from vision.session import Observation
 from vision.worker import Enrollment
 
@@ -18,6 +18,13 @@ class WorkerTests(unittest.TestCase):
         self.assertEqual(chair_observation([body, body], roi), (Observation.UNKNOWN, None))
         with self.assertRaises(ValueError):
             validate_roi((0.25, 0.15, 1.1, 0.95))
+
+    def test_employee_exclusion_preserves_a_second_body_and_ambiguous_overlap(self):
+        employee = (.26, .14, .61, .85)
+        customer = (.62, .20, .90, .86)
+        self.assertEqual(without_known_employee([employee, customer], employee), [customer])
+        overlap = (.27, .14, .62, .85)
+        self.assertEqual(without_known_employee([employee, overlap], employee), [employee, overlap])
 
     def test_enrollment_selects_sharpest_consistent_sample(self):
         job = {"id": "job", "expires_at": (datetime.now(timezone.utc) + timedelta(seconds=30)).isoformat()}

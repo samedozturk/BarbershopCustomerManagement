@@ -44,21 +44,21 @@ func DiscardSessionFaces(business, session int64) {
 	delete(temporaryFaces.entries, sessionKey{business, session})
 }
 
-func SaveGuestFaces(ctx context.Context, tx pgx.Tx, business, session, customer int64) error {
+func SaveGuestFaces(ctx context.Context, tx pgx.Tx, business, session, customer int64) (bool, error) {
 	temporaryFaces.Lock()
 	entry := temporaryFaces.entries[sessionKey{business, session}]
 	temporaryFaces.Unlock()
 	if entry == nil || !entry.expires.After(time.Now()) {
-		return nil
+		return false, nil
 	}
 	for _, vector := range entry.vectors {
 		if _, err := tx.Exec(ctx, `INSERT INTO face_embeddings
 			(business_id,customer_id,model_version,embedding,enrolled_at,source_session_id)
 			VALUES($1,$2,$3,$4::vector,now(),$5)`, business, customer, entry.version, vector, session); err != nil {
-			return err
+			return false, err
 		}
 	}
-	return nil
+	return len(entry.vectors) > 0, nil
 }
 
 func SessionFacesAvailable(business, session int64) bool {

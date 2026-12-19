@@ -14,7 +14,7 @@ import numpy as np
 
 from .camera import CameraReader, TIMEOUT, camera_address
 from .delivery import APIError
-from .detection import DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, continues_body_track, validate_roi
+from .detection import DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, chair_observation, continues_body_track, validate_roi, without_known_employee
 from .identity import OccupantIdentity
 from .session import ChairSession, Observation
 
@@ -44,19 +44,37 @@ class Enrollment:
             return self.result
         if len(self.samples) < 3:
             return {"error_code": "low_quality" if self.samples else self.error}
-        vectors = []
-        for _, _, vector in sorted(self.samples, key=lambda face: face[:2], reverse=True):
-            if all(1 - np.dot(vector, saved) >= 0.015 for saved in vectors):
-                vectors.append(vector)
-            if len(vectors) == 5:
+        ranked = sorted(self.samples, key=lambda face: face[:2], reverse=True)
+        selected, reserve = [], []
+        for _, _, vector in ranked:
+            if all(1 - np.dot(vector, saved) >= 0.015 for saved in selected):
+                selected.append(vector)
+            else:
+                reserve.append(vector)
+            if len(selected) == 5:
                 break
+        # A steady pose may yield near-identical vectors from distinct frames.
+        vectors = selected + reserve[:max(0, 3 - len(selected))]
         return {"model_version": MODEL_VERSION, "embeddings": vectors}
+
+
+class RecentSession:
+    def __init__(self, event, identity):
+        self.event = event
+        self.identity = identity
+        self.identity.votes.clear()
+        self.verdict = None
+
+    def clear_votes(self):
+        self.identity.votes.clear()
+        self.verdict = None
 
 
 class CameraTask:
     def __init__(self, camera, address, roi, client, outbox, models, detector, panel=None):
         self.panel = panel
         self.key = camera["business_id"], camera["assignment_id"]
+        self.match_failed = False
         self.last_candidate = None
         self.camera = camera
         self.business = camera["business_id"]
@@ -73,6 +91,10 @@ class CameraTask:
         self.last_job = None
         self.enrollment = None
         self.matches = deque(maxlen=5)
+        self.employee_votes = deque(maxlen=5)
+        self.last_employee_check = float("-inf")
+        self.employee_body = None
+        self.employee_seen_at = float("-inf")
         self.candidate_votes = deque(maxlen=5)
         self.suggestion = None
         self.identity_conflict = False
@@ -84,6 +106,9 @@ class CameraTask:
         self.pending = None
         self.pending_samples = None
         self.previous_event = None
+        self.recent_session = None
+        self.return_hold = None
+        self.next_renewal = 0
         self.sampled = 0
         self.unknown = 0
         self.thread = Thread(target=self.run, daemon=True)
@@ -134,6 +159,7 @@ class CameraTask:
 
     def _clear_matching(self):
         self.identity = OccupantIdentity()
+        self.match_failed = False
         self.last_candidate = None
         self.matches.clear()
         self.candidate_votes.clear()
@@ -150,7 +176,7 @@ class CameraTask:
                         for customer, values in distances.items() if len(values) >= 2)
         return [customer for _, _, customer in ranked[:3]]
 
-    def _recognize(self, face, now):
+    def _match_face(self, face, now):
         self.last_match = now
         try:
             response = self.client.request("POST", "/v1/match?panel=1" if self.panel else "/v1/match", {
@@ -158,11 +184,20 @@ class CameraTask:
                 "model_version": MODEL_VERSION, "embedding": face[2],
             }, business=self.business)
         except APIError as exc:
+            self.match_failed = True
+            self.employee_votes.clear()
             self.report(f"Eşleştirme hatası · HTTP {exc.status}")
             return
+        if response["suggested_customer_id"] is not None:
+            self.employee_votes.clear()
+        self.employee_votes.append(response.get("employee_match", False))
+        self.last_employee_check = now
+        return response
+
+    def _recognize(self, response):
         if self.panel:
             candidate = response["suggested_customer_id"]
-            self.last_candidate = dict(id=candidate, name=response.get("name"), distance=response.get("distance"))
+            self.last_candidate = dict(id=candidate, distance=response.get("distance"))
             self.report(f"Aday müşteri #{candidate}" if candidate else "Güvenilir eşleşme yok")
         self.matches.append(response["suggested_customer_id"])
         self.candidate_votes.append(response.get("candidates") or [])
@@ -182,14 +217,75 @@ class CameraTask:
         else:
             self.suggestion = None
 
+    def _send_return_hold(self, parent, child, *, release=False):
+        try:
+            self.client.request("POST", f"/v1/sessions/{parent}/hold-return", {
+                "assignment_id": self.camera["assignment_id"], "returning_event_id": child,
+                "started_at": self.machine.started_at.isoformat() if self.machine.started_at else None,
+                "release": release,
+            }, business=self.business)
+        except APIError as exc:
+            self.report(f"Oturum dönüşü bağlanamadı · HTTP {exc.status}")
+            return exc.status
+        return None
+
+    def _observe_long_return(self, state, face, observed_at, now, previous, event):
+        if self.return_hold is not None:
+            parent, child = self.return_hold
+            if event:
+                self.return_hold = None
+                return parent
+            if self.machine.event_id != child:
+                self._send_return_hold(parent, child, release=True)
+                self.return_hold = None
+            elif now >= self.next_renewal:
+                failure = self._send_return_hold(parent, child)
+                self.next_renewal = now + (5 if failure and failure >= 500 else 30)
+                if failure == 409:
+                    self.return_hold = None
+            return None
+
+        recent = self.recent_session
+        if recent is None:
+            return None
+        if not self.machine.armed or (observed_at - recent.event.ended_at).total_seconds() > 330:
+            self.recent_session = None
+            return None
+        if not previous and self.machine.streak is Observation.OCCUPIED:
+            if self.machine.since == self.machine.last_valid:
+                recent.clear_votes()
+            if face is not None:
+                recent.verdict = recent.identity.compare(face[2])
+            if self.machine.event_id:
+                self.recent_session = None
+                delay = (self.machine.started_at - recent.event.ended_at).total_seconds()
+                if recent.verdict == "same" and 45 <= delay <= 300:
+                    parent, child = recent.event.event_id, self.machine.event_id
+                    if self._send_return_hold(parent, child) is None:
+                        self.return_hold = (parent, child)
+                        self.next_renewal = now + 30
+        elif state is not Observation.OCCUPIED:
+            recent.clear_votes()
+        return None
+
+    def _detect_chair(self, image, model, now, *, enrollment=False):
+        boxes = model.person_boxes(image)
+        if not enrollment and self.employee_body is not None and now - self.employee_seen_at <= 1.5:
+            others = without_known_employee(boxes, self.employee_body)
+            state, body = chair_observation(others, self.roi, self.last_body)
+            if body is not None:
+                return state, body, boxes
+        state, body = chair_observation(boxes, self.roi, self.last_body)
+        return state, body, boxes
+
     def _observe(self, frame, now, model):
         job = self._get_enrollment(now)
         error = "camera_offline" if frame is None else None
-        state, body, bgr = Observation.UNKNOWN, None, None
+        state, body, bgr, boxes = Observation.UNKNOWN, None, None, []
         if frame is not None and model is not None:
             try:
                 bgr = cv2.cvtColor(np.asarray(frame.image), cv2.COLOR_RGB2BGR)
-                state, body = model.detect(bgr, self.roi, self.last_body)
+                state, body, boxes = self._detect_chair(bgr, model, now, enrollment=job is not None)
             except (cv2.error, RuntimeError, ValueError):
                 error = "person_inference_error"
                 logging.warning("person_inference_error")
@@ -198,6 +294,8 @@ class CameraTask:
         previous = self.machine.event_id
         track_changed = (body is not None and self.last_body is not None
                          and not continues_body_track(self.last_body, body))
+        if track_changed or state is not Observation.OCCUPIED:
+            self.employee_votes.clear()
         if track_changed:
             self.returning = None
             self.identity.votes.clear()
@@ -212,28 +310,60 @@ class CameraTask:
             self.returning = None
 
         fresh_job_frame = job and frame and frame.received_monotonic > job.observed_after
-        face = None
+        face = response = None
+        staff_sample = False
         if body is not None and (fresh_job_frame or now - self.last_identity >= 1):
             face, error = self.models.encode(bgr, body, self.roi)
             self.last_identity = now
-            if face is not None and self.machine.vacated_at is not None:
-                self.returning = self.identity.compare(face[2])
+            if face is None:
+                self.employee_votes.clear()
+            elif not job and now - self.last_match >= 1:
+                response = self._match_face(face, now)
+                staff_sample = bool(response and response.get("employee_match"))
+        employee = (now - self.last_employee_check <= 1.5 and
+                    self.employee_votes.count(True) >= 3 and self.employee_votes[-1])
+        if employee and not job:
+            self.employee_body = body
+            self.employee_seen_at = now
+            others = without_known_employee(boxes, body)
+            alternative_state, alternative = chair_observation(others, self.roi)
+            if alternative is not None:
+                state, body = alternative_state, alternative
+                self.last_body = body
+                track_changed = True
+                self.employee_votes.clear()
+            else:
+                # Never infer vacancy through a detected employee during an active service.
+                state = Observation.UNKNOWN if previous or alternative_state is Observation.UNKNOWN else Observation.EMPTY
+            error = "employee_detected"
+        if face is not None and not employee and not staff_sample and self.machine.vacated_at is not None:
+            self.returning = self.identity.compare(face[2])
 
         center = ((body[0]+body[2])/2, (body[1]+body[3])/2) if body is not None else None
         observed_at = frame.received_monotonic if frame else now
-        event = self.machine.observe(state, observed_at,
-                                     frame.received_at if frame else datetime.now(timezone.utc),
+        utc = frame.received_at if frame else datetime.now(timezone.utc)
+        if employee and previous and not job:
+            self.machine.last_valid = observed_at
+        event = self.machine.observe(state, observed_at, utc,
                                      identity=self.returning, center=center, track_changed=track_changed)
         # Keep votes only for the uninterrupted occupied streak that opens this session.
         starting = self.machine.armed and state is Observation.OCCUPIED and not self.machine.event_id
         if previous is None and not self.machine.event_id and (not starting or self.machine.since == observed_at):
+            matched_at, match_failed = self.last_match, self.match_failed
             self._clear_matching()
-        if face is not None and not event and self.machine.vacated_at is None and self.machine.armed:
+            self.last_match, self.match_failed = matched_at, match_failed
+        if staff_sample:
+            face = None
+        if face is not None and not employee and not event and self.machine.vacated_at is None and self.machine.armed:
             self.identity.sample(face[2])
         if self.machine.vacated_at is None:
             self.returning = None
             self.identity.votes.clear()
+        held_parent = self._observe_long_return(state, face, utc, now, previous, event)
         if event:
+            self.recent_session = None
+            if state is Observation.EMPTY and not held_parent and not self.previous_event and len(self.identity.reference) >= 3:
+                self.recent_session = RecentSession(event, self.identity)
             self.pending_samples = None
             if len(self.identity.reference) >= 3:
                 self.pending_samples = (event.ended_at.timestamp() + 900, {
@@ -254,8 +384,19 @@ class CameraTask:
                 "assignment_id": event.assignment_id, "started_at": event.started_at.isoformat(),
                 "ended_at": event.ended_at.isoformat(), "suggested_customer_id": self.suggestion,
             }
-            if self.previous_event:
-                self.pending["previous_event_id"] = self.previous_event
+            if self.suggestion is not None:
+                self.pending["match_reason"] = "strong"
+            elif self.candidate_ids():
+                self.pending["match_reason"] = "ambiguous"
+            elif self.match_failed and len(self.matches) < 3:
+                self.pending["match_reason"] = "match_unavailable"
+            elif len(self.matches) < 3:
+                self.pending["match_reason"] = "insufficient_samples"
+            else:
+                self.pending["match_reason"] = "no_match"
+            parent = self.previous_event or held_parent
+            if parent:
+                self.pending["previous_event_id"] = parent
             self.previous_event = event.event_id if event.review else None
             if event.review:
                 self.pending["awaits_next"] = True
@@ -281,8 +422,8 @@ class CameraTask:
                 job.sample(None, "ambiguous_face" if state is Observation.UNKNOWN else "no_face")
             else:
                 job.sample(face, error)
-        elif not event and not job and matching and face is not None and now - self.last_match >= 1:
-            self._recognize(face, now)
+        elif not event and matching and face is not None and response is not None:
+            self._recognize(response)
         if job:
             if model is None:
                 job.result = {"error_code": "model_unavailable"}

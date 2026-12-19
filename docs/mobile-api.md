@@ -141,3 +141,10 @@ Yüz kaydı yanıtı `id`, `status`, `expires_at`, `error_code` içerir. Durumla
 - `POST /service-sessions/{sessionID}/resolve-boundary` gövdesinde `decision` alanına `same` veya `different` gönder. Başarılı yanıttan sonra listeyi yenile.
 - `POST /service-sessions/{sessionID}/confirm` için `customer_id`, `new_customer` veya `create_guest: true` seçeneklerinden birini ve `service_ids` gönder. `samples_available` alanı geçici yüz örneği olduğuna işaret eder.
 - `GET /customers?is_guest=true` yalnız misafirleri listeler. Müşteri yanıtındaki `is_guest` alanıyla profil türünü göster. Profil bilgileri tamamlanınca aynı müşteri ID'sini kullan.
+
+- Bekleyen oturumlarda `match_reason` önerinin durumunu bildirir. Değerler `strong`, `ambiguous`, `no_match`, `insufficient_samples` ve `match_unavailable`.
+- Oturum onayı `visit_id` ve `face_saved` döndürür. `face_saved` yalnız yeni misafir profiline yüz örnekleri gerçekten kaydedildiyse true olur.
+- `boundary_review=return_waiting` doğrulanan bir dönüşün ikinci aralığı açıkken görülür. Bu sürede onay ve ret 409 döndürür.
+- `GET /face-enrollment-sources?self=1` üyeye ait kamerayı döndürür. Kendi çalışan yüz kaydı için `POST /employees/me/face-enrollments` ve `GET /employees/me/face-enrollments/{id}` müşteri yüz kaydıyla aynı istek ve yanıt biçimini kullanır.
+- `DELETE /employees/me/face-enrollments` çalışanın örneklerini kaldırır ve bekleyen kaydını iptal eder. İşletme sahibi aynı işlemi `/employees/{membershipID}/face-enrollments` üzerinden ilgili aktif üye için yapabilir.
+- İşletme sahibi `POST /employees/{membershipID}/face-enrollment-request` ile kamerası atanmış aktif üyeye uygulama içi kayıt isteği bırakır. Üye `GET /employees/me/face-enrollment-request` ile `requested` durumunu alır. Başarılı kayıt isteği kapatır.

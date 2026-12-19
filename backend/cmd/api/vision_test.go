@@ -192,7 +192,7 @@ func TestCameraWorkerFlow(t *testing.T) {
 	now := time.Now().UTC()
 	event := fmt.Sprintf(`{"event_id":"880f8d2d-7f99-4e50-8b89-19f3597bb75a","camera_key":%q,
 		"assignment_id":%q,"started_at":%q,"ended_at":%q,"suggested_customer_id":%v}`,
-		key, assignment["assignment_id"], now.Add(-time.Minute).Format(time.RFC3339), now.Format(time.RFC3339), customer)
+		key, assignment["assignment_id"], now.Add(-6*time.Minute).Format(time.RFC3339), now.Add(-5*time.Minute).Format(time.RFC3339), customer)
 	scope = other
 	worker("POST", "/v1/sessions", event, 409)
 	secondEvent := strings.Replace(strings.Replace(event, key.(string), second["camera_key"].(string), 1), assignment["assignment_id"].(string), second["assignment_id"].(string), 1)
@@ -240,6 +240,7 @@ func TestCameraWorkerFlow(t *testing.T) {
 	}
 	link := fmt.Sprintf(`,"previous_event_id":%q,"candidate_customer_ids":[%v]`, firstID, customer)
 	nextBody := makeEvent(nextID, t1, t2, link)
+	diagnostic := makeEvent("c17994c5-b38a-4a1a-99f3-645003f5b83f", t0, t1, `,"match_reason":"match_unavailable"`)
 	worker("POST", "/v1/sessions", nextBody, 503)
 	first := worker("POST", "/v1/sessions", makeEvent(firstID, t0, t1, `,"awaits_next":true`), 201)["session_id"]
 	next := worker("POST", "/v1/sessions", nextBody, 201)["session_id"]
@@ -275,7 +276,11 @@ func TestCameraWorkerFlow(t *testing.T) {
 	samplePath := fmt.Sprintf("/v1/sessions/%v/samples", sampleSession)
 	sampleBody := fmt.Sprintf(`{"event_id":%q,"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embeddings":%s}`, sampleEvent, assignment["assignment_id"], rawSamples)
 	worker("POST", samplePath, sampleBody, 200)
-	newVisit := call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, sampleSession), clerk, guestBody, 201)["visit_id"]
+	booked := call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, sampleSession), clerk, guestBody, 201)
+	if booked["face_saved"] != true {
+		t.Fatal("confirmation did not report stored face samples")
+	}
+	newVisit := booked["visit_id"]
 	var matchedGuest int64
 	if err := db.QueryRow(t.Context(), `SELECT customer_id FROM visits WHERE business_id=$1 AND id=$2`, business, int64(newVisit.(float64))).Scan(&matchedGuest); err != nil {
 		t.Fatal(err)
@@ -334,6 +339,86 @@ func TestCameraWorkerFlow(t *testing.T) {
 		call("POST", manual, clerk, guestBody, 201)
 		check(2, 2, "200.00")
 	})
+	for _, token := range []string{owner, clerk} {
+		pushToken := "ExpoPushToken[test-owner]"
+		if token == clerk {
+			pushToken = "ExpoPushToken[test-assigned]"
+		}
+		call("POST", "/api/push-tokens", token, fmt.Sprintf(`{"token":%q,"platform":"android"}`, pushToken), 204)
+	}
+	diagnosticID := worker("POST", "/v1/sessions", diagnostic, 201)["session_id"]
+	worker("POST", "/v1/sessions", diagnostic, 200)
+	worker("POST", "/v1/sessions", strings.Replace(diagnostic, "match_unavailable", "no_match", 1), 409)
+	var tokenCount int
+	var recipient string
+	if err := db.QueryRow(t.Context(), `SELECT count(*), COALESCE(min(token),'') FROM push_outbox
+        WHERE business_id=$1 AND session_id=$2`, business, int64(diagnosticID.(float64))).Scan(&tokenCount, &recipient); err != nil ||
+		tokenCount != 1 || recipient != "ExpoPushToken[test-assigned]" {
+		t.Fatalf("unexpected session push recipients: %d %v", tokenCount, err)
+	}
+	req := httptest.NewRequest("GET", prefix+"/service-sessions", nil)
+	req.Header.Set("Authorization", "Bearer "+clerk)
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(rec, req)
+	var pending []map[string]any
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &pending) != nil {
+		t.Fatalf("invalid pending response: %d %s", rec.Code, rec.Body.String())
+	}
+	found := false
+	for _, item := range pending {
+		if item["session_id"] == diagnosticID {
+			found = item["match_reason"] == "match_unavailable"
+		}
+	}
+	if !found {
+		t.Fatal("match reason missing from assigned member's pending list")
+	}
+	// A longer break leaves the first interval pending until a verified return holds it.
+	clock := time.Now().UTC()
+	firstBreak := "c2d14fb0-0826-4ef2-a4fb-7eee072e0336"
+	secondBreak := "95348f6f-f716-4c15-8e37-dde3c5551d85"
+	timestamp := func(delta time.Duration) string { return clock.Add(delta).Format(time.RFC3339Nano) }
+	firstBreakID := worker("POST", "/v1/sessions", makeEvent(firstBreak, timestamp(-150*time.Second), timestamp(-110*time.Second), ""), 201)["session_id"]
+	holdPath := "/v1/sessions/" + firstBreak + "/hold-return"
+	holdBody := fmt.Sprintf(`{"assignment_id":%q,"returning_event_id":%q,"started_at":%q}`, assignment["assignment_id"], secondBreak, timestamp(-26*time.Second))
+	worker("POST", holdPath, holdBody, 200)
+	worker("POST", holdPath, holdBody, 200)
+	call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, firstBreakID), clerk, guestBody, 409)
+	secondBreakID := worker("POST", "/v1/sessions", makeEvent(secondBreak, timestamp(-26*time.Second), timestamp(-time.Second), fmt.Sprintf(`,"previous_event_id":%q`, firstBreak)), 201)["session_id"]
+	call("POST", fmt.Sprintf("%s/service-sessions/%v/resolve-boundary", prefix, secondBreakID), clerk, `{"decision":"same"}`, 204)
+	call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", prefix, firstBreakID), clerk, guestBody, 201)
+	worker("POST", holdPath, holdBody, 409)
+	invitePath := fmt.Sprintf("%s/employees/%d/face-enrollment-request", prefix, membership)
+	ownInvitePath := prefix + "/employees/me/face-enrollment-request"
+	call("POST", invitePath, clerk, "", 404)
+	call("POST", invitePath, owner, "", 204)
+	if call("GET", ownInvitePath, clerk, "", 200)["requested"] != true {
+		t.Fatal("employee did not see the invitation")
+	}
+	employeePath := prefix + "/employees/me/face-enrollments"
+	employeeJob := "67c3f32d-db41-4caf-bccc-45b367bb6448"
+	employeeInput := fmt.Sprintf(`{"assignment_id":%q,"request_id":%q}`, assignment["assignment_id"], employeeJob)
+	call("POST", employeePath, owner, employeeInput, 403)
+	call("POST", employeePath, clerk, employeeInput, 202)
+	employeeVector := make([]float64, 128)
+	employeeVector[120] = 1
+	staffSamples, _ := json.Marshal([][]float64{employeeVector, employeeVector, employeeVector})
+	call("GET", employeePath+"/"+employeeJob, owner, "", 404)
+	worker("POST", "/v1/enrollments/"+employeeJob+"/result",
+		fmt.Sprintf(`{"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embeddings":%s}`, assignment["assignment_id"], staffSamples), 200)
+	if call("GET", ownInvitePath, clerk, "", 200)["requested"] != false {
+		t.Fatal("successful employee enrollment left invitation pending")
+	}
+	staffVector, _ := json.Marshal(employeeVector)
+	staffMatch := fmt.Sprintf(`{"camera_key":%q,"assignment_id":%q,"model_version":"sface-2021dec-yunet-2023mar-v1","embedding":%s}`,
+		key, assignment["assignment_id"], staffVector)
+	if worker("POST", "/v1/match", staffMatch, 200)["employee_match"] != true {
+		t.Fatal("employee should be excluded")
+	}
+	call("DELETE", employeePath, clerk, "", 204)
+	if worker("POST", "/v1/match", staffMatch, 200)["employee_match"] != false {
+		t.Fatal("revoked employee match should disappear")
+	}
 	call("DELETE", fmt.Sprintf("%s/employees/%d", prefix, membership), owner, "", 204)
 	worker("POST", "/v1/sessions", event, 200)
 	worker("POST", "/v1/sessions", strings.Replace(event, "880f8d2d-7f99-4e50-8b89-19f3597bb75a", "775742a2-7aa3-4137-b890-91d74e73837b", 1), 409)
