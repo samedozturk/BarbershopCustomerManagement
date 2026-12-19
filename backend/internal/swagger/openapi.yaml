@@ -1220,6 +1220,79 @@ paths:
         '401': { description: Kimlik doğrulanamadı }
         '404': { description: Kayıt bulunamadı veya erişim yok }
         '500': { $ref: '#/components/responses/ServerError' }
+  /api/businesses/{businessID}/daily-summary:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+      - { name: date, in: query, required: true, schema: { type: string, format: date } }
+    get:
+      summary: Gün sonu özeti
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: "İstanbul gününe göre gelir, ziyaret, müşteri, en yoğun saatler ve kamera süreleri" }
+        '404': { description: Kayıt veya yetki bulunamadı }
+  /api/businesses/{businessID}/customers/{customerID}/card:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+      - $ref: '#/components/parameters/VisionCustomerID'
+    get:
+      summary: Müşteri kartı
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: "Kişisel not, not sürümü, hizmet önerileri ve ziyaret özeti" }
+        '404': { description: Kayıt veya yetki bulunamadı }
+  /api/businesses/{businessID}/customers/{customerID}/note:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+      - $ref: '#/components/parameters/VisionCustomerID'
+    put:
+      summary: Kişisel notu kaydet
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [note, revision]
+              properties:
+                note: { type: string }
+                revision: { type: integer }
+      responses:
+        '200': { description: "Yeni not sürümü" }
+        '404': { description: Kayıt veya yetki bulunamadı }
+        '409': { description: Önizleme güncel değil veya işlem bekliyor }
+  /api/businesses/{businessID}/customers/{customerID}/duplicates:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+      - $ref: '#/components/parameters/VisionCustomerID'
+    get:
+      summary: Mükerrer misafirleri karşılaştır
+      security: [{ bearerAuth: [] }]
+      responses:
+        '200': { description: "Yalnızca patron için olası eşleşmeler ve önizleme sürümleri" }
+        '404': { description: Kayıt veya yetki bulunamadı }
+  /api/businesses/{businessID}/customers/{customerID}/merge-guest:
+    parameters:
+      - $ref: '#/components/parameters/VisionBusinessID'
+      - $ref: '#/components/parameters/VisionCustomerID'
+    post:
+      summary: Misafir geçmişini bu müşteriye taşı
+      security: [{ bearerAuth: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [guest_id, version, confirm]
+              properties:
+                guest_id: { type: integer }
+                version: { type: string }
+                confirm: { type: boolean, enum: [true] }
+      responses:
+        '200': { description: "Patron onayıyla korunan müşteri kimliği" }
+        '404': { description: Kayıt veya yetki bulunamadı }
+        '409': { description: Önizleme güncel değil veya işlem bekliyor }
   /api/businesses/{businessID}/customers/{customerID}:
     parameters:
       - name: businessID

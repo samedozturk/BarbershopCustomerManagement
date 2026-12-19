@@ -344,6 +344,121 @@ func TestCustomerProfiles(t *testing.T) {
 		`{"new_customer":{"name":"Duplicate session","phone":"05551234567"},"service_ids":[%v]}`, service["service_id"]), 409)
 	request("POST", session, owner, fmt.Sprintf(
 		`{"new_customer":{"name":"Different phone","phone":"5551234568"},"service_ids":[%v]}`, service["service_id"]), 201)
+	t.Run("private notes, verified guest merge and recommendations", func(t *testing.T) {
+		guest := func() int64 {
+			return int64(request("POST", customers, employee, `{"create_guest":true}`, 201)["customer_id"].(float64))
+		}
+		keep, source, unrelated := guest(), guest(), guest()
+		target := fmt.Sprintf("%s/%d", customers, keep)
+		from := fmt.Sprintf("%s/%d", customers, source)
+		request("GET", from+"/card", colleague, "", 404)
+		request("PUT", from+"/note", employee, `{"note":"Short cut","revision":0}`, 200)
+		request("PUT", from+"/note", employee, `{"note":"Conflict","revision":0}`, 409)
+		request("PUT", target+"/note", employee, `{"note":"No gel","revision":0}`, 200)
+		if request("GET", from+"/card", owner, "", 200)["note"] != "" {
+			t.Fatal("private notes visible to another member")
+		}
+		request("GET", target+"/duplicates", employee, "", 404)
+		request("GET", fmt.Sprintf("%s/customers/%d/card", foreignShop, keep), colleague, "", 404)
+		for _, id := range []int64{keep, source, unrelated} {
+			for i := 0; i < 3; i++ {
+				vec := make([]float64, 128)
+				vec[0], vec[1+i] = .96, .28
+				if id == unrelated && i != 0 {
+					vec[0], vec[10] = 0, .96
+				}
+				data, _ := json.Marshal(vec)
+				if err := db.QueryRow(t.Context(), `INSERT INTO face_embeddings (business_id,customer_id,model_version,embedding,enrolled_at)
+                    VALUES($1,$2,'sface-2021dec-yunet-2023mar-v1',$3::vector,now()) RETURNING id`, shopID, id, string(data)).Scan(new(int64)); err != nil {
+					t.Fatal(err)
+				}
+			}
+		}
+		preview := func() string {
+			items := request("GET", target+"/duplicates", owner, "", 200)["items"].([]any)
+			if len(items) != 1 || int64(items[0].(map[string]any)["customer_id"].(float64)) != source {
+				t.Fatal("weak or missing duplicate")
+			}
+			return fmt.Sprintf(`{"guest_id":%d,"version":%q,"confirm":true}`, source, items[0].(map[string]any)["version"])
+		}
+		stale := preview()
+		for _, id := range []int64{keep, source} {
+			request("POST", shop+"/visits", employee, fmt.Sprintf(`{"customer_id":%d,"service_ids":[%v]}`, id, service["service_id"]), 201)
+		}
+		request("POST", target+"/merge-guest", owner, stale, 409)
+		body := preview()
+		request("POST", target+"/merge-guest", employee, body, 404)
+		var pendingID int64
+		if err := db.QueryRow(t.Context(), `INSERT INTO service_sessions (business_id,suggested_customer_id,started_at,ended_at)
+            VALUES ($1,$2,now()-interval '1 hour',now()) RETURNING id`, shopID, source).Scan(&pendingID); err != nil {
+			t.Fatal(err)
+		}
+		request("POST", target+"/merge-guest", owner, body, 409)
+		if err := db.QueryRow(t.Context(), `DELETE FROM service_sessions WHERE business_id=$1 AND id=$2 RETURNING id`, shopID, pendingID).Scan(&pendingID); err != nil {
+			t.Fatal(err)
+		}
+		request("POST", target+"/merge-guest", owner, body, 200)
+		request("POST", target+"/merge-guest", owner, body, 404)
+		request("GET", from, owner, "", 404)
+		card := request("GET", target+"/card", employee, "", 200)
+		if card["visit_count"] != float64(2) || card["note"] != "No gel\nShort cut" || card["average_spend"] != "100.00" || card["interval_days"] != nil || len(card["suggestions"].([]any)) != 1 {
+			t.Fatal("wrong merged profile", card)
+		}
+		if request("GET", target+"/card", owner, "", 200)["note"] != "" {
+			t.Fatal("merged note leaked")
+		}
+		request("DELETE", target, owner, "", 204)
+		var n int
+		if err := db.QueryRow(t.Context(), "SELECT count(*) FROM customer_notes WHERE business_id=$1", shopID).Scan(&n); err != nil || n != 0 {
+			t.Fatal("notes not erased", err)
+		}
+	})
+	t.Run("daily summary scopes visits, counts services once and omits cancellations", func(t *testing.T) {
+		testShop := business(owner)
+		inv := request("POST", testShop+"/invitations", owner, "", 201)["token"]
+		request("POST", "/invitations/accept", employee, fmt.Sprintf(`{"token":%q}`, inv), 200)
+		serviceID := request("POST", testShop+"/services", owner, `{"name":"Hair","current_price":100}`, 201)["service_id"]
+		otherID := request("POST", testShop+"/services", owner, `{"name":"Beard","current_price":50}`, 201)["service_id"]
+		customerID := request("POST", testShop+"/customers", employee, `{"name":"Customer"}`, 201)["customer_id"]
+		bid, _ := strconv.ParseInt(strings.TrimPrefix(testShop, "/businesses/"), 10, 64)
+		for i, token := range []string{employee, owner, owner} {
+			v := request("POST", testShop+"/visits", token, fmt.Sprintf(`{"customer_id":%v,"service_ids":[%v,%v]}`, customerID, serviceID, otherID), 201)
+			if err := db.QueryRow(t.Context(), `UPDATE visits SET visited_at='2025-05-01 21:30:00+00'::timestamptz + $3::int * interval '1 hour',cancelled_at=CASE WHEN $3::int=2 THEN now() END WHERE business_id=$1 AND id=$2 RETURNING id`, bid, int64(v["visit_id"].(float64)), i).Scan(new(int64)); err != nil {
+				t.Fatal(err)
+			}
+		}
+		path := testShop + "/daily-summary?date=2025-05-02"
+		request("GET", path, colleague, "", 404)
+		request("GET", testShop+"/daily-summary?date=invalid", owner, "", 400)
+		sum := request("GET", path, owner, "", 200)
+		if sum["total_amount"] != "300.00" || sum["customers"] != float64(1) || sum["visits"] != float64(2) || len(sum["peak_hours"].([]any)) != 2 || sum["average_seconds"] != nil {
+			t.Fatal("incorrect daily totals", sum)
+		}
+		if request("GET", path, employee, "", 200)["total_amount"] != "150.00" {
+			t.Fatal("employee saw another member's visit")
+		}
+		insights := request("GET", fmt.Sprintf("%s/customers/%v/card", testShop, customerID), employee, "", 200)
+		if insights["visit_count"] != float64(1) || len(insights["last_services"].([]any)) != 2 {
+			t.Fatal("wrong customer history", insights)
+		}
+		var timedID int64
+		if err := db.QueryRow(t.Context(), `INSERT INTO service_sessions(business_id,assigned_membership_id,started_at,ended_at,status,reviewed_by_membership_id,reviewed_at,visit_id,event_id,source_assignment_id,event_hash)
+           SELECT business_id,employee_membership_id,visited_at-interval '25 minutes',visited_at,'confirmed',employee_membership_id,now(),id,gen_random_uuid(),gen_random_uuid(),'fixture'
+           FROM visits WHERE business_id=$1 ORDER BY id LIMIT 1 RETURNING id`, bid).Scan(&timedID); err != nil {
+			t.Fatal(err)
+		}
+		timed := request("GET", path, owner, "", 200)
+		if timed["average_seconds"] != float64(1500) || timed["timed_visits"] != float64(1) {
+			t.Fatal("duration counted manual visits", timed)
+		}
+		if err := db.QueryRow(t.Context(), `UPDATE visits SET visited_at=visited_at-interval '20 days' WHERE business_id=$1 AND id=(SELECT min(id) FROM visits WHERE business_id=$1) RETURNING id`, bid).Scan(&timedID); err != nil {
+			t.Fatal(err)
+		}
+		if card := request("GET", fmt.Sprintf("%s/customers/%v/card", testShop, customerID), owner, "", 200); card["interval_days"] != float64(20) {
+			t.Fatal("wrong visit interval", card)
+		}
+		request("DELETE", testShop, owner, "", 204)
+	})
 	request("DELETE", shop, owner, "", 204)
 	request("DELETE", foreignShop, colleague, "", 204)
 }

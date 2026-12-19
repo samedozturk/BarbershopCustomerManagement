@@ -123,6 +123,11 @@ func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail f
 	mux.Handle("POST /api/businesses/{businessID}/services", authHandler.RequireAuth(serviceHandler.Create()))
 	mux.Handle("PUT /api/businesses/{businessID}/services/{serviceID}", authHandler.RequireAuth(serviceHandler.Update()))
 	// İnsan kullanımı: mevcut müşteriyi arama ve ziyaret kaydı.
+	mux.Handle("GET /api/businesses/{businessID}/customers/{customerID}/card", authHandler.RequireAuth(customerHandler.Card()))
+	mux.Handle("PUT /api/businesses/{businessID}/customers/{customerID}/note", authHandler.RequireAuth(customerHandler.SaveNote()))
+	mux.Handle("GET /api/businesses/{businessID}/customers/{customerID}/duplicates", authHandler.RequireAuth(customerHandler.Duplicates()))
+	mux.Handle("POST /api/businesses/{businessID}/customers/{customerID}/merge-guest", authHandler.RequireAuth(customerHandler.MergeGuest()))
+	mux.Handle("GET /api/businesses/{businessID}/daily-summary", authHandler.RequireAuth(visitHandler.DailySummary()))
 	mux.Handle("GET /api/businesses/{businessID}/customers", authHandler.RequireAuth(customerHandler.Search()))
 	mux.Handle("POST /api/businesses/{businessID}/customers", authHandler.RequireAuth(customerHandler.Create()))
 	mux.Handle("GET /api/businesses/{businessID}/customers/{customerID}", authHandler.RequireAuth(customerHandler.Get()))
