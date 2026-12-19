@@ -1,9 +1,13 @@
 name: Android APK test release
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - main
+    paths:
+      - "mobile/**"
+      - ".github/workflows/android-test-release.yml"
     tags:
       - 'android-test-v*'
 
