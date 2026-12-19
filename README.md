@@ -94,6 +94,13 @@ VISION_CAMERA_URL=192.168.1.50 vision/.venv/bin/python -m vision.probe --seconds
 vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
 ```
 
+### Müşteri kartı ve gün sonu
+
+- **Müşteriler → müşteri adı** altında son hizmetleri, ziyaret başına harcamayı ve farklı ziyaret günleri arasındaki ortalama süreyi incele. Özel notu yalnızca yazan üye görebilir. Patron tüm ziyaretleri, çalışan kendi ziyaretlerini görür.
+- Mevcut müşteriye ziyaret eklerken veya oturum onaylarken son beş ziyaretin en sık kullanılan üç aktif hizmeti güncel fiyatlarla önerilir. Eşitlikte son kullanım sırası geçerlidir. Hizmeti seçmek için dokun.
+- **Ana ekran → Gün sonu özeti** üzerinden bugün ve dünü karşılaştır. Gelir, tekil müşteri ve yoğun saatler İstanbul saatine göre ziyaret kayıt zamanını kullanır. Süre ortalaması yalnızca onaylanmış kamera oturumlarını kapsar. İptaller dışarıda kalır.
+- **Patron → Müşteriler → kalacak profil → Mükerrer misafirleri kontrol et** yolunu izle. En az üç ayrı yüz örneği çifti uyuşan aynı işletmedeki misafirler listelenir. İki profilin tarihlerini, ziyaret sayılarını ve son hizmetleri kontrol et. Emin olmadığın kayıtları ayrı bırak. Onay geri alınamaz. Ziyaretler yeniden oluşturulmadan taşınır, özel notlar aynı yazarda kalır ve kalacak profilin yüz kaydı korunur. Kapatılan misafirin yüz örnekleri silinir.
+
 ### Mobil koltuk takibi
 
 Ana ekranda patron tüm atanmış koltukları, çalışan yalnız kendi koltuğunu görür. Kamera bağlıysa koltuk durumu ve varsa hizmet süresi görünür. Telefon görüntü veya kamera adresi almaz. Vision yaklaşık 2 saniyede bir durum gönderir. API 10 saniye boyunca haber alamazsa koltuğu çevrimdışı gösterir. Mobil ekran açıkken yaklaşık 4 saniyede bir yenilenir.

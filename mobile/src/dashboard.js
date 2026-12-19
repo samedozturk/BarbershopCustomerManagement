@@ -1,6 +1,7 @@
 import React, { useContext, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { addDays, istanbulDateTime, money, query, time, today } from './api';
+import { averageDuration, peakHours } from './visit-insights';
 import { LiveChairs } from './live-chairs';
 import { TrendChart } from './charts';
 import { recordDiagnostic } from './diagnostics';
@@ -53,6 +54,7 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
       <NavigationRow title={pending ? 'Bekleyen oturumlar · ' + pending : 'Bekleyen oturumlar'} icon="time-outline" onPress={() => go('sessions')} />
     </View>
     <LiveChairs prefix={prefix} owner={owner} dataVersion={dataVersion} />
+    <DailySummary {...{ prefix, owner, dataVersion, day }} />
     <Section title={'Son ' + trendDays + ' gün'}>
       <Row>{[7, 30].map(days => <Chip key={days} title={'Son ' + days + ' gün'}
         selected={trendDays === days} onPress={() => setTrendDays(days)} />)}</Row>
@@ -68,6 +70,30 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
       </>}</Result>
     </Section>
   </Screen>;
+}
+
+function DailySummary({ prefix, owner, dataVersion, day }) {
+  const [yesterday, setYesterday] = useState(false);
+  const date = yesterday ? addDays(day, -1) : day;
+  const summary = useLoad(prefix + '/daily-summary?date=' + date, dataVersion);
+  useAutoRefresh(summary);
+  return <Section title={owner ? 'Gün sonu özeti' : 'Gün sonu özetim'}>
+    <Row>
+      <Chip title="Bugün" selected={!yesterday} onPress={() => setYesterday(false)} />
+      <Chip title="Dün" selected={yesterday} onPress={() => setYesterday(true)} />
+    </Row>
+    <Result load={summary}>{data => data.visits === 0
+      ? <EmptyState>Bu gün için tamamlanmış ziyaret yok.</EmptyState>
+      : <Box>
+        <Label bold numeric size={type.section}>{money(data.total_amount)}</Label>
+        <Label>{data.customers} müşteri · {data.visits} ziyaret</Label>
+        <Divider />
+        <Label muted size={type.caption}>Ortalama hizmet süresi · {data.timed_visits} kamera oturumu</Label>
+        <Label bold numeric>{averageDuration(data.average_seconds)}</Label>
+        <Label muted size={type.caption}>En yoğun kayıt saatleri · Saat başına {data.peak_count} ziyaret</Label>
+        <Label bold numeric>{peakHours(data.peak_hours)}</Label>
+      </Box>}</Result>
+  </Section>;
 }
 
 function ConfirmationNotice({ message }) {

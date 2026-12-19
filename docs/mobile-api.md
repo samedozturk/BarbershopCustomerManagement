@@ -152,3 +152,10 @@ Yüz kaydı yanıtı `id`, `status`, `expires_at`, `error_code` içerir. Durumla
 - İşletme sahibi `POST /employees/{membershipID}/face-enrollment-request` ile kamerası atanmış aktif üyeye uygulama içi kayıt isteği bırakır. Üye `GET /employees/me/face-enrollment-request` ile `requested` durumunu alır. Başarılı kayıt isteği kapatır.
 
 - Oturum listesi `session_revision` döndürür. Onay isteğinin gövdesine ve ret isteğinin sorgu parametresine listede görülen sürümü gönder. Otomatik birleşme bu sürümü artırır. 409 yanıtında listeyi yenile. Önceki bekleyen kayıt dönüş doğrulanırken listeden geçici olarak çıkar.
+
+### Müşteri kartı, öneri ve gün sonu
+
+- `GET /customers/{customerID}/card` yanıtında `visit_count`, `average_spend`, `interval_days`, `last_visit`, `last_services`, `suggestions`, `note` ve `revision` bulunur. Kişisel notu başka hesaplara veya kalıcı mobil önbelleğe aktarma. Hizmet önerileri için `service_id` ile aktif kataloğa bağlan, güncel fiyatı kullan.
+- `PUT /customers/{customerID}/note` gövdesinde `note` ve son okunan `revision` zorunlu. Boş metin notu temizler. En fazla 4000 karakter kabul edilir. Sürüm çakıştığında 409 döner.
+- Patron `GET /customers/{customerID}/duplicates` ile kalacak profil için adayları alır. `items` içinden seçilen misafirin `customer_id` değerini `guest_id` olarak, `version` değerini aynen ve açık onaydan sonra `confirm: true` alanını `POST /customers/{customerID}/merge-guest` ile gönderir. 409 durumunda listeyi yenile ve bekleyen oturumları veya yüz kayıtlarını kontrol et.
+- `GET /daily-summary?date=YYYY-MM-DD` için İstanbul takvimini kullan. `customers` benzersiz müşteri sayısı, `visits` ziyaret sayısı, `total_amount` gelir, `average_seconds` ölçülen oturumların ortalama süresi, `timed_visits` ölçüm sayısıdır. `peak_hours` en yoğun saatlerin başlangıçlarını, `peak_count` saat başına ziyaret sayısını verir.

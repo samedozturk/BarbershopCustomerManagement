@@ -2,6 +2,7 @@ import React, { useContext, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useIsFocused } from '@react-navigation/native';
+import { CustomerInsights, ServiceSuggestions } from './customer-insights';
 import { FaceEnrollment } from './cameras';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useAutoRefresh, useDraftGuard } from './navigation';
@@ -224,6 +225,7 @@ function CustomerDetail({ prefix, owner, go, customer: profile, message, reload,
       )} />}
     </Box>
     {feedback}
+    <CustomerInsights {...{ path, owner, dataVersion, refreshWorkspace }} />
     {enrollmentJobs && <FaceEnrollment prefix={prefix} customerID={profile.customer_id} jobs={enrollmentJobs} />}
     <Section title="Dönüş tahmini">
       {forecast.error?.status === 404 ? <Label muted>{returnStates.unavailable}</Label>
@@ -462,6 +464,9 @@ export function VisitForm({ prefix, customer, visit, session, startNew, done, on
       error={changedTime && !updatedTime ? 'İstanbul için geçerli bir tarih ve saat seçin.' : undefined} />}
     {session && <Label muted>Oturum bitişi · {time(session.ended_at)}</Label>}
     <Section title="Hizmetler">
+      {!visit && !isNew && !isGuest && selected?.customer_id && <ServiceSuggestions
+        key={selected.customer_id} path={prefix + '/customers/' + selected.customer_id}
+        catalog={catalog} ids={ids} locked={locked} toggle={id => setIds(old => old.includes(id) ? old.filter(x => x !== id) : [...old, id])} />}
       <Result load={services}>{() => options.length ? <Row>{options.map(service => {
         const id = service.service_id;
         const selected = ids.includes(id);
