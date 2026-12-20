@@ -46,6 +46,14 @@ img{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
 footer{gap:18px;flex-wrap:wrap}
 footer i{display:inline-block;width:11px;height:11px;border:2px solid var(--mint);margin-right:6px;border-radius:3px}
 #speed{margin-left:auto}
+#faceCount{padding:3px 10px;border-radius:14px;background:#ffffff08;font-weight:600}
+#faces{margin-top:13px;max-height:220px;overflow:auto;scrollbar-color:#3c4e57 transparent}
+#faces>div{display:flex;gap:10px;align-items:center;padding:10px 0;border-top:1px solid var(--line);font-size:14px}
+#faces>div:last-child{padding-bottom:0}
+#faces i{width:10px;height:10px;border-radius:50%;background:currentColor;flex:none}
+#faces strong{font-variant-numeric:tabular-nums}
+#faces span{margin-left:auto;text-align:right}
+footer .colors{border:0;background:linear-gradient(135deg,#f176ef 33%,#53adff 33% 66%,#ffba50 66%)}
 #action,#decision{font-size:21px;letter-spacing:-.6px;font-weight:650;line-height:1.28;margin:18px 0 6px}
 #clock{font-size:38px;line-height:1.3;letter-spacing:-1.5px;font-weight:600;color:var(--mint)}
 progress{display:block;width:100%;appearance:none;height:6px;background:var(--line);border:none;border-radius:6px;overflow:hidden;accent-color:var(--mint);margin:10px 0 16px}
@@ -72,7 +80,7 @@ summary:after{content:'+';margin-left:auto;color:var(--dim);font-size:20px}
 details[open] summary:after{content:'−'}
 .diagnostics{grid-template-columns:1fr 1.2fr 1fr;gap:28px;margin-top:24px}
 .present details{display:none}
-@media(max-width:920px){main,.diagnostics{grid-template-columns:1fr}.stack{display:contents}.feed{order:-3}.session{order:-2}.matching{order:-1}#video{max-height:55vh}}
+@media(max-width:920px){main,.diagnostics{grid-template-columns:1fr}.stack{display:contents}.feed{order:-4}.tracking{order:-3}.session{order:-2}.matching{order:-1}#video{max-height:55vh}}
 @media(max-width:650px){body{padding:16px 12px}header{margin-bottom:16px}header>.controls{width:100%}select{width:0;flex:1}button,select{padding:10px;font-size:13px}.controls svg{display:none}article,details{padding:16px}footer{gap:8px;font-size:12px}li{gap:9px}main{gap:12px}#video{min-height:210px}dl{gap:10px}dt{max-width:135px}}
 </style>
 <header>
@@ -87,7 +95,7 @@ details[open] summary:after{content:'−'}
 <article class="feed">
 <div class="spread"><h2><svg viewBox="0 0 24 24"><rect x="2" y="5" width="14" height="14" rx="3"/><path d="m16 10 6-4v12l-6-4"/></svg>Canlı görüntü</h2><span id="link">Bekleniyor</span></div>
 <div id="video"><div id="waiting"><svg viewBox="0 0 48 48"><path d="M5 15V8a3 3 0 0 1 3-3h7m18 0h7a3 3 0 0 1 3 3v7M5 33v7a3 3 0 0 0 3 3h7m18 0h7a3 3 0 0 0 3-3v-7"/><circle cx="24" cy="24" r="11"/><circle cx="24" cy="24" r="5"/></svg><b id="waitingTitle">Görüntü bekleniyor</b><small id="waitingHint">Kamera bağlantısı kontrol ediliyor.</small></div><img hidden id="view" alt="Seçili kameranın son karesi"></div>
-<footer><span><i></i>Seçilen kişi</span><span><i style="border-color:#f176ef"></i>Yüz tespiti</span><span id="speed"></span></footer>
+<footer><span><i></i>Seçilen kişi</span><span><i class="colors"></i>Yüz takibi</span><span id="speed"></span></footer>
 </article>
 <article><h2><svg viewBox="0 0 24 24"><path d="M3 12h4l3-8 4 16 3-8h4"/></svg>Son olaylar</h2><ol id="events"></ol></article>
 </div>
@@ -102,6 +110,10 @@ details[open] summary:after{content:'−'}
 <h2><svg viewBox="0 0 24 24"><path d="M3 8V4h5m8 0h5v4M3 16v4h5m8 0h5v-4M9 10v1m6-1v1m-6 4q3 3 6 0"/></svg>Yüz ve eşleşme</h2>
 <div id="decision"></div><p id="reason"></p><div id="votes" aria-hidden="true"></div><small id="voteText"></small>
 <dl id="evidence"></dl>
+</article>
+<article class="tracking">
+<div class="spread"><h2><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-2a5 5 0 0 1 5-5h4a5 5 0 0 1 5 5v2M16 5a3.5 3.5 0 0 1 0 6m2 3a5 5 0 0 1 4 5"/></svg>Yüz takibi</h2><small id="faceCount">0 yüz</small></div>
+<div id="faces"><small>Görüntü bekleniyor.</small></div>
 </article>
 </div>
 <details id="technical"><summary><svg viewBox="0 0 24 24"><path d="M3 6h4m4 0h10M3 18h10m4 0h4M3 12h8m4 0h6"/><circle cx="9" cy="6" r="2"/><circle cx="15" cy="18" r="2"/><circle cx="13" cy="12" r="2"/></svg>Teknik ayrıntılar</summary>
@@ -146,7 +158,7 @@ function decision(c) {
   if (c.conflict) return ['Farklı eşleşmeler var','Ölçümler farklı müşterileri gösterdi. Tek bir müşteri önerilemiyor.','warn']
   if (c.suggestion) return ['Müşteri #'+c.suggestion+' önerildi','En az üç tutarlı ölçüm aynı kaydı gösterdi. Son onay berberde.','ok']
   if (c.candidates?.length) return ['Olası müşteri bulundu','Adaylar: '+c.candidates.map(id=>'#'+id).join(', ')+'. Kesin öneri için daha fazla kanıt gerekiyor.','warn']
-  if (c.state==='empty' && c.active==null) return ['Müşteri bekleniyor','Mor çerçeve yüz tespitini gösterir. Eşleşme için birden fazla ölçüm gerekir.']
+  if (c.state==='empty' && c.active==null) return ['Müşteri bekleniyor','Numaralı çerçeveler algılanan yüzleri gösterir. Eşleşme için birden fazla ölçüm gerekir.']
   if (c.state==='unknown') return ['Seçim belirsiz',c.selection || 'Koltuk görünür olduğunda analiz sürecek.','warn']
   if (c.action==='Müşterinin dönüşü doğrulanıyor') return ['Dönüş kontrolü','Yüz, oturum başında alınan örneklerle karşılaştırılıyor.']
   if (c.state==='empty') return ['Müşteri koltukta değil','Aynı kişi doğrulanırsa oturum devam edebilir.']
@@ -224,7 +236,27 @@ function render(c) {
     return li
   }))
 }
-function show(url) {
+const roles = {staff:'Çalışan', checking:'Çalışan kontrolü', customer:'Müşteri · Oturum aktif',
+  candidate:'Müşteri adayı', unknown:'Rol belirsiz'}
+let lastFaces
+function showFaces(data) {
+  if (lastFaces===data) return
+  lastFaces=data
+  const faces=JSON.parse(data || '[]')
+  text('faceCount',faces.length+' yüz')
+  if (!faces.length) {
+    el('faces').replaceChildren(node('small',data ? 'Görüntüde yüz algılanmadı.' : 'Görüntü bekleniyor.'))
+    return
+  }
+  el('faces').replaceChildren(...faces.map(([number,color,role])=>{
+    const row=node('div',''), dot=node('i',''), label=node('strong','#'+number)
+    dot.style.color=label.style.color=color
+    row.append(dot,label,node('span',roles[role] || roles.unknown))
+    return row
+  }))
+}
+function show(url, data=null) {
+  showFaces(data)
   const previous = view.src
   view.hidden = !url
   el('waiting').hidden = !!url
@@ -258,7 +290,7 @@ async function video() {
       try {
         await image.decode()
         if (active !== id) return
-        show(image.src)
+        show(image.src,response.headers.get('X-Faces') || '[]')
         count++
       } finally {
         if (view.src !== image.src) URL.revokeObjectURL(image.src)

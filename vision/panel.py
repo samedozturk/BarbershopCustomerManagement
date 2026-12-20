@@ -14,6 +14,7 @@ import numpy as np
 
 from .camera import TIMEOUT
 from .install_models import verified_model
+from .preview_tracks import FaceTracks, face_roles
 from .session import ARM_SECONDS, END_SECONDS, START_SECONDS, Observation
 
 STATUS = {"pending": "Bekleyen oturumlar · Onay bekliyor",
@@ -44,8 +45,9 @@ class Preview:
         self.source = None
         self.faces = []
         self.checked = float("-inf")
+        self.tracker = FaceTracks()
 
-    def render(self, key, frame, body):
+    def render(self, key, frame, body, roles, metadata):
         rgb = np.asarray(frame.image)
         h, w = rgb.shape[:2]
         scale = min(1, 960 / max(w, h))
@@ -56,6 +58,8 @@ class Preview:
         with self.lock:
             source = key, w, h
             if self.source != source or frame.received_monotonic - self.checked >= 1/3:
+                if self.source != source:
+                    self.tracker = FaceTracks()
                 self.source, self.checked = source, frame.received_monotonic
                 self.faces = []
                 try:
@@ -65,8 +69,8 @@ class Preview:
                     size = max(1, round(w*ratio)), max(1, round(h*ratio))
                     self.detector.setInputSize(size)
                     _, faces = self.detector.detect(cv2.resize(canvas, size))
-                    if faces is not None:
-                        self.faces = np.rint(faces[:, :4] / ratio).astype(int).tolist()
+                    boxes = [] if faces is None else np.rint(faces[:, :4] / ratio).astype(int).tolist()
+                    self.faces = self.tracker.update([tuple(box) for box in boxes], self.checked)
                     self.failed = False
                 except (cv2.error, OSError, ValueError):
                     if not self.failed:
@@ -77,8 +81,20 @@ class Preview:
         if body:
             x, y, r, b = body
             cv2.rectangle(canvas, (round(x*w), round(y*h)), (round(r*w), round(b*h)), (160, 233, 40), 2)
-        for x, y, width, height in faces:
-            cv2.rectangle(canvas, (x, y), (x+width, y+height), (239, 118, 241), 3)
+        labels = face_roles(faces, canvas.shape, roles)
+        for track in faces:
+            x, y, width, height = track.box
+            color = tuple(bytes.fromhex(track.color[1:])[::-1])
+            cv2.rectangle(canvas, (x, y), (x+width, y+height), color, 3)
+            label = f"#{track.number}"
+            font = cv2.FONT_HERSHEY_SIMPLEX
+            size = max(.42, min(.65, w / 1450))
+            (tw, th), baseline = cv2.getTextSize(label, font, size, 2)
+            left = max(0, min(x, w-tw-10))
+            top = max(0, min(y-th-baseline-8, h-th-baseline-8))
+            cv2.rectangle(canvas, (left, top), (left+tw+9, top+th+baseline+6), color, -1)
+            cv2.putText(canvas, label, (left+4, top+th+3), font, size, (15, 20, 24), 1, cv2.LINE_AA)
+            metadata.append((track.number, track.color, labels.get(track.box, "unknown")))
         ok, jpeg = cv2.imencode(".jpg", canvas, [cv2.IMWRITE_JPEG_QUALITY, 78])
         return jpeg.tobytes() if ok else None
 
@@ -153,6 +169,19 @@ class Panel:
                        identity_votes=list(task.identity.votes), error=error, connected=frame is not None)
             row["reader"] = task.reader
             row["body"] = body
+            roles = {}
+            if body is not None and not job:
+                if error == "employee_detected" and task.employee_body == body:
+                    roles[body] = "staff"
+                elif error in ("employee_obscured", "employee_checking"):
+                    roles[body] = "checking"
+                elif state is Observation.OCCUPIED:
+                    roles[body] = ("customer" if machine.event_id and machine.vacated_at is None
+                                   else "candidate")
+                if (task.employee_body is not None and task.employee_body != body
+                        and at - task.employee_seen_at <= 1.5):
+                    roles[task.employee_body] = "staff"
+            row["roles"] = roles
 
     def snapshot(self, assignment):
         now = monotonic()
@@ -173,6 +202,7 @@ class Panel:
             last = row.pop("last", None)
             reader = row.pop("reader", None)
             row.pop("body", None)
+            row.pop("roles", None)
             frame, _, errors = reader.snapshot() if reader else (None, 0, 0)
             row["interruptions"] = errors
             if self.preview.failed and not row.get("error"):
@@ -185,7 +215,7 @@ class Panel:
             result["camera"] = row
             return result
 
-    def jpeg(self, assignment, after):
+    def jpeg(self, assignment, after, metadata=None):
         with self.lock:
             key = self.selected
             if not key or assignment != key[1] or monotonic() >= self.until:
@@ -199,7 +229,8 @@ class Panel:
             if number == after:
                 return number, None
             body = row["body"] if frame.received_monotonic - row.get("last", 0) < 1 else None
-        return number, self.preview.render(key, frame, body)
+            roles = row.get("roles", {}) if body is not None else {}
+        return number, self.preview.render(key, frame, body, roles, metadata if metadata is not None else [])
 
 
 def serve(panel, port=8765):
@@ -228,18 +259,21 @@ def serve(panel, port=8765):
             query = parse_qs(url.query)
             assignment = query.get("id", [""])[0]
             number = None
+            tracks = []
             if url.path == "/":
                 mime, content = "text/html; charset=utf-8", page
             elif url.path == "/state":
                 mime, content = "application/json", json.dumps(panel.snapshot(assignment)).encode()
             elif url.path == "/frame":
                 mime = "image/jpeg"
-                number, content = panel.jpeg(assignment, query.get("after", [""])[0])
+                number, content = panel.jpeg(assignment, query.get("after", [""])[0], tracks)
             else:
                 return self.send_error(404)
             self.send_response(200 if content else 204)
             if number:
                 self.send_header("X-Frame", number)
+            if tracks:
+                self.send_header("X-Faces", json.dumps(tracks, separators=(",", ":")))
             self.send_header("Content-Type", mime)
             if content:
                 self.send_header("Content-Length", str(len(content)))

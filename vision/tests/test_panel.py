@@ -137,6 +137,20 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(self.panel.jpeg("test", ""), (None, None))
         self.assertFalse(self.panel.snapshot("test")["camera"]["connected"])
 
+    def test_frame_carries_employee_and_unselected_face_labels(self):
+        self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        for n in range(5):
+            self.observe(n, Observation.OCCUPIED)
+        detector = Mock()
+        detector.detect.return_value = (2, np.array([[60, 32, 24, 28], [118, 20, 21, 25]]))
+        self.panel.preview.detector = detector
+        tracks = []
+        _, jpeg = self.panel.jpeg("test", "", tracks)
+        self.assertTrue(jpeg)
+        self.assertEqual([role for _, _, role in tracks], ["staff", "unknown"])
+        self.assertNotEqual(tracks[0][1], tracks[1][1])
+        self.assertNotIn("roles", self.panel.snapshot("test")["camera"])
+
     def test_loopback_no_cache_no_stale_frame(self):
         self.observe(0)
         server = serve(self.panel, 0)
