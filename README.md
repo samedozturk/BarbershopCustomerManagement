@@ -486,9 +486,13 @@ Yerel PostgreSQL ve Go API çalışırken uçtan uca test için örnek işletme,
 python3 scripts/seed_demo.py
 ```
 
-Demo için son tamamlanmış haftanın tahmin satırı, uyarı akışını göstermek üzere eksikse sıfır sınırlarıyla elle eklenip kapatılır. Diğer tahminler analytics komutlarının sentetik ziyaretlerden ürettiği sonuçlardır.
+İlk kurulumda gerekirse analiz ortamı kurulur ve ortak model eğitilir. Sunum günü komutu önceden çalıştır. Komut yeni işletmeyi doğruladıktan sonra aynı demo hesabındaki eski **Demo Berber (Test)** verilerini ve kamera atamalarını siler. Önceden açık olan mobil oturumda işletme listesini yenileyip yeni demoyu seç. Giriş bilgileri terminale yazdırılır.
 
-Komut her çalıştığında yalnızca kendi oluşturduğu demo işletme verisini silip yeniden kurar; başka verilere dokunmaz. Oluşturulan demo hesapları ve diğer bilgiler komut çıktısında yazdırılır. Demo işletmeyi, demo hesapları ve bağlı tüm verileri temizlemek için:
+Patron hesabında günlük gelir, 6 misafir dahil 78 müşteri, Ahmet Yılmaz’ın tercih notu ve üç farklı bekleyen oturum bulunur. Güçlü eşleşme, iki aday ve eşleşme yok senaryoları simülasyondur. Betik yüz kaydı oluşturmaz. Canlı kamera denemesi için kendi yayın adresini kamera atamalarından ekle.
+
+30 günlük grafiğin geçmiş tahminleri ve son dört tamamlanmış hafta her hedefin öncesindeki 56 günlük verilerle yeniden hesaplanır. Uyarılar haftalık aralık dışına çıkıldığında oluşur. Yarının ve gelecek haftanın tahminleri standart yayın akışından gelir.
+
+Demo işletmeyi ve demo hesaplarını temizlemek için aşağıdaki komutu kullan.
 
 ```bash
 python3 scripts/seed_demo.py --clean
