@@ -81,6 +81,30 @@ class ChairReplay(TestCase):
         self.assertGreaterEqual(self.task.machine.started_at, self.time+timedelta(seconds=30))
         self.assertEqual(self.task.identity.reference, [OTHER]*3)
 
+    def test_employee_missed_matches_and_track_gaps_do_not_start_countdown(self):
+        self.play(9, [NEAR], employee=True)
+        self.assertTrue(self.task.machine.armed)
+        for boxes in ([NEAR], [], None):
+            self.play(1, boxes, None)
+            self.play(9, [NEAR], None)
+            # The backend now misses the same staff face, even suggesting a customer.
+            self.play(32, [NEAR], CUSTOMER)
+            self.assertIsNone(self.task.machine.event_id)
+            self.assertNotEqual(self.task.machine.streak, Observation.OCCUPIED)
+            self.assertFalse(self.task.identity.reference)
+            self.assertFalse(self.task.matches)
+        self.play(2, [NEAR], OTHER)
+        self.assertNotEqual(self.task.machine.streak, Observation.OCCUPIED)
+        self.play(29, [NEAR], OTHER)
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.assertEqual(self.task.suggestion, 2)
+
+    def test_employee_leaving_clears_guard_for_faceless_customer(self):
+        self.play(10, [NEAR], employee=True)
+        self.play(6, [])
+        self.play(28, [NEAR], None)
+        self.assertIsNotNone(self.task.machine.event_id)
+
     def test_employee_and_short_outage_do_not_replace_customer(self):
         self.play(6, [])
         self.play(27, [NEAR])

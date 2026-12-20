@@ -264,6 +264,7 @@ class PanelTests(unittest.TestCase):
 
     def test_employee_turning_away_does_not_start_service(self):
         self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        self.models.encode.return_value = ((100, 1, [1., 0.]), None)
         for n in range(10):
             self.observe(n, Observation.OCCUPIED)
         self.assertTrue(self.task.machine.armed)
@@ -272,8 +273,15 @@ class PanelTests(unittest.TestCase):
             self.observe(n, Observation.OCCUPIED)
         self.assertIsNone(self.task.machine.event_id)
         self.client.request.return_value = dict(suggested_customer_id=3)
-        self.models.encode.return_value = ((100, 1, [1.]), None)
-        for n in range(60, 87):
+        # A missed database match on the same face must still block the timer.
+        self.models.encode.return_value = ((100, 1, [1., 0.]), None)
+        for n in range(60, 90):
+            row = self.observe(n, Observation.OCCUPIED)
+        self.assertEqual(row["error"], "employee_obscured")
+        self.assertEqual(row["total"], 0)
+        self.assertIsNone(self.task.machine.event_id)
+        self.models.encode.return_value = ((100, 1, [0., 1.]), None)
+        for n in range(90, 119):
             self.observe(n, Observation.OCCUPIED)
         self.assertIsNotNone(self.task.machine.event_id)
         self.assertEqual(self.task.suggestion, 3)

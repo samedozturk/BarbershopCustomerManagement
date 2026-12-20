@@ -50,3 +50,36 @@ class OccupantIdentity:
                 and all(distance(a, b) <= .55 for a, b in combinations(self.challengers, 2))):
             return "different"
         return None
+
+
+class EmployeeTrack:
+    """Keep confirmed staff separate from customer samples on one camera."""
+    def __init__(self):
+        self.samples = deque(maxlen=5)
+        self.challengers = deque(maxlen=3)
+        self.confirmed = False
+        self.body = None
+        self.last_seen = float("-inf")
+
+    def follow(self, body, now):
+        if body is not None:
+            self.body = body
+            self.last_seen = now
+
+    def observe(self, vector, employee_match, returning=False):
+        if employee_match:
+            self.samples.append(vector)
+            self.challengers.clear()
+            return
+        if not self.confirmed:
+            return
+        # A failed database match is not proof that the occupant changed.
+        if not returning and median(distance(vector, saved) for saved in self.samples) < .65:
+            self.challengers.clear()
+            return
+        self.challengers.append(vector)
+        if (len(self.challengers) == 3 and
+                all(distance(a, b) <= .55 for a, b in combinations(self.challengers, 2))):
+            self.confirmed = False
+            self.samples.clear()
+            self.challengers.clear()

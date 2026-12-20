@@ -19,7 +19,7 @@ from .delivery import APIError
 from .detection import (CLOSE_FACE, DEFAULT_ROI, MODEL_VERSION, FaceEncoder, PersonDetector, box_iou,
                         chair_observation, clipped, continues_body_track, face_sizes,
                         validate_roi, without_known_employee)
-from .identity import OccupantIdentity
+from .identity import EmployeeTrack, OccupantIdentity, distance
 from .session import ChairSession, Observation
 
 
@@ -101,8 +101,8 @@ class CameraTask:
         self.enrollment = None
         self.matches = deque(maxlen=5)
         self.employee_votes = deque(maxlen=5)
+        self.staff_track = EmployeeTrack()
         self.last_employee_check = float("-inf")
-        self.employee_obscured = False
         self.employee_body = None
         self.employee_seen_at = float("-inf")
         self.candidate_votes = deque(maxlen=5)
@@ -335,10 +335,17 @@ class CameraTask:
         previous = self.machine.event_id
         track_changed = (body is not None and self.last_body is not None
                          and not continues_body_track(self.last_body, body))
-        if track_changed or state is not Observation.OCCUPIED:
-            self.employee_obscured = False
-        if track_changed or state is not Observation.OCCUPIED or now - self.last_employee_check > 3:
+        staff = self.staff_track
+        moved = body is not None and staff.body is not None and not continues_body_track(staff.body, body)
+        if moved or track_changed or (staff.body is not None and now - staff.last_seen > 3):
+            staff = self.staff_track = EmployeeTrack()
             self.employee_votes.clear()
+        staff.follow(body, now)
+        if state is not Observation.OCCUPIED or now - self.last_employee_check > 3:
+            self.employee_votes.clear()
+            if not staff.confirmed:
+                staff.samples.clear()
+            staff.challengers.clear()
         if track_changed:
             self.returning = None
             self.identity.clear_votes()
@@ -357,12 +364,17 @@ class CameraTask:
             if face is not None and not job and now - self.last_match >= 1:
                 response = self._match_face(face, now)
                 staff_sample = bool(response and response.get("employee_match"))
+                if response is not None:
+                    returning = bool(previous and self.suggestion and self.identity.reference
+                                     and response.get("suggested_customer_id") == self.suggestion
+                                     and median(distance(face[2], v) for v in self.identity.reference) <= .55)
+                    staff.observe(face[2], staff_sample, returning)
         self.frame_faces = None
         # Ignore short detection gaps, but never transfer votes across tracks.
         employee = (not job and self.employee_votes.count(True) >= 3
                     and any(list(self.employee_votes)[-2:]))
         if employee:
-            self.employee_obscured = True
+            staff.confirmed = True
             self.employee_body = body
             self.employee_seen_at = now
             others = without_known_employee(boxes, body)
@@ -371,7 +383,7 @@ class CameraTask:
                 state, body = alternative_state, alternative
                 self.last_body = body
                 track_changed = True
-                self.employee_obscured = False
+                self.staff_track = EmployeeTrack()
                 self.employee_votes.clear()
             else:
                 # A barber in front of an active customer can obscure the entire chair.
@@ -384,12 +396,11 @@ class CameraTask:
             # During verification a possible employee cannot start or resume a service.
             state = Observation.UNKNOWN
             error = "employee_checking"
-        elif response is not None:
-            self.employee_obscured = False
-        elif self.employee_obscured and not job:
-            # A verified employee turning away is not evidence of a new customer.
+        elif staff.confirmed and body is not None and not job:
             state = Observation.UNKNOWN
+            self.selection = "Çalışan takibi sürüyor"
             error = "employee_obscured"
+            face = None
         if employee or staff_sample or (not job and response is None):
             face = None
         self.close_body = body if (state is Observation.OCCUPIED and not employee
@@ -412,7 +423,7 @@ class CameraTask:
         center = ((body[0]+body[2])/2, (body[1]+body[3])/2) if body is not None else None
         observed_at = frame.received_monotonic if frame else now
         utc = frame.received_at if frame else datetime.now(timezone.utc)
-        if (previous or self.employee_obscured) and state is Observation.UNKNOWN and boxes and frame is not None:
+        if (previous or self.staff_track.confirmed) and state is Observation.UNKNOWN and boxes and frame is not None:
             # Live occlusion, unlike a camera outage, is not grounds to discard a service.
             self.machine.last_valid = observed_at
         # Hold the opening decision briefly for a conflicting face near 25s.

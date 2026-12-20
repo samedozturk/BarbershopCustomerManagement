@@ -130,7 +130,7 @@ const messages = {
   ambiguous_face:'Yüzün kime ait olduğu belirsiz. Bu kare örnek olarak kullanılmıyor.',
   employee_detected:'Çalışan tanındı ve müşteri takibinden çıkarıldı.',
   employee_checking:'Çalışan kaydı diğer karelerle doğrulanıyor.',
-  employee_obscured:'Çalışanın yüzü yeniden bekleniyor.',
+  employee_obscured:'Son tanınan kişi çalışan. Yeni müşteri doğrulanana kadar sayaç başlamaz.',
   camera_offline:'Kamera bağlantısı kesildi.',
   person_inference_error:'Kişi tespiti yapılamadı.',
   model_unavailable:'Yüz modeli kullanılamıyor.',
@@ -190,13 +190,13 @@ function render(c) {
   }))
   text('voteText',votes.length ? 'Son '+votes.length+' ölçüm · '+votes.filter(Boolean).length+' eşleşme, '+votes.filter(v=>v==null).length+' eşleşmesiz' : 'Henüz eşleşme ölçümü yok')
   fields('evidence',{'Yüz örnekleri':current?(c.reference_count||0)+(c.reference_count>=3?' · Yeterli':' / 3'):null,
-    'Çalışan kontrolü':current?(c.error==='employee_detected'?'Tanındı':(c.employee_votes||0)+' / 5 oy'):null})
+    'Çalışan kontrolü':current?(c.error==='employee_detected'?'Tanındı':c.error==='employee_obscured'?'Takip sürüyor':(c.employee_votes||0)+' / 5 oy'):null})
   fields('session',{'Koltuk seçimi':current?c.selection:null,...(c.total && c.active!=null?{'Aktif süre':duration(c.active)}:{}),
     'Son oturum':c.latest?'#'+c.latest.id+' · '+(status[c.latest.status]||'Bilinmiyor'):null})
   fields('identity',{'İşletme':(c.business || '')+' #'+c.business_id,'Hesap':c.email,
     'Rol':({owner:'İşletme sahibi',employee:'Çalışan'})[c.role],'Kamera anahtarı':c.key})
   fields('match',{'Kayıt işi':c.job,'Kayıt örnekleri':c.samples??0,
-    'Çalışan kontrolü':c.error==='employee_detected'?'Çalışan tanındı':c.error==='employee_checking'?'Doğrulanıyor':c.error==='employee_obscured'?'Yüz tekrar bekleniyor':(c.employee_votes??0)+' / 5 oy',
+    'Çalışan kontrolü':c.error==='employee_detected'?'Çalışan tanındı':c.error==='employee_checking'?'Doğrulanıyor':c.error==='employee_obscured'?'Çalışan takibi sürüyor':(c.employee_votes??0)+' / 5 oy',
     'Oturum yüz örnekleri':(c.reference_count??0)+(c.reference_count>=3?' · Yeterli':' / 3'),
     'Son aday':c.match?.id?'#'+c.match.id:null,
     'Mesafe (düşük daha iyi)':c.match?.distance?.toFixed(3),
