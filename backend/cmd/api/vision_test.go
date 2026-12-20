@@ -246,7 +246,7 @@ func TestCameraWorkerFlow(t *testing.T) {
 	mirror := "ed63f0e8-8993-4757-b8b7-f30e8e941411"
 	after := "17541328-8002-44ad-9979-9ebd918be926"
 	parent := worker("POST", "/v1/sessions", gapEvent(before, -1020, -960, ""), 201)["session_id"]
-	middle := worker("POST", "/v1/sessions", gapEvent(mirror, -800, -620, ""), 201)["session_id"]
+	middle := worker("POST", "/v1/sessions", gapEvent(mirror, -800, -620, `,"service_score":50,"match_reason":"no_match"`), 201)["session_id"]
 	reserve := func(start int, proof string, status int) {
 		worker("POST", "/v1/sessions/"+before+"/hold-return", fmt.Sprintf(
 			`{"assignment_id":%q,"returning_event_id":%q,"started_at":%q,"verified_at":%q,"intervening_events":[%s]}`,
@@ -268,7 +268,11 @@ func TestCameraWorkerFlow(t *testing.T) {
 	if summary := call("GET", shop+"/daily-summary?date="+day, otherOwner, "", 200); summary["average_seconds"] != float64(115) {
 		t.Fatalf("break time counted as service: %v", summary)
 	}
-	call("POST", fmt.Sprintf("%s/service-sessions/%v/dismiss?reason=no_service", shop, middle), otherOwner, "", 204)
+	items := call("GET", shop+"/service-sessions", otherOwner, "", 200)["items"].([]map[string]any)
+	if len(items) != 1 || items[0]["review_reason"] != "break" || items[0]["session_id"] != middle {
+		t.Fatal("mirror event not separated after verified return", items)
+	}
+	call("POST", fmt.Sprintf("%s/service-sessions/%v/dismiss?reason=no_service&session_revision=1", shop, middle), otherOwner, "", 204)
 	otherSession := worker("POST", "/v1/sessions", secondEvent, 201)
 	var isolated bool
 	if err := db.QueryRow(t.Context(), "SELECT suggested_customer_id IS NULL AND assigned_membership_id=$1 FROM service_sessions WHERE business_id=$2 AND id=$3", secondMember, other, int64(otherSession["session_id"].(float64))).Scan(&isolated); err != nil || !isolated {
@@ -500,6 +504,57 @@ func TestCameraWorkerFlow(t *testing.T) {
 		}
 		call("POST", "/api/push-tokens", token, fmt.Sprintf(`{"token":%q,"platform":"android"}`, pushToken), 204)
 	}
+	t.Run("low service evidence is recoverable by assigned barber", func(t *testing.T) {
+		id := "226e2f26-512a-49c9-8c40-981cc362d38a"
+		body := makeEvent(id, t0, t1, `,"service_score":25,"match_reason":"no_match"`)
+		worker("POST", "/v1/sessions", strings.Replace(body, `score":25`, `score":101`, 1), 400)
+		sid := worker("POST", "/v1/sessions", body, 201)["session_id"]
+		path := fmt.Sprintf("%s/service-sessions/%v", prefix, sid)
+		var pushes int
+		if err := db.QueryRow(t.Context(), "SELECT count(*) FROM push_outbox WHERE business_id=$1 AND session_id=$2", business, int64(sid.(float64))).Scan(&pushes); err != nil || pushes != 0 {
+			t.Fatal("unexpected push", err, pushes)
+		}
+		check := func(reason any) {
+			for _, row := range call("GET", prefix+"/service-sessions", clerk, "", 200)["items"].([]map[string]any) {
+				if row["session_id"] == sid && row["review_reason"] == reason && row["service_score"] == float64(25) {
+					return
+				}
+			}
+			t.Fatal("missing session or incorrect classification")
+		}
+		check("standing")
+		restore := path + "/restore?session_revision=0"
+		call("POST", restore, owner, "", 409)
+		call("POST", restore, clerk, "", 204)
+		call("POST", restore, clerk, "", 409)
+		worker("POST", "/v1/sessions", body, 200)
+		check(nil)
+		call("POST", path+"/dismiss?session_revision=1", clerk, "", 204)
+		call("POST", path+"/restore?session_revision=2", clerk, "", 409)
+	})
+	t.Run("normal approval survives weak posture evidence", func(t *testing.T) {
+		short := now.Add(-210 * time.Second).Format(time.RFC3339)
+		for i, extra := range []string{
+			`,"service_score":25,"match_reason":"no_match"`,
+			fmt.Sprintf(`,"service_score":25,"suggested_customer_id":%v,"match_reason":"strong"`, customer),
+			`,"service_score":25,"match_reason":"match_unavailable"`,
+			`,"service_score":50,"match_reason":"no_match"`,
+		} {
+			end := t1
+			if i == 0 {
+				end = short
+			}
+			body := makeEvent(fmt.Sprintf("bd7bf767-0a8f-42b5-bfe2-fad1b8eb5e3%d", i), t0, end, extra)
+			sid := worker("POST", "/v1/sessions", body, 201)["session_id"]
+			var normal bool
+			if err := db.QueryRow(t.Context(), `SELECT review_reason IS NULL AND EXISTS (
+				SELECT 1 FROM push_outbox o WHERE o.business_id=s.business_id AND o.session_id=s.id)
+				FROM service_sessions s WHERE business_id=$1 AND id=$2`, business, int64(sid.(float64))).Scan(&normal); err != nil || !normal {
+				t.Fatal("normal session lost or silenced", i, err)
+			}
+			call("POST", fmt.Sprintf("%s/service-sessions/%v/dismiss", prefix, sid), clerk, "", 204)
+		}
+	})
 	diagnosticID := worker("POST", "/v1/sessions", diagnostic, 201)["session_id"]
 	worker("POST", "/v1/sessions", diagnostic, 200)
 	worker("POST", "/v1/sessions", strings.Replace(diagnostic, "match_unavailable", "no_match", 1), 409)

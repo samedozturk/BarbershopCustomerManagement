@@ -62,6 +62,8 @@ type sessionCandidate struct {
 }
 
 type sessionItem struct {
+	ServiceScore          *int               `json:"service_score,omitempty"`
+	ReviewReason          *string            `json:"review_reason,omitempty"`
 	Quick                 []quickService     `json:"quick_services,omitempty"`
 	Revision              int                `json:"session_revision"`
 	MatchReason           string             `json:"match_reason"`
@@ -303,7 +305,7 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		return nil, errNotMember
 	}
 	rows, err := r.db.Query(ctx, `
-		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text, p.id, COALESCE(ss.match_reason,''), ss.revision,
+		SELECT ss.id, c.id, c.name, ss.started_at::text, ss.ended_at::text, ss.created_at::text, p.id, COALESCE(ss.match_reason,''), ss.revision, ss.service_score, ss.review_reason,
             CASE WHEN p.id IS NOT NULL THEN
                 CASE WHEN p.previous_event_id IS NULL THEN 'review' ELSE 'waiting' END
             WHEN ss.return_hold_until>now() THEN 'return_waiting'
@@ -336,7 +338,7 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
 		var item sessionItem
 		var suggestedID *int64
 		var suggestedName *string
-		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.MatchReason, &item.Revision, &item.BoundaryReview, &item.Candidates, &item.Quick); err != nil {
+		if err := rows.Scan(&item.ID, &suggestedID, &suggestedName, &item.StartedAt, &item.EndedAt, &item.CreatedAt, &item.PreviousSessionID, &item.MatchReason, &item.Revision, &item.ServiceScore, &item.ReviewReason, &item.BoundaryReview, &item.Candidates, &item.Quick); err != nil {
 			return nil, err
 		}
 		if item.BoundaryReview != "none" {

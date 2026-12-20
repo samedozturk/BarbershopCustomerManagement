@@ -1,3 +1,4 @@
+import { splitSessions } from './session-notices';
 import { quickApproval } from './chair-status';
 import React, { useContext, useEffect, useRef, useState } from 'react';
 import { AppState, Pressable, StyleSheet, View } from 'react-native';
@@ -504,11 +505,18 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
   const focused = useIsFocused();
   const latest = useRef(null);
   const openedNotification = useRef(false);
+  const [showReview, setShowReview] = useState(false);
+  const { pending, review } = splitSessions(list.data);
+  const visibleList = { ...list, data: list.data && (showReview ? review : pending) };
   const notifiedSession = list.data?.find(item => item.session_id === notifiedSessionID);
   latest.current = { list, action };
   useEffect(() => {
     if (!focused || !notifiedSession || openedNotification.current) return;
     openedNotification.current = true;
+    if (notifiedSession.review_reason) {
+      setShowReview(true);
+      return;
+    }
     if (!['waiting', 'return_waiting', 'review'].includes(notifiedSession.boundary_review)) {
       go('form', { session: notifiedSession });
     }
@@ -532,6 +540,22 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
         setSuccess('Oturum onaylandı · ' + money(preview.total));
       } catch (error) {
         if (error.status === 409) throw new Error('Oturum veya hizmetler değişti. Güncel bilgileri incele.');
+        throw error;
+      } finally {
+        refreshWorkspace();
+      }
+    });
+  }
+  function restore(session) {
+    action.run(async () => {
+      setSuccess('');
+      try {
+        const path = prefix + '/service-sessions/' + session.session_id + '/restore?session_revision=' + session.session_revision;
+        await api(path, { method: 'POST' });
+        setShowReview(false);
+        setSuccess('Oturum bekleyenlere taşındı. Müşteriyi ve hizmeti inceleyebilirsin.');
+      } catch (error) {
+        if (error.status === 409) throw new Error('Oturum değişti. Güncel listeyi kontrol et.');
         throw error;
       } finally {
         refreshWorkspace();
@@ -562,7 +586,11 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
       <Button title="Diğer neden" onPress={() => dismiss(false)} />
     </FilterDialog>}
     <Title>Bekleyen oturumlar</Title>
-    <Label muted>Sana atanan oturumlar</Label>
+    <Row>
+      <Chip title={'Bekleyen · ' + pending.length} selected={!showReview} onPress={() => { setShowReview(false); setSuccess(''); }} />
+      <Chip title={'Şüpheli · ' + review.length} selected={showReview} onPress={() => { setShowReview(true); setSuccess(''); }} />
+    </Row>
+    {showReview && <Label muted>Hizmet verdiysen oturumu bekleyenlere taşı. Kayıtlar kendiliğinden silinmez.</Label>}
     <Banner message={success} />
     {notifiedSessionID && list.data && !list.loading && !notifiedSession && !openedNotification.current
       ? <Banner message="Oturum şu anda onaya açık değil." /> : null}
@@ -572,7 +600,19 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
       action.clearError();
       refreshWorkspace();
     }} />
-    <Result load={list} empty="Onay bekleyen oturum yok.">{data => data.map(session => {
+    <Result load={visibleList} empty={showReview ? 'Şüpheli oturum yok.' : 'Onay bekleyen oturum yok.'}>{data => data.map(session => {
+      if (session.review_reason) {
+        const disabled = action.busy || action.uncertain || list.loading;
+        return <Box key={session.session_id}>
+          <Label bold>{session.review_reason === 'break' ? 'Mola sırasında kısa kayıt' : 'Ayakta bekleme olasılığı'}</Label>
+          <Label muted numeric>#{session.session_id} · {time(session.started_at)} – {time(session.ended_at)}</Label>
+          <Label muted>{session.review_reason === 'break'
+            ? 'Önceki müşteri geri döndü. Bu aralıkta hizmet verildiği doğrulanamadı.'
+            : 'Kişi çoğunlukla ayakta göründü. Yakında bir berber tespit edilemedi.'}</Label>
+          <Button primary title="Bekleyenlere taşı" disabled={disabled} onPress={() => restore(session)} />
+          <Button danger title="Reddet" disabled={disabled} onPress={() => setDismissal(session)} />
+        </Box>;
+      }
       const preview = quickApproval(session);
       return <Box key={session.session_id}>
         <Label bold>{sessionMatchLabel(session)}</Label>

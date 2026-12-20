@@ -126,6 +126,8 @@ export function useLocalSessions(api, businessID, enabledLocal) {
       try {
         const rows = await api('/businesses/' + businessID + '/service-sessions', { signal: controller.signal });
         if (controller.signal.aborted) return;
+        // A card restored by the barber is not a new session.
+        for (const row of rows) if (row.review_reason) seen.add(row.session_id);
         const ids = newSessionIDs(seen, rows);
         if (!initialized) {
           ids.forEach(id => seen.add(id));

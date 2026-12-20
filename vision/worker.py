@@ -20,6 +20,7 @@ from .detection import (CLOSE_FACE, DEFAULT_ROI, MODEL_VERSION, FaceEncoder, Per
                         chair_observation, clipped, continues_body_track, face_sizes,
                         validate_roi, without_known_employee)
 from .identity import EmployeeTrack, OccupantIdentity, distance
+from .service_evidence import ServiceEvidence
 from .session import ChairSession, Observation
 
 
@@ -121,6 +122,7 @@ class CameraTask:
         self.close_body = None
         self.current_sizes = {}
         self.selection = None
+        self.service_evidence = ServiceEvidence()
         self.identity = OccupantIdentity()
         self.opening = OccupantIdentity()
         self.returning = None
@@ -181,6 +183,7 @@ class CameraTask:
         self.enrollment = None
 
     def _clear_matching(self):
+        self.service_evidence = ServiceEvidence()
         self.identity = OccupantIdentity()
         self.opening = OccupantIdentity()
         self.match_failed = False
@@ -510,6 +513,10 @@ class CameraTask:
             matched_at, match_failed = self.last_match, self.match_failed
             self._clear_matching()
             self.last_match, self.match_failed = matched_at, match_failed
+        if (state is Observation.OCCUPIED and body is not None and not event and not job
+                and self.machine.armed and self.machine.vacated_at is None):
+            staff_box = self.employee_body if now - self.employee_seen_at <= 1.5 else None
+            self.service_evidence.observe(body, boxes, staff_box)
         # Retain local opening evidence even during a match API outage. Never
         # add faces after the countdown or use this buffer for customer matching.
         if opening_face is not None and (starting or self.machine.event_id):
@@ -555,6 +562,10 @@ class CameraTask:
                 self.pending["match_reason"] = "insufficient_samples"
             else:
                 self.pending["match_reason"] = "no_match"
+            score = self.service_evidence.score((event.ended_at - event.started_at).total_seconds(),
+                                                bool(self.suggestion or self.candidate_ids()))
+            if score is not None:
+                self.pending["service_score"] = score
             if held_parent:
                 self.pending["previous_event_id"] = held_parent
             if self.suggestion is None:

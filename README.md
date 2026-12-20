@@ -101,6 +101,12 @@ vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
 - **Ana ekran → Gün sonu özeti** üzerinden bugün ve dünü karşılaştır. Gelir, tekil müşteri ve yoğun saatler İstanbul saatine göre ziyaret kayıt zamanını kullanır. Süre ortalaması yalnızca onaylanmış kamera oturumlarını kapsar. İptaller dışarıda kalır.
 - **Patron → Müşteriler → kalacak profil → Mükerrer misafirleri kontrol et** yolunu izle. En az üç ayrı yüz örneği çifti uyuşan aynı işletmedeki misafirler listelenir. İki profilin tarihlerini, ziyaret sayılarını ve son hizmetleri kontrol et. Emin olmadığın kayıtları ayrı bırak. Onay geri alınamaz. Ziyaretler yeniden oluşturulmadan taşınır, özel notlar aynı yazarda kalır ve kalacak profilin yüz kaydı korunur. Kapatılan misafirin yüz örnekleri silinir.
 
+### Şüpheli oturumları kontrol etme
+
+**Bekleyen oturumlar → Şüpheli** bölümünde kamera kaydının neden ayrıldığını ve tarihini görebilirsin. Gerçek bir hizmetse **Bekleyenlere taşı** ile normal müşteri seçimine dön. Hizmet verilmediyse **Reddet → Hizmet verilmedi** seçeneğini kullan. Otomatik sınıflandırma ziyaret veya gelir oluşturmaz, kaydı silmez.
+
+Kamera, yüz tanıma ve 25 saniyelik başlangıç kontrolü bittikten sonra hizmet işaretlerini değerlendirir. Tek başına oturan, yüzü kayıtlı olmayan bir müşteri normal akışta kalabilir. 1–4 dakika boyunca çoğunlukla ayakta görünen, eşleşmesi ve belirgin bir yakın etkileşimi olmayan kişiler ayrılabilir. Müşteri moladan dönerse iki hizmet parçası birleştiğinde, aradaki kısa ve zayıf belirtili kayıt ayrıca kontrol edilir. Daha önce gönderilmiş bir bildirim geri alınamaz. Kamera açısı nedeniyle yanlış sınıflandırma mümkündür.
+
 ### Mobil oturum bildirimleri
 
 Test APK’sında bildirim iznini ver. Uygulama açıkken seçili işletmede sana atanan bekleyen oturumlar 10 saniyede bir kontrol edilir. İlk yüklemedeki eski kayıtlar için bildirim gönderilmez. Uygulama arka plandayken oluşan oturumlar geri dönünce kontrol edilir. Bildirime dokununca ilgili oturum açılır.

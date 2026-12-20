@@ -1,3 +1,4 @@
+import { splitSessions } from './session-notices';
 import React, { useContext, useEffect, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { addDays, istanbulDateTime, money, query, time, today } from './api';
@@ -22,7 +23,7 @@ export function Dashboard({ prefix, business, owner, go, message, noticeRevision
   }), dataVersion);
   const visits = useLoad(prefix + '/visits?page_size=3', dataVersion);
   const sessions = useLoad(prefix + '/service-sessions', dataVersion);
-  const pending = sessions.data?.length;
+  const pending = splitSessions(sessions.data).pending.length;
   useAutoRefresh(revenue, statistics, visits, sessions);
 
   useEffect(() => {

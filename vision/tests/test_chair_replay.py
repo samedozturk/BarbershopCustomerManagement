@@ -9,6 +9,7 @@ from vision.camera import Frame
 from vision.delivery import APIError
 from vision.detection import (DEFAULT_ROI, FaceEncoder, chair_observation,
                               continues_body_track)
+from vision.service_evidence import ServiceEvidence
 from vision.session import Observation
 from vision.worker import CameraTask
 
@@ -44,6 +45,46 @@ class ChairReplay(TestCase):
                 self.events.append((task.pending, task.pending_samples))
                 task.pending = task.pending_samples = None
             self.tick += 1
+
+    def test_first_guest_still_starts_and_collects_samples_without_barber(self):
+        self.task.client.request.side_effect = lambda *args, **kwargs: dict(suggested_customer_id=None)
+        self.play(6, [])
+        self.play(25, [NEAR])
+        self.assertIsNone(self.task.machine.event_id)
+        self.play(.5, [NEAR])
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.play(46, [])
+        event, samples = self.events[0]
+        self.assertEqual(event["service_score"], 50)
+        self.assertEqual(event["match_reason"], "no_match")
+        self.assertEqual(len(samples[1]["embeddings"]), 3)
+
+    def test_upright_short_session_keeps_face_matching_and_resets_evidence(self):
+        upright = (.34, .08, .66, .94)
+        self.task.client.request.side_effect = lambda *args, **kwargs: dict(suggested_customer_id=None)
+        self.play(6, [])
+        self.play(90, [upright])
+        self.play(46, [])
+        self.assertEqual(self.events[0][0]["service_score"], 25)
+        self.assertIsNotNone(self.events[0][1])
+        self.task.client.request.side_effect = None
+        self.play(80, [upright], OTHER)
+        self.play(46, [])
+        self.assertGreater(self.events[1][0]["service_score"], 50)
+        self.assertEqual(self.events[1][0]["suggested_customer_id"], 2)
+
+    def test_evidence_requires_repeated_observations_and_rewards_nearby_activity(self):
+        upright = (.34, .08, .66, .94)
+        staff = (.10, .15, .32, .96)
+        evidence = ServiceEvidence()
+        evidence.observe(upright, [upright], None)
+        self.assertIsNone(evidence.score(100, False))
+        for i in range(100):
+            neighbor = (.10 + .03*(i%2), .15, .32 + .03*(i%2), .96)
+            evidence.observe(upright, [upright, neighbor], staff if i < 2 else None)
+        self.assertEqual(evidence.staff, 2)
+        self.assertGreater(evidence.moving, 3)
+        self.assertGreater(evidence.score(100, False), 50)
 
     def test_waiting_person_stays_before_during_and_after_service(self):
         self.play(40, [FAR, STANDING], OTHER)

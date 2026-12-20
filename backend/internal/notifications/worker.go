@@ -85,7 +85,7 @@ func deliverNext(ctx context.Context, db *database.DB, expo expoClient) (bool, e
           AND ((o.session_id IS NULL AND m.role = 'owner') OR EXISTS (
               SELECT 1 FROM service_sessions s WHERE s.business_id=o.business_id AND s.id=o.session_id
                 AND s.assigned_membership_id=m.id AND (o.receipt_id IS NOT NULL OR (
-                  s.status='pending' AND (s.return_hold_until IS NULL OR s.return_hold_until<=now())
+                  s.status='pending' AND s.review_reason IS NULL AND (s.return_hold_until IS NULL OR s.return_hold_until<=now())
                   AND (NOT s.awaits_next OR s.created_at <= now()-interval '24 hours')
                   AND NOT EXISTS (SELECT 1 FROM service_sessions child
                     WHERE child.business_id=s.business_id AND child.previous_event_id=s.event_id)

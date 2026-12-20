@@ -170,20 +170,24 @@ func (h handler) match(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busine
 
 func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, business int64, _ member) (result, error) {
 	var input struct {
-		Event       string    `json:"event_id"`
-		Key         string    `json:"camera_key"`
-		Assignment  string    `json:"assignment_id"`
-		Start       time.Time `json:"started_at"`
-		End         time.Time `json:"ended_at"`
-		Suggested   *int64    `json:"suggested_customer_id"`
-		Candidates  []int64   `json:"candidate_customer_ids,omitempty"`
-		Previous    string    `json:"previous_event_id,omitempty"`
-		AwaitsNext  bool      `json:"awaits_next,omitempty"`
-		MatchReason string    `json:"match_reason,omitempty"`
+		Event        string    `json:"event_id"`
+		Key          string    `json:"camera_key"`
+		Assignment   string    `json:"assignment_id"`
+		Start        time.Time `json:"started_at"`
+		End          time.Time `json:"ended_at"`
+		Suggested    *int64    `json:"suggested_customer_id"`
+		Candidates   []int64   `json:"candidate_customer_ids,omitempty"`
+		Previous     string    `json:"previous_event_id,omitempty"`
+		AwaitsNext   bool      `json:"awaits_next,omitempty"`
+		MatchReason  string    `json:"match_reason,omitempty"`
+		ServiceScore *int      `json:"service_score,omitempty"`
 	}
 	if decode(w, r, &input) != nil || !uuidPattern.MatchString(input.Event) ||
 		!uuidPattern.MatchString(input.Assignment) || input.Start.IsZero() || !input.Start.Before(input.End) ||
 		input.End.After(time.Now().Add(5*time.Second)) || (input.Suggested != nil && *input.Suggested <= 0) {
+		return result{}, badInput
+	}
+	if input.ServiceScore != nil && (*input.ServiceScore < 0 || *input.ServiceScore > 100) {
 		return result{}, badInput
 	}
 	if input.Previous != "" && (!uuidPattern.MatchString(input.Previous) || input.Previous == input.Event) {
@@ -248,10 +252,18 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 	if err != nil {
 		return result{}, err
 	}
+	// Never hide a short demo, recognized customer or linked return.
+	reason := ""
+	duration := input.End.Sub(input.Start)
+	if input.ServiceScore != nil && *input.ServiceScore <= 25 && input.Previous == "" &&
+		duration >= time.Minute && duration <= 4*time.Minute && observedSuggestion == nil &&
+		len(input.Candidates) == 0 && (input.MatchReason == "no_match" || input.MatchReason == "insufficient_samples") {
+		reason = "standing"
+	}
 	var sessionID int64
-	err = tx.QueryRow(ctx, `INSERT INTO service_sessions(business_id,assigned_membership_id,started_at,ended_at,suggested_customer_id,event_id,source_assignment_id,event_hash,match_reason)
-		VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,'')) ON CONFLICT(business_id,event_id) DO NOTHING RETURNING id`,
-		business, a.Membership.ID, input.Start, input.End, input.Suggested, input.Event, input.Assignment, digest, input.MatchReason).Scan(&sessionID)
+	err = tx.QueryRow(ctx, `INSERT INTO service_sessions(business_id,assigned_membership_id,started_at,ended_at,suggested_customer_id,event_id,source_assignment_id,event_hash,match_reason,service_score,review_reason)
+		VALUES($1,$2,$3,$4,$5,$6,$7,$8,NULLIF($9,''),$10,NULLIF($11,'')) ON CONFLICT(business_id,event_id) DO NOTHING RETURNING id`,
+		business, a.Membership.ID, input.Start, input.End, input.Suggested, input.Event, input.Assignment, digest, input.MatchReason, input.ServiceScore, reason).Scan(&sessionID)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return existing()
 	}
@@ -271,17 +283,29 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 			return result{}, err
 		}
 	}
+	notifyID := sessionID
 	if parentID != 0 {
+		var previouslyFlagged bool
+		if err := tx.QueryRow(ctx, `SELECT review_reason IS NOT NULL FROM service_sessions WHERE business_id=$1 AND id=$2`,
+			business, parentID).Scan(&previouslyFlagged); err != nil {
+			return result{}, err
+		}
 		if err := mergeVerifiedReturn(ctx, tx, business, parentID, sessionID, input.End); err != nil {
 			return result{}, err
 		}
+		if !previouslyFlagged {
+			return result{201, map[string]int64{"session_id": sessionID}}, nil
+		}
+		notifyID = parentID
+	}
+	if reason != "" {
 		return result{201, map[string]int64{"session_id": sessionID}}, nil
 	}
 	if _, err := tx.Exec(ctx, `INSERT INTO push_outbox (business_id, session_id, membership_id, token)
         SELECT $1,$2,m.id,t.token
         FROM business_memberships m JOIN push_tokens t ON t.user_id=m.user_id
         WHERE m.business_id=$1 AND m.id=$3 AND m.removed_at IS NULL
-        ON CONFLICT DO NOTHING`, business, sessionID, a.Membership.ID); err != nil {
+        ON CONFLICT DO NOTHING`, business, notifyID, a.Membership.ID); err != nil {
 		return result{}, err
 	}
 	return result{201, map[string]int64{"session_id": sessionID}}, nil

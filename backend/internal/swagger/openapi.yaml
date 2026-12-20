@@ -1119,6 +1119,27 @@ paths:
         '400': { $ref: '#/components/responses/BadRequest' }
         '404': { description: İncelenebilir oturum bulunamadı }
         '409': { description: Oturum sınırı daha önce sonuçlandı }
+  /api/businesses/{businessID}/service-sessions/{sessionID}/restore:
+    parameters:
+      - name: businessID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+      - name: sessionID
+        in: path
+        required: true
+        schema: { type: integer, format: int64 }
+    post:
+      tags: [Service sessions]
+      summary: Şüpheli oturumu normal onay listesine taşır
+      security: [{ bearerAuth: [] }]
+      parameters:
+        - { name: session_revision, in: query, required: true, schema: { type: integer, minimum: 0 } }
+      responses:
+        '204': { description: Kayıt bekleyen listeye taşındı }
+        '400': { description: Geçersiz kimlik veya sürüm }
+        '401': { description: Giriş gerekli }
+        '409': { description: Oturum bu kullanıcı için taşınabilir durumda değil }
   /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss:
     parameters:
       - name: businessID
@@ -1733,6 +1754,8 @@ components:
     ServiceSession:
       type: object
       properties:
+        service_score: { type: integer, minimum: 0, maximum: 100, description: Hizmet belirtilerini sıralama puanı }
+        review_reason: { type: string, enum: [standing, break], description: Şüpheli oturumun ayrılma nedeni }
         session_id: { type: integer, format: int64 }
         suggested_customer_id: { type: integer, format: int64, nullable: true }
         suggested_customer_name: { type: string, nullable: true }

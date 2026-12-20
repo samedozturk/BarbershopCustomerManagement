@@ -31,3 +31,10 @@
 - Worker aynı atamanın en fazla 20 geçmiş aralığını bellekte karşılaştırır. Dönüş başlangıcı önceki bitişten en fazla 900 saniye sonra olabilir. İlk 25 saniyede yeterli yüz yoksa aktif izde karşılaştırma sürer. Birden fazla uyumlu kişi, farklı açılış yüzü veya belirsiz ara oturum varsa kayıtlar ayrı kalır.
 - İlk kilit isteğinde son doğrulama zamanı ve farklı kişilere ait olduğu doğrulanan ara olay kimlikleri özel socket üzerinden gönderilir. Geç doğrulamada API güncel bir ölçüm ister. Bekleyen ara kayıtlar açıkça belirtilmelidir. Araya onaylanmış hizmet girmesi veya zaman çakışması birleşmeyi engeller. Kilit alırken ve olay tesliminde kontrol tekrarlanır.
 - Aradaki kaydı silme veya hizmet sayma kararını kamera vermez. Onay veya ret ilgili berbere aittir. Günlük ortalama, ilk hizmet aralığının süresi ile birleştirilen parçaların sürelerinin toplamını kullanır.
+
+## Hizmet belirtilerine göre inceleme
+
+- Puan yalnızca tamamlanmış kamera kaydının listeleneceği yeri etkiler. Yüz eşiği, çalışan kontrolü, 25 saniyelik başlangıç ve 45 saniyelik bitiş süreleri değişmez. Puan olasılık değildir. 12 kareden veya saniyede ortalama yarım gözlemden az veri varsa puan üretilmez.
+- Başlangıç 50 puandır. Ölçümlerin en az %80’inde uzun ve dar gövde kutusu ayakta durma işareti olarak 25 puan düşürür. Dört dakikayı aşan süre 25, müşteri önerisi veya adaylar 35 puan ekler. Yakında tekrarlanan çalışan gözlemi veya hareket 35, yalnız tekrarlanan yakınlık 30 puan ekler. Bu son iki katkı birlikte uygulanmaz. Üst sınır 100'dür.
+- İlk teslimde yalnız 60–240 saniyelik, en fazla 25 puanlı, adaysız, bağlantısız ve eşleştirme hatası olmayan kayıtlar ayakta durma gerekçesiyle ayrılır. Bunlar normal bildirim ve eşleşmemiş müşteri sayısına dahil edilmez. Birleşme anında doğrulanan aradaki bağımsız, henüz incelenmemiş, adaysız ve en fazla dört dakikalık kayıtlarda sınır 50 puandır.
+- Kayıt beklemede kalır. Geri taşıma işlemi üye, işletme, durum, dönüş kilidi ve sürüm denetimiyle yapılır. Sürüm artar. Geri taşınan kaydı otomatik olarak tekrar ayırma. Yüz örnekleri için mevcut saklama süresi değişmez.

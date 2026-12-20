@@ -153,6 +153,7 @@ func newMux(ctx context.Context, db *database.DB, secret string, sendResetMail f
 	mux.Handle("DELETE /api/businesses/{businessID}/visits/{visitID}", authHandler.RequireAuth(visitHandler.ChangeVisit()))
 	mux.Handle("GET /api/businesses/{businessID}/service-sessions", authHandler.RequireAuth(visitHandler.ListSessions()))
 	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm", authHandler.RequireAuth(visitHandler.ConfirmSession()))
+	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/restore", authHandler.RequireAuth(visitHandler.RestoreSession()))
 	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss", authHandler.RequireAuth(visitHandler.DismissSession()))
 	mux.Handle("POST /api/businesses/{businessID}/service-sessions/{sessionID}/resolve-boundary", authHandler.RequireAuth(visitHandler.ResolveBoundary()))
 	// AI entegrasyonu: müşteri vektör adayı arama ve tamamlanan oturumu onaya sunma.

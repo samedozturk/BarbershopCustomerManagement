@@ -110,3 +110,37 @@ func (r repository) resolveBoundary(ctx context.Context, business, user, id int6
 	}
 	return nil
 }
+
+// RestoreSession moves a flagged, still pending card to the ordinary inbox.
+// It cannot reopen dismissed services or confirm a customer on the user's behalf.
+func (h *Handler) RestoreSession() http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		business, user, ok := requestIDs(w, r)
+		if !ok {
+			return
+		}
+		id, err := strconv.ParseInt(r.PathValue("sessionID"), 10, 64)
+		revision, parseErr := strconv.Atoi(r.URL.Query().Get("session_revision"))
+		if err != nil || id < 1 || parseErr != nil || revision < 0 {
+			writeError(w, 400, "invalid session or revision")
+			return
+		}
+		err = h.service.repo.db.QueryRow(r.Context(), `UPDATE service_sessions ss
+			SET review_reason=NULL, revision=ss.revision+1
+			FROM business_memberships m
+			WHERE ss.business_id=$1 AND ss.id=$2 AND m.business_id=$1 AND m.user_id=$3
+			AND m.removed_at IS NULL AND m.id=ss.assigned_membership_id
+			AND ss.status='pending' AND ss.review_reason IS NOT NULL AND ss.revision=$4
+			AND NOT (`+boundaryBlockedSQL+`) RETURNING ss.id`, business, id, user, revision).Scan(&id)
+		if errors.Is(err, pgx.ErrNoRows) {
+			writeError(w, 409, "session unavailable")
+			return
+		}
+		if err != nil {
+			slog.ErrorContext(r.Context(), "session restore failed", "error", err)
+			writeError(w, 500, "could not restore session")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	})
+}

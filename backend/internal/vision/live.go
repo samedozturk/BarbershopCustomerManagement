@@ -144,7 +144,7 @@ func (h handler) chairStatus(w http.ResponseWriter, r *http.Request, tx pgx.Tx, 
 	}
 	var reviewed, falseDetections, suggested, corrected, unmatched int
 	err = tx.QueryRow(r.Context(), `SELECT (SELECT count(*) FROM service_sessions ss WHERE ss.business_id=$1 AND ss.assigned_membership_id=$3
-          AND ss.status='pending' AND ss.event_id IS NOT NULL AND ss.suggested_customer_id IS NULL
+          AND ss.status='pending' AND ss.review_reason IS NULL AND ss.event_id IS NOT NULL AND ss.suggested_customer_id IS NULL
           AND ss.match_reason IN ('no_match','insufficient_samples','match_unavailable')
           AND (ss.return_hold_until IS NULL OR ss.return_hold_until<=now())
           AND ss.previous_event_id IS NULL AND (NOT ss.awaits_next OR ss.created_at<=now()-interval '24 hours')

@@ -45,7 +45,22 @@ func lockReturnParent(ctx context.Context, tx pgx.Tx, business, memberID int64, 
 }
 
 func mergeVerifiedReturn(ctx context.Context, tx pgx.Tx, business, parent, child int64, end time.Time) error {
-	if _, err := tx.Exec(ctx, `UPDATE service_sessions p SET ended_at=$4, original_ended_at=COALESCE(p.original_ended_at,p.ended_at), revision=p.revision+1,
+	// Only reclassify unreviewed short intervals inside a verified break.
+	// A restored card has a new revision and cannot be moved back by automation.
+	if _, err := tx.Exec(ctx, `UPDATE service_sessions gap SET review_reason='break', revision=gap.revision+1
+		FROM service_sessions p, service_sessions c
+		WHERE p.business_id=$1 AND p.id=$2 AND c.business_id=$1 AND c.id=$3
+		AND gap.business_id=$1 AND gap.source_assignment_id=p.source_assignment_id
+		AND gap.assigned_membership_id=p.assigned_membership_id
+		AND gap.started_at>=p.ended_at AND gap.ended_at<=c.started_at
+		AND gap.status='pending' AND gap.revision=0 AND gap.review_reason IS NULL
+		AND gap.service_score<=50 AND gap.ended_at-gap.started_at<=interval '4 minutes'
+		AND gap.suggested_customer_id IS NULL AND gap.match_reason IN ('no_match','insufficient_samples')
+		AND NOT EXISTS (SELECT 1 FROM service_session_candidates sc WHERE sc.business_id=$1 AND sc.session_id=gap.id)`,
+		business, parent, child); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `UPDATE service_sessions p SET review_reason=NULL, ended_at=$4, original_ended_at=COALESCE(p.original_ended_at,p.ended_at), revision=p.revision+1,
 		suggested_customer_id=COALESCE(p.suggested_customer_id,c.suggested_customer_id),
 		match_reason=CASE WHEN COALESCE(p.suggested_customer_id,c.suggested_customer_id) IS NOT NULL THEN 'strong'
 			ELSE COALESCE(c.match_reason,p.match_reason) END,

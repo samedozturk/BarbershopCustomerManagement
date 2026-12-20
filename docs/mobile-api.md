@@ -48,7 +48,8 @@ Aşağıdaki liste Expo mobil istemcisinin backend ile entegrasyonunu gösterir.
 | [x] | `PATCH /api/businesses/{businessID}/visits/{visitID}` | Ziyaretin `customer_id`, `visited_at` veya `service_ids` alanlarını düzelt. Sahip tüm kayıtları, çalışan kendi kaydını değiştirebilir. |
 | [x] | `DELETE /api/businesses/{businessID}/visits/{visitID}` | Sahip veya kaydı giren çalışan ziyareti iptal eder. Başarılı iptalden sonra geçmişi ve özeti yenile. |
 | [ ] | `PUT /api/businesses/{businessID}/visits/{visitID}/return-rating` | Yalnızca API. Değerlendirme alanı başka bir akış için ayrıldı. Ziyareti kaydeden üye isteğe bağlı `likelihood` olarak `low`, `medium`, `high` veya `unsure` gönderebilir. |
-| [x] | `GET /api/businesses/{businessID}/service-sessions` | Giriş yapan üyeye atanmış ve onay bekleyen hizmet oturumları. |
+| [x] | `GET /api/businesses/{businessID}/service-sessions` | Giriş yapan üyeye atanmış ve onay bekleyen hizmet oturumları. İsteğe bağlı `service_score` 0–100 aralığındadır. `review_reason` alanı `standing` veya `break` ise kart Şüpheli listesine gider. |
+| [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/restore?session_revision={revision}` | Atanmış aktif üye şüpheli kaydı normal listeye taşır. 204 sonrası listeyi yenile. Sürüm değişmişse veya işlem yapılamıyorsa 409 döner. |
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/confirm` | Atanmış üye müşteriyi ve hizmetleri seçer. Ziyaret ve gelir aynı üyeye yazılır. |
 | [x] | `POST /api/businesses/{businessID}/service-sessions/{sessionID}/dismiss` | Atanmış üye yanlış oturumu reddeder. Başarıda oturumu listeden çıkar. |
 
