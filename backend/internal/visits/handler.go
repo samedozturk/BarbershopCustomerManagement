@@ -204,7 +204,12 @@ func (h *Handler) ListSessions() http.Handler {
 		if !ok {
 			return
 		}
-		items, err := h.service.listSessions(r.Context(), businessID, userID)
+		archive := r.URL.Query().Get("archived")
+		if archive != "" && archive != "true" && archive != "false" {
+			writeError(w, 400, "invalid archive filter")
+			return
+		}
+		items, err := h.service.listSessions(r.Context(), businessID, userID, archive == "true")
 		if errors.Is(err, errNotMember) {
 			writeError(w, http.StatusNotFound, "business not found or membership required")
 			return

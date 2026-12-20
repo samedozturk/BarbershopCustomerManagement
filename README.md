@@ -105,7 +105,11 @@ vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
 
 **Bekleyen oturumlar → Şüpheli** bölümünde kamera kaydının neden ayrıldığını ve tarihini görebilirsin. Gerçek bir hizmetse **Bekleyenlere taşı** ile normal müşteri seçimine dön. Hizmet verilmediyse **Reddet → Hizmet verilmedi** seçeneğini kullan. Otomatik sınıflandırma ziyaret veya gelir oluşturmaz, kaydı silmez.
 
-Kamera, yüz tanıma ve 25 saniyelik başlangıç kontrolü bittikten sonra hizmet işaretlerini değerlendirir. Tek başına oturan, yüzü kayıtlı olmayan bir müşteri normal akışta kalabilir. 1–4 dakika boyunca çoğunlukla ayakta görünen, eşleşmesi ve belirgin bir yakın etkileşimi olmayan kişiler ayrılabilir. Müşteri moladan dönerse iki hizmet parçası birleştiğinde, aradaki kısa ve zayıf belirtili kayıt ayrıca kontrol edilir. Daha önce gönderilmiş bir bildirim geri alınamaz. Kamera açısı nedeniyle yanlış sınıflandırma mümkündür.
+Kamera, yüz tanıma ve 25 saniyelik başlangıç kontrolü bittikten sonra hizmet işaretlerini değerlendirir. Tek başına oturan, yüzü kayıtlı olmayan bir müşteri normal akışta kalabilir. En az 1 dakika ve 5 dakikadan kısa süre boyunca çoğunlukla ayakta görünen, eşleşmesi ve belirgin bir yakın etkileşimi olmayan kişiler ayrılabilir. Müşteri moladan dönerse iki hizmet parçası birleştiğinde, aradaki kısa ve zayıf belirtili kayıt ayrıca kontrol edilir. Daha önce gönderilmiş bir bildirim geri alınamaz. Kamera açısı nedeniyle yanlış sınıflandırma mümkündür.
+
+5 dakikadan kısa şüpheli oturumlar bitişten 15 dakika sonra **Arşiv** sekmesine geçer. Buradan gerçek kayıtları geri taşıyabilirsin. Normal onay bekleyen kısa hizmetler ve sunum denemeleri bu kuraldan etkilenmez.
+
+**Şüpheli** veya **Arşiv** sekmesinde **Toplu reddet** düğmesine dokun. En fazla 100 kayıt seçip onayla. Seçilen kayıtlar hizmet verilmedi olarak işaretlenir. Bu işlem geri alınamaz.
 
 ### Mobil oturum bildirimleri
 

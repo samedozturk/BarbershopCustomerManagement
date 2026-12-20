@@ -14,3 +14,10 @@ export function splitSessions(rows = []) {
   for (const row of rows) (row.review_reason ? review : pending).push(row);
   return { pending, review };
 }
+
+export const reviewKey = row => row.session_id + ':' + row.session_revision;
+
+export function dismissalSelection(rows, keys) {
+  return rows.filter(row => row.review_reason && keys.includes(reviewKey(row)))
+    .slice(0, 100).map(({ session_id, session_revision }) => ({ session_id, session_revision }));
+}

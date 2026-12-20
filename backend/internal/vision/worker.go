@@ -256,7 +256,7 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 	reason := ""
 	duration := input.End.Sub(input.Start)
 	if input.ServiceScore != nil && *input.ServiceScore <= 25 && input.Previous == "" &&
-		duration >= time.Minute && duration <= 4*time.Minute && observedSuggestion == nil &&
+		duration >= time.Minute && duration < 5*time.Minute && observedSuggestion == nil &&
 		len(input.Candidates) == 0 && (input.MatchReason == "no_match" || input.MatchReason == "insufficient_samples") {
 		reason = "standing"
 	}

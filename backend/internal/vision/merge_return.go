@@ -54,7 +54,7 @@ func mergeVerifiedReturn(ctx context.Context, tx pgx.Tx, business, parent, child
 		AND gap.assigned_membership_id=p.assigned_membership_id
 		AND gap.started_at>=p.ended_at AND gap.ended_at<=c.started_at
 		AND gap.status='pending' AND gap.revision=0 AND gap.review_reason IS NULL
-		AND gap.service_score<=50 AND gap.ended_at-gap.started_at<=interval '4 minutes'
+		AND gap.service_score<=50 AND gap.ended_at-gap.started_at<interval '5 minutes'
 		AND gap.suggested_customer_id IS NULL AND gap.match_reason IN ('no_match','insufficient_samples')
 		AND NOT EXISTS (SELECT 1 FROM service_session_candidates sc WHERE sc.business_id=$1 AND sc.session_id=gap.id)`,
 		business, parent, child); err != nil {

@@ -555,6 +555,45 @@ func TestCameraWorkerFlow(t *testing.T) {
 			call("POST", fmt.Sprintf("%s/service-sessions/%v/dismiss", prefix, sid), clerk, "", 204)
 		}
 	})
+	t.Run("short review archive and atomic dismissal", func(t *testing.T) {
+		base := prefix + "/service-sessions"
+		var ids []any
+		for i, seconds := range []int{299, 180, 100, 300} {
+			id := fmt.Sprintf("af673082-63e2-4784-8cef-fe6fd546353%d", i)
+			body := makeEvent(id, at(-1500-seconds), at(-1500), `,"service_score":25,"match_reason":"no_match"`)
+			ids = append(ids, worker("POST", "/v1/sessions", body, 201)["session_id"])
+		}
+		archived := func(token string) int {
+			return len(call("GET", base+"?archived=true", token, "", 200)["items"].([]map[string]any))
+		}
+		if archived(clerk) != 3 || archived(owner) != 0 {
+			t.Fatal("wrong archive scope or duration")
+		}
+		for _, row := range call("GET", base, clerk, "", 200)["items"].([]map[string]any) {
+			if row["session_id"] == ids[0] {
+				t.Fatal("archived card visible in active list")
+			}
+		}
+		path := base + "/dismiss-batch"
+		payload := func(a, b any, rev int) string {
+			return fmt.Sprintf(`{"sessions":[{"session_id":%v,"session_revision":0},{"session_id":%v,"session_revision":%d}]}`, a, b, rev)
+		}
+		call("POST", path, clerk, payload(ids[0], ids[0], 0), 400)
+		call("POST", path, owner, payload(ids[0], ids[1], 0), 409)
+		call("POST", path, clerk, payload(ids[0], ids[1], 1), 409)
+		call("POST", path, clerk, payload(ids[0], ids[3], 0), 409)
+		if archived(clerk) != 3 {
+			t.Fatal("partial batch dismissal")
+		}
+		call("POST", fmt.Sprintf("%s/%v/restore?session_revision=0", base, ids[2]), clerk, "", 204)
+		call("POST", path, clerk, payload(ids[0], ids[1], 0), 204)
+		if archived(clerk) != 0 {
+			t.Fatal("archive not cleared")
+		}
+		call("POST", path, clerk, payload(ids[0], ids[1], 0), 409)
+		call("POST", fmt.Sprintf("%s/%v/dismiss?session_revision=1", base, ids[2]), clerk, "", 204)
+		call("POST", fmt.Sprintf("%s/%v/dismiss", base, ids[3]), clerk, "", 204)
+	})
 	diagnosticID := worker("POST", "/v1/sessions", diagnostic, 201)["session_id"]
 	worker("POST", "/v1/sessions", diagnostic, 200)
 	worker("POST", "/v1/sessions", strings.Replace(diagnostic, "match_unavailable", "no_match", 1), 409)

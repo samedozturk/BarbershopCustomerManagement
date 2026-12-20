@@ -296,7 +296,7 @@ func insertVisitServices(ctx context.Context, tx pgx.Tx, businessID, visitID int
 	return nil
 }
 
-func (r repository) listSessions(ctx context.Context, businessID, userID int64) ([]sessionItem, error) {
+func (r repository) listSessions(ctx context.Context, businessID, userID int64, archived bool) ([]sessionItem, error) {
 	var member bool
 	if err := r.db.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM business_memberships WHERE business_id = $1 AND user_id = $2 AND removed_at IS NULL)`, businessID, userID).Scan(&member); err != nil {
 		return nil, err
@@ -328,7 +328,9 @@ func (r repository) listSessions(ctx context.Context, businessID, userID int64) 
                     AND v.employee_membership_id=assigned.id AND v.cancelled_at IS NULL))))
         JOIN business_memberships m ON m.business_id = ss.business_id AND m.id = ss.assigned_membership_id
 		WHERE ss.business_id = $1 AND ss.status = 'pending' AND (ss.return_hold_until IS NULL OR ss.return_hold_until<=now()) AND m.user_id = $2 AND m.removed_at IS NULL
-		ORDER BY ss.created_at, ss.id`, businessID, userID)
+		AND (ss.review_reason IS NOT NULL AND ss.ended_at-ss.started_at < interval '5 minutes'
+             AND ss.ended_at <= now()-interval '15 minutes' AND NOT (`+boundaryBlockedSQL+`)) = $3::boolean
+		ORDER BY CASE WHEN $3 THEN ss.created_at END DESC, ss.created_at, ss.id`, businessID, userID, archived)
 	if err != nil {
 		return nil, err
 	}

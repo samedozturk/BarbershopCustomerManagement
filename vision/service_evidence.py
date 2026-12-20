@@ -41,7 +41,7 @@ class ServiceEvidence:
         score = 50
         if self.upright >= .8 * self.frames:
             score -= 25
-        if seconds > 240:
+        if seconds >= 300:
             score += 25
         if recognized:
             score += 35

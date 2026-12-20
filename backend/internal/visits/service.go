@@ -17,11 +17,11 @@ var (
 
 type service struct{ repo repository }
 
-func (s service) listSessions(ctx context.Context, businessID, userID int64) ([]sessionItem, error) {
+func (s service) listSessions(ctx context.Context, businessID, userID int64, archived bool) ([]sessionItem, error) {
 	if businessID < 1 || userID < 1 {
 		return nil, errNotMember
 	}
-	return s.repo.listSessions(ctx, businessID, userID)
+	return s.repo.listSessions(ctx, businessID, userID, archived)
 }
 
 func (s service) listVisits(ctx context.Context, businessID, userID int64, customerID *int64, page, pageSize int64, bounds visitDateBounds) (visitHistoryPage, error) {
