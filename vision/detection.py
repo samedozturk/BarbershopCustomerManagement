@@ -199,13 +199,15 @@ class FaceEncoder:
                     break
         if len(candidates) != 1:
             return None, "ambiguous_face" if len(candidates) else "no_face"
-        face = candidates[0]
+        return self.encode_detected(bgr, candidates[0], detailed=body is None)
+
+    def encode_detected(self, bgr, face, *, detailed=False):
         if face[2] < 80:
             return None, "low_quality"
         aligned = self.encoder.alignCrop(bgr, face)
         gray = cv2.cvtColor(aligned, cv2.COLOR_BGR2GRAY)
         sharpness = cv2.Laplacian(gray, cv2.CV_64F).var()
-        if body is None:
+        if detailed:
             if not 40 <= gray.mean() <= 215:
                 return None, "poor_light"
             if sharpness < 60:

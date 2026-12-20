@@ -197,6 +197,10 @@ func TestCameraWorkerFlow(t *testing.T) {
 	}
 	key := assignment["camera_key"]
 	match := worker("POST", "/v1/match", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 200)
+	preview := worker("POST", "/v1/match?employee_only=1", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 200)
+	if len(preview) != 1 || preview["employee_match"] != false {
+		t.Fatal("employee-only check must not return customer matches")
+	}
 	details := worker("POST", "/v1/match?panel=1", fmt.Sprintf(`{"camera_key":%q,%s}`, key, faceBody), 200)
 	if details["name"] != "Camera fixture" || details["distance"] != float64(0) || match["name"] != nil {
 		t.Fatal("invalid match details")
@@ -826,6 +830,9 @@ func TestCameraWorkerFlow(t *testing.T) {
 	}
 	if call("GET", statusPath, clerk, "", 200)["status"] != "ready" {
 		t.Fatal("failed renewal invalidated the old profile")
+	}
+	if staff := worker("POST", "/v1/match?employee_only=1", staffMatch, 200); len(staff) != 1 || staff["employee_match"] != true {
+		t.Fatal("preview should identify staff without looking up customers")
 	}
 	result := worker("POST", "/v1/match", staffMatch, 200)
 	if result["employee_match"] != true || result["suggested_customer_id"] != nil || len(result["candidates"].([]any)) != 0 {

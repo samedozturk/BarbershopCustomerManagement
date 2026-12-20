@@ -14,6 +14,7 @@ import numpy as np
 
 from .camera import TIMEOUT
 from .install_models import verified_model
+from .preview_staff import PreviewStaff
 from .preview_tracks import FaceTracks, face_roles
 from .session import ARM_SECONDS, END_SECONDS, START_SECONDS, Observation
 
@@ -38,8 +39,10 @@ def timers(machine, state, at):
 
 class Preview:
     """Draw diagnostics without using or changing recognition candidates."""
-    def __init__(self):
+    def __init__(self, client=None):
         self.lock = Lock()
+        self.staff = PreviewStaff(client) if client else None
+        self.staff_labels = {}
         self.detector = None
         self.failed = False
         self.source = None
@@ -47,7 +50,7 @@ class Preview:
         self.checked = float("-inf")
         self.tracker = FaceTracks()
 
-    def render(self, key, frame, body, roles, metadata):
+    def render(self, key, frame, body, roles, metadata, camera=None):
         rgb = np.asarray(frame.image)
         h, w = rgb.shape[:2]
         scale = min(1, 960 / max(w, h))
@@ -62,6 +65,7 @@ class Preview:
                     self.tracker = FaceTracks()
                 self.source, self.checked = source, frame.received_monotonic
                 self.faces = []
+                self.staff_labels = {}
                 try:
                     if self.detector is None:
                         self.detector = cv2.FaceDetectorYN.create(verified_model("yunet.onnx"), "", (320, 320), 0.75)
@@ -72,16 +76,27 @@ class Preview:
                     boxes = [] if faces is None else np.rint(faces[:, :4] / ratio).astype(int).tolist()
                     self.faces = self.tracker.update([tuple(box) for box in boxes], self.checked)
                     self.failed = False
+                    if self.staff and camera:
+                        landmarks = {}
+                        if faces is not None:
+                            for box, face in zip(boxes, faces):
+                                scaled = face.astype(np.float32)
+                                scaled[:14] /= ratio
+                                landmarks[tuple(box)] = scaled
+                        selected = face_roles(self.faces, canvas.shape, roles)
+                        self.staff_labels = self.staff.update(
+                            source, camera, self.checked, self.faces, selected, landmarks, canvas)
                 except (cv2.error, OSError, ValueError):
                     if not self.failed:
                         logging.warning("preview_face_unavailable")
                     self.failed = True
                     self.detector = None
             faces = self.faces
+            labels = self.staff_labels.copy()
         if body:
             x, y, r, b = body
             cv2.rectangle(canvas, (round(x*w), round(y*h)), (round(r*w), round(b*h)), (160, 233, 40), 2)
-        labels = face_roles(faces, canvas.shape, roles)
+        labels.update(face_roles(faces, canvas.shape, roles))
         for track in faces:
             x, y, width, height = track.box
             color = tuple(bytes.fromhex(track.color[1:])[::-1])
@@ -100,12 +115,12 @@ class Preview:
 
 
 class Panel:
-    def __init__(self):
+    def __init__(self, client=None):
         self.lock = Lock()
         self.entries = {}
         self.selected = None
         self.until = 0
-        self.preview = Preview()
+        self.preview = Preview(client)
         self.error = None
 
     def unavailable(self, clear):
@@ -233,7 +248,7 @@ class Panel:
                 return number, None
             body = row["body"] if frame.received_monotonic - row.get("last", 0) < 1 else None
             roles = row.get("roles", {}) if body is not None else {}
-        return number, self.preview.render(key, frame, body, roles, metadata if metadata is not None else [])
+        return number, self.preview.render(key, frame, body, roles, metadata if metadata is not None else [], row["key"])
 
 
 def serve(panel, port=8765):

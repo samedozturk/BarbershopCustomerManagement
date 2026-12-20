@@ -41,3 +41,7 @@
 - Kayıt beklemede kalır. Geri taşıma işlemi üye, işletme, durum, dönüş kilidi ve sürüm denetimiyle yapılır. Sürüm artar. Geri taşınan kaydı otomatik olarak tekrar ayırma. Yüz örnekleri için mevcut saklama süresi değişmez.
 - Beş dakikadan kısa şüpheli oturumları, bitişten 15 dakika sonra normal sorgudan çıkar. Arşiv sorgusu aynı üyelik ve dönüş kilidi denetimini uygular. Arşivleme bir liste filtresidir. Kamera olayı kimliğini ve dönüş ilişkilerini korur, biyometrik örneklerin ömrünü uzatmaz.
 - Toplu ret en fazla 100 seçili şüpheli oturumu tek işlemde sonlandırır. Sürüm, kilit veya üyelik uyuşmazlığında tamamını geri al. Otomatik arşivleme kamera hatası istatistiğine girmez, berberin hizmet verilmedi kararı girer.
+
+## Kamera testi panelinde çalışanlar
+
+Panel açıkken önizlemede diğer yüzler için ayrı bir iş parçacığı yalnızca çalışan eşleşmesi ister. Aynı yüze en erken iki saniye sonra tekrar bakar. İki olumlu sonuçtan sonra çalışan etiketi gösterilir ve kontrol aralığı altı saniyeye çıkar. Takip kaybolunca etiket temizlenir. Bu sonuçlar koltuk seçimine, müşteri önerisine veya oturum kararlarına aktarılmaz.

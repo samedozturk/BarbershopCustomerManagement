@@ -130,6 +130,9 @@ func (h handler) match(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busine
 	if err != nil {
 		return result{}, err
 	}
+	if r.URL.Query().Get("employee_only") == "1" {
+		return result{200, map[string]bool{"employee_match": employee}}, nil
+	}
 	if employee {
 		return result{200, map[string]any{"employee_match": true, "suggested_customer_id": nil, "candidates": []any{}}}, nil
 	}

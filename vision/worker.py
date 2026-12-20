@@ -765,7 +765,7 @@ def run(client, outbox, roi_path, stop):
     if os.getenv("VISION_PANEL") == "1":
         from .panel import Panel, serve
         try:
-            panel = Panel()
+            panel = Panel(client)
             server = serve(panel)
             logging.info("vision_panel http://127.0.0.1:8765")
         except OSError:
@@ -836,6 +836,7 @@ def run(client, outbox, roi_path, stop):
         if server:
             server.shutdown()
             server.server_close()
+            panel.preview.staff.close()
 
 
 def deliver_events(client, outbox, stop, panel=None):
