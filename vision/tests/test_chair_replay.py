@@ -6,6 +6,7 @@ from unittest.mock import Mock, patch
 from PIL import Image
 
 from vision.camera import Frame
+from vision.delivery import APIError
 from vision.detection import (DEFAULT_ROI, FaceEncoder, chair_observation,
                               continues_body_track)
 from vision.session import Observation
@@ -104,6 +105,58 @@ class ChairReplay(TestCase):
         self.play(6, [])
         self.play(28, [NEAR], None)
         self.assertIsNotNone(self.task.machine.event_id)
+
+    def test_late_employee_confirmation_discards_only_false_service(self):
+        self.play(6, [])
+        self.play(28, [NEAR])
+        first = self.task.machine.event_id
+        self.assertIsNotNone(first)
+        self.play(2, [NEAR], employee=True)
+        self.assertEqual(first, self.task.machine.event_id)
+        self.play(2, [NEAR], employee=True)
+        self.assertIsNone(self.task.machine.event_id)
+        self.assertEqual(self.task.live[1:3], ("empty", 0))
+        self.assertFalse(self.task.identity.reference)
+        self.assertIsNone(self.task.suggestion)
+        self.play(50, [])
+        self.assertFalse(self.events)
+        self.play(28, [NEAR], OTHER)
+        self.play(46, [])
+        self.assertEqual(len(self.events), 1)
+        self.assertEqual(self.events[0][0]["suggested_customer_id"], 2)
+
+    def test_local_opening_faces_survive_match_outage(self):
+        self.play(6, [])
+        self.task.client.request.side_effect = APIError(503)
+        self.play(27, [NEAR])
+        self.assertIsNotNone(self.task.machine.event_id)
+        self.assertFalse(self.task.identity.reference)
+        self.task.client.request.side_effect = None
+        self.play(5, [NEAR], employee=True)
+        self.assertIsNone(self.task.machine.event_id)
+        self.assertFalse(self.events)
+
+    def test_staff_covering_same_box_cannot_replace_opening_evidence(self):
+        self.play(6, [])
+        self.play(27, [NEAR], None)
+        first = self.task.machine.event_id
+        self.assertIsNotNone(first)
+        self.play(4, [NEAR], OTHER)
+        self.play(12, [NEAR], OTHER, employee=True)
+        self.assertEqual(first, self.task.machine.event_id)
+        self.assertFalse(self.events)
+
+    def test_employee_in_same_box_preserves_known_customer(self):
+        self.play(6, [])
+        self.play(27, [NEAR])
+        first = self.task.machine.event_id
+        self.play(50, [NEAR], OTHER, employee=True)
+        self.play(10, [NEAR])
+        self.assertEqual(first, self.task.machine.event_id)
+        self.assertIsNone(self.task.machine.vacated_at)
+        self.play(46, [])
+        self.assertEqual(len(self.events), 1)
+        self.assertEqual(self.events[0][0]["event_id"], first)
 
     def test_employee_and_short_outage_do_not_replace_customer(self):
         self.play(6, [])

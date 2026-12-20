@@ -61,6 +61,15 @@ class EmployeeTrack:
         self.body = None
         self.last_seen = float("-inf")
 
+    def matches_opener(self, opening):
+        # Require three coherent staff hits against the frozen opening evidence.
+        # Later samples may belong to a barber standing in front of the client.
+        anchors = opening.reference or opening.pending
+        hits = list(self.samples)[-3:]
+        return (len(anchors) >= 2 and len(hits) == 3
+                and all(distance(a, b) <= .55 for a, b in combinations(hits, 2))
+                and all(max(distance(hit, anchor) for anchor in anchors) <= .55 for hit in hits))
+
     def follow(self, body, now):
         if body is not None:
             self.body = body

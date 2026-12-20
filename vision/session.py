@@ -37,6 +37,11 @@ class ChairSession:
         self.candidate_center = None
         self._clear_streak()
 
+    def discard_employee_session(self):
+        """Drop a false start without producing a completed service."""
+        self.reset()
+        self.armed = True
+
     def _clear_streak(self):
         self.arm_paused_at = None
         self.streak = None

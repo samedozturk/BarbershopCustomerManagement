@@ -117,6 +117,7 @@ class CameraTask:
         self.current_sizes = {}
         self.selection = None
         self.identity = OccupantIdentity()
+        self.opening = OccupantIdentity()
         self.returning = None
         self.last_body = None
         self.pending = None
@@ -175,6 +176,7 @@ class CameraTask:
 
     def _clear_matching(self):
         self.identity = OccupantIdentity()
+        self.opening = OccupantIdentity()
         self.match_failed = False
         self.last_candidate = None
         self.matches.clear()
@@ -369,6 +371,7 @@ class CameraTask:
                                      and response.get("suggested_customer_id") == self.suggestion
                                      and median(distance(face[2], v) for v in self.identity.reference) <= .55)
                     staff.observe(face[2], staff_sample, returning)
+        opening_face = face if not job and not previous and not staff_sample else None
         self.frame_faces = None
         # Ignore short detection gaps, but never transfer votes across tracks.
         employee = (not job and self.employee_votes.count(True) >= 3
@@ -379,6 +382,10 @@ class CameraTask:
             self.employee_seen_at = now
             others = without_known_employee(boxes, body)
             alternative_state, alternative = chair_observation(others, self.roi, sizes=self.current_sizes)
+            if (previous and staff_sample and self.machine.vacated_at is None
+                    and staff.matches_opener(self.opening)):
+                self.machine.discard_employee_session()
+                self.report("Çalışan doğrulandı · yanlış oturum iptal edildi")
             if alternative is not None:
                 state, body = alternative_state, alternative
                 self.last_body = body
@@ -387,8 +394,8 @@ class CameraTask:
                 self.employee_votes.clear()
             else:
                 # A barber in front of an active customer can obscure the entire chair.
-                state = Observation.UNKNOWN if previous else alternative_state
-                if previous and len(self.identity.reference) >= 3:
+                state = Observation.UNKNOWN if self.machine.event_id else alternative_state
+                if self.machine.event_id and len(self.identity.reference) >= 3:
                     self.machine.mark_vacated(frame.received_at)
             self.selection = "Çalışan ayrıldı, müşteri izleniyor" if alternative else "Çalışan müşteri sayılmadı"
             error = "employee_detected"
@@ -438,6 +445,10 @@ class CameraTask:
             matched_at, match_failed = self.last_match, self.match_failed
             self._clear_matching()
             self.last_match, self.match_failed = matched_at, match_failed
+        # Retain local opening evidence even during a match API outage. Never
+        # add faces after the countdown or use this buffer for customer matching.
+        if opening_face is not None and (starting or self.machine.event_id):
+            self.opening.sample(opening_face[2])
         if face is not None and not job and not event and self.machine.vacated_at is None and self.machine.armed:
             self.identity.sample(face[2])
         if self.machine.vacated_at is None:
