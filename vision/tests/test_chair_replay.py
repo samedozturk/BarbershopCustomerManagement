@@ -77,6 +77,90 @@ class ChairReplay(TestCase):
         self.assertIn([.8, 0., .6], vectors)
         self.assertNotIn([0., 1., 0.], vectors)
 
+    def test_five_minute_break_with_three_minutes_at_mirror(self):
+        self.play(6, [])
+        self.play(30, [NEAR])
+        self.play(60, [])
+        first = self.events[0][0]["event_id"]
+        self.play(180, [NEAR], OTHER)
+        self.play(60, [])
+        mirror = self.events[1][0]
+        self.assertNotIn("previous_event_id", mirror)
+        self.assertEqual(mirror["suggested_customer_id"], 2)
+        self.play(28, [NEAR])
+        self.assertEqual(self.task.return_hold, (first, self.task.machine.event_id))
+        holds = [call.args[2] for call in self.task.client.request.call_args_list
+                 if call.args[1].endswith("/hold-return")]
+        self.assertEqual(holds[0]["intervening_events"], [mirror["event_id"]])
+        self.play(46, [])
+        self.assertEqual(len(self.events), 3)
+        self.assertEqual(self.events[2][0]["previous_event_id"], first)
+        self.assertEqual(self.events[2][0]["suggested_customer_id"], 1)
+
+    def test_mirror_occupant_arrives_before_the_first_45_seconds(self):
+        self.play(6, [])
+        self.play(30, [NEAR])
+        self.play(10, [])
+        self.play(180, [NEAR], OTHER)
+        self.play(110, [])
+        self.assertEqual(len(self.events), 2)
+        self.play(30, [NEAR])
+        self.assertEqual(self.task.return_hold, (self.events[0][0]["event_id"], self.task.machine.event_id))
+
+    def test_late_face_after_fifteen_minute_boundary_uses_arrival(self):
+        self.play(6, [])
+        self.play(30, [NEAR])
+        self.play(46, [])
+        self.play(854, [])
+        self.play(50, [NEAR], None)
+        self.assertIsNone(self.task.return_hold)
+        self.play(5, [NEAR])
+        self.assertEqual(self.task.return_hold, (self.events[0][0]["event_id"], self.task.machine.event_id))
+
+    def test_return_after_fifteen_minutes_stays_separate(self):
+        self.play(6, [])
+        self.play(30, [NEAR])
+        self.play(46, [])
+        self.play(855, [])
+        self.play(30, [NEAR])
+        self.assertIsNone(self.task.return_hold)
+        self.assertFalse(self.task.recent_sessions)
+
+    def test_long_camera_outage_forgets_return_evidence(self):
+        self.play(6, [])
+        self.play(30, [NEAR])
+        self.play(60, [])
+        self.play(12, None)
+        self.play(6, [])
+        self.play(30, [NEAR])
+        self.assertIsNone(self.task.return_hold)
+        self.assertFalse(self.task.recent_sessions)
+
+    def test_rejected_return_is_not_retried_or_sent_as_merged(self):
+        self.play(6, [])
+        self.play(30, [NEAR])
+        self.play(60, [])
+        def unavailable(method, path, data, **kwargs):
+            if path.endswith("/hold-return"):
+                raise APIError(409)
+            return dict(suggested_customer_id=1, employee_match=False)
+        self.task.client.request.side_effect = unavailable
+        self.play(40, [NEAR])
+        self.play(46, [])
+        self.assertEqual(len(self.events), 2)
+        self.assertNotIn("previous_event_id", self.events[1][0])
+        self.assertEqual(sum(call.args[1].endswith("/hold-return")
+                             for call in self.task.client.request.call_args_list), 1)
+
+    def test_unknown_intervening_guest_blocks_automatic_return(self):
+        self.play(6, [])
+        self.play(30, [NEAR])
+        self.play(60, [])
+        self.play(60, [NEAR], None)
+        self.play(60, [])
+        self.play(30, [NEAR])
+        self.assertIsNone(self.task.return_hold)
+
     def test_small_background_face_and_near_partial_body(self):
         self.play(36, [(.34, .20, .66, .82)], OTHER, [(190, 100, 20, 24)])
         self.assertTrue(self.task.machine.armed)

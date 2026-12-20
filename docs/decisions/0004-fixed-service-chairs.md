@@ -16,7 +16,7 @@
 
 ## Müşteri geçişi ve misafir profili
 
-- Görüntü işleme koltuk izini aynı oturumdaki geçici yüz örnekleriyle destekler. Kesin olmayan geçişlerde hizmet aralıkları ayrı kalır. 45–300 saniye içinde güçlü biçimde doğrulanan dönüş, bekleyen ilk oturumla aynı transaction içinde birleşir. Berber hizmet sonunda müşteri ve hizmetleri onaylar.
+- Görüntü işleme koltuk izini aynı oturumdaki geçici yüz örnekleriyle destekler. Kesin olmayan geçişlerde hizmet aralıkları ayrı kalır. 45–900 saniye içinde başlayan ve yeni oturum sırasında güçlü biçimde doğrulanan dönüş, bekleyen ilk oturumla aynı transaction içinde birleşir. Berber hizmet sonunda müşteri ve hizmetleri onaylar.
 - Üye ad veya telefon olmadan bir oturumu yeni misafir profiline bağlayabilir. Uygun yüz örnekleri 15 dakikaya kadar bellekte bekler ve onay işlemi sırasında bu profile kaydedilir. Profil bilgileri sonradan aynı müşteri kaydına eklenir.
 
 ## Çalışanın telefonla yüz kaydı
@@ -24,3 +24,10 @@
 - Aktif üyelik kendi işletmesindeki çalışan şablonuna erişir. İşletme sahibi de kendi hesabıyla aynı yolu kullanır. Mobil istemci ön kameradan beş JPEG kareyi HTTPS üzerinden gönderir.
 - Go, tarama işini geçici bellekte tutar. Python ayrı bir tüketicide özel socket üzerinden işi alır ve müşteri kaydında kullanılan yüz modeliyle işler. Koltuk ataması gerekmez. Kareler canlı oturum analizine veya kalıcı olay kuyruğuna girmez.
 - Başarılı tarama aktif üyelik ve kayıt sürümü yeniden doğrulanınca şablonları değiştirir. Silme sürümü artırır ve bekleyen taramayı iptal eder. Yüz kaydı durumu mobil bildirim kutusundaki hatırlatmayı belirler.
+
+
+## Uzun molada araya başka birinin girmesi
+
+- Worker aynı atamanın en fazla 20 geçmiş aralığını bellekte karşılaştırır. Dönüş başlangıcı önceki bitişten en fazla 900 saniye sonra olabilir. İlk 25 saniyede yeterli yüz yoksa aktif izde karşılaştırma sürer. Birden fazla uyumlu kişi, farklı açılış yüzü veya belirsiz ara oturum varsa kayıtlar ayrı kalır.
+- İlk kilit isteğinde son doğrulama zamanı ve farklı kişilere ait olduğu doğrulanan ara olay kimlikleri özel socket üzerinden gönderilir. Geç doğrulamada API güncel bir ölçüm ister. Bekleyen ara kayıtlar açıkça belirtilmelidir. Araya onaylanmış hizmet girmesi veya zaman çakışması birleşmeyi engeller. Kilit alırken ve olay tesliminde kontrol tekrarlanır.
+- Aradaki kaydı silme veya hizmet sayma kararını kamera vermez. Onay veya ret ilgili berbere aittir. Günlük ortalama, ilk hizmet aralığının süresi ile birleştirilen parçaların sürelerinin toplamını kullanır.

@@ -21,17 +21,15 @@ func lockReturnParent(ctx context.Context, tx pgx.Tx, business, memberID int64, 
 	}
 	var parentID int64
 	var valid bool
-	err := tx.QueryRow(ctx, `SELECT parent.id, (parent.status='pending'
-		AND parent.return_hold_until>clock_timestamp() AND parent.returning_started_at=$6
-		AND ($7::bigint IS NULL OR parent.suggested_customer_id IS NULL OR parent.suggested_customer_id=$7)
-		AND NOT EXISTS (SELECT 1 FROM service_sessions other WHERE other.business_id=parent.business_id
-			AND other.source_assignment_id=parent.source_assignment_id AND other.id<>parent.id
-			AND other.started_at>=parent.ended_at)) IS TRUE
-		FROM service_sessions prior JOIN service_sessions parent
-			ON parent.business_id=prior.business_id AND parent.id=COALESCE(prior.merged_into_session_id,prior.id)
-		WHERE prior.business_id=$1 AND prior.event_id=$2 AND parent.source_assignment_id=$3
-			AND parent.assigned_membership_id=$4 AND parent.returning_event_id=$5
-		FOR UPDATE OF parent`, business, previous, assignment, memberID, event, start, suggested).Scan(&parentID, &valid)
+	err := tx.QueryRow(ctx, `SELECT s.id, (s.status='pending'
+		AND s.return_hold_until>clock_timestamp() AND s.returning_started_at=$6
+		AND ($7::bigint IS NULL OR s.suggested_customer_id IS NULL OR s.suggested_customer_id=$7)
+		AND `+clearReturnGap+`) IS TRUE
+		FROM service_sessions prior JOIN service_sessions s
+			ON s.business_id=prior.business_id AND s.id=COALESCE(prior.merged_into_session_id,prior.id)
+		WHERE prior.business_id=$1 AND prior.event_id=$2 AND s.source_assignment_id=$3
+			AND s.assigned_membership_id=$4 AND s.returning_event_id=$5
+		FOR UPDATE OF s`, business, previous, assignment, memberID, event, start, suggested).Scan(&parentID, &valid)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}

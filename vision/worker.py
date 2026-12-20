@@ -67,16 +67,20 @@ class Enrollment(FaceSamples):
         self.expires = datetime.fromisoformat(job["expires_at"])
 
 
+RETURN_SECONDS = 15 * 60
+
+
 class RecentSession:
-    def __init__(self, event, identity):
+    def __init__(self, event, identity, suggestion):
+        self.suggestion = suggestion
         self.event = event
         self.identity = identity
-        self.identity.clear_votes()
-        self.verdict = None
+        self.clear_votes()
 
     def clear_votes(self):
         self.identity.clear_votes()
         self.verdict = None
+        self.verified_at = None
 
 
 class CameraTask:
@@ -123,9 +127,10 @@ class CameraTask:
         self.last_body = None
         self.pending = None
         self.pending_samples = None
-        self.recent_session = None
+        self.recent_sessions = deque(maxlen=20)
         self.return_hold = None
         self.next_renewal = 0
+        self.retry_return_at = 0
         self.live = None
         self.sampled = 0
         self.unknown = 0
@@ -246,19 +251,23 @@ class CameraTask:
         else:
             self.suggestion = None
 
-    def _send_return_hold(self, parent, child, *, release=False):
+    def _send_return_hold(self, parent, child, *, release=False, verified_at=None, intervening=()):
         try:
             self.client.request("POST", f"/v1/sessions/{parent}/hold-return", {
                 "assignment_id": self.camera["assignment_id"], "returning_event_id": child,
                 "started_at": self.machine.started_at.isoformat() if self.machine.started_at else None,
                 "release": release,
+                **({"verified_at": verified_at.isoformat(), "intervening_events": intervening} if verified_at else {}),
             }, business=self.business)
         except APIError as exc:
             self.report(f"Oturum dönüşü bağlanamadı · HTTP {exc.status}")
             return exc.status
         return None
 
-    def _observe_long_return(self, state, face, observed_at, now, previous, event):
+    def _observe_long_return(self, state, face, observed_at, now, event):
+        machine = self.machine
+        if not machine.armed:
+            self.recent_sessions.clear()
         if self.return_hold is not None:
             parent, child = self.return_hold
             if event:
@@ -274,27 +283,59 @@ class CameraTask:
                     self.return_hold = None
             return None
 
-        recent = self.recent_session
-        if recent is None:
+        # The return window is measured at arrival, not when the face
+        # becomes visible. Keep comparing while this occupant stays seated.
+        seated = (state is Observation.OCCUPIED and machine.vacated_at is None and not event)
+        arrival = (machine.started_at or machine.first_at) if seated else None
+        cutoff = machine.started_at or arrival or observed_at
+        while self.recent_sessions and (cutoff - self.recent_sessions[0].event.ended_at).total_seconds() > RETURN_SECONDS:
+            self.recent_sessions.popleft()
+        if not self.recent_sessions:
             return None
-        if not self.machine.armed or (observed_at - recent.event.ended_at).total_seconds() > 330:
-            self.recent_session = None
-            return None
-        if not previous and self.machine.streak is Observation.OCCUPIED:
-            if self.machine.since == self.machine.last_valid:
+        for recent in self.recent_sessions:
+            if not seated or machine.since == machine.last_valid:
                 recent.clear_votes()
-            if face is not None:
+            if seated and face is not None and recent.verdict != "different":
                 recent.verdict = recent.identity.compare(face[2])
-            if self.machine.event_id:
-                self.recent_session = None
-                delay = (self.machine.started_at - recent.event.ended_at).total_seconds()
-                if recent.verdict == "same" and 45 <= delay <= 300:
-                    parent, child = recent.event.event_id, self.machine.event_id
-                    if self._send_return_hold(parent, child) is None:
-                        self.return_hold = (parent, child)
-                        self.next_renewal = now + 30
-        elif state is not Observation.OCCUPIED:
-            recent.clear_votes()
+                if recent.verdict == "same" and recent.identity.votes[-1] == "same":
+                    recent.verified_at = observed_at
+        if (not seated or not machine.event_id or self.identity_conflict
+                or len(self.identity.reference) < 3):
+            return None
+        matches = [r for r in self.recent_sessions if r.verdict == "same"]
+        if len(matches) != 1:
+            return None
+        recent = matches[0]
+        if not 45 <= (arrival - recent.event.ended_at).total_seconds() <= RETURN_SECONDS:
+            return None
+        # Require a distinct identity for every intervening interval. A
+        # passer-by must neither absorb nor overwrite the first service.
+        intervening = []
+        for other in reversed(self.recent_sessions):
+            if other is recent:
+                break
+            if other.verdict != "different":
+                return None
+            intervening.append(other.event.event_id)
+        if recent.suggestion and self.suggestion and recent.suggestion != self.suggestion:
+            return None
+        # Later views must also agree with the new session's original anchors.
+        if any(median(distance(v, old) for old in recent.identity.reference) >= .65
+               for v in self.identity.reference[:3]):
+            return None
+        parent, child = recent.event.event_id, machine.event_id
+        if (now < self.retry_return_at or not recent.verified_at
+                or ((observed_at - arrival).total_seconds() > 30
+                    and (observed_at - recent.verified_at).total_seconds() > 5)):
+            return None
+        failure = self._send_return_hold(parent, child, verified_at=recent.verified_at, intervening=intervening)
+        self.retry_return_at = now + 5 if failure else 0
+        if failure is None:
+            self.return_hold = (parent, child)
+            self.next_renewal = now + 30
+            self.report("Müşteri moladan döndü · önceki oturum devam ediyor")
+        if failure is None or failure == 409:
+            self.recent_sessions.remove(recent)
         return None
 
     def _detect_chair(self, image, model, now, *, enrollment=False):
@@ -477,11 +518,13 @@ class CameraTask:
             self.identity.sample(face[2])
         if self.machine.vacated_at is None:
             self.returning = None
-        held_parent = self._observe_long_return(state, None if job else face, utc, now, previous, event)
+        held_parent = self._observe_long_return(state, None if job else face, utc, now, event)
         if event:
-            self.recent_session = None
-            if state is Observation.EMPTY and len(self.identity.reference) >= 3:
-                self.recent_session = RecentSession(event, self.identity)
+            if len(self.identity.reference) >= 3:
+                self.recent_sessions.append(RecentSession(event, self.identity, self.suggestion))
+            else:
+                # An unidentifiable intervening session is a hard boundary.
+                self.recent_sessions.clear()
             self.pending_samples = None
             if len(self.identity.reference) >= 3:
                 self.pending_samples = (event.ended_at.timestamp() + 900, {

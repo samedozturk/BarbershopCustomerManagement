@@ -233,6 +233,42 @@ func TestCameraWorkerFlow(t *testing.T) {
 	scope = other
 	worker("POST", "/v1/sessions", event, 409)
 	secondEvent := strings.Replace(strings.Replace(event, key.(string), second["camera_key"].(string), 1), assignment["assignment_id"].(string), second["assignment_id"].(string), 1)
+	// Return at exactly 15 minutes, recognized only after a minute in the chair.
+	// A separate mirror interval must remain independently actionable.
+	at := func(seconds int) string {
+		return now.Add(time.Duration(seconds) * time.Second).Format(time.RFC3339Nano)
+	}
+	gapEvent := func(id string, from, to int, extra string) string {
+		return fmt.Sprintf(`{"event_id":%q,"camera_key":%q,"assignment_id":%q,"started_at":%q,"ended_at":%q%s}`,
+			id, second["camera_key"], second["assignment_id"], at(from), at(to), extra)
+	}
+	before := "bc2b5c0d-28e3-45f5-a626-43874d0bfd05"
+	mirror := "ed63f0e8-8993-4757-b8b7-f30e8e941411"
+	after := "17541328-8002-44ad-9979-9ebd918be926"
+	parent := worker("POST", "/v1/sessions", gapEvent(before, -1020, -960, ""), 201)["session_id"]
+	middle := worker("POST", "/v1/sessions", gapEvent(mirror, -800, -620, ""), 201)["session_id"]
+	reserve := func(start int, proof string, status int) {
+		worker("POST", "/v1/sessions/"+before+"/hold-return", fmt.Sprintf(
+			`{"assignment_id":%q,"returning_event_id":%q,"started_at":%q,"verified_at":%q,"intervening_events":[%s]}`,
+			second["assignment_id"], after, at(start), at(0), proof), status)
+	}
+	reserve(-60, "", 409)
+	reserve(-59, fmt.Sprintf("%q", mirror), 409)
+	reserve(-60, fmt.Sprintf("%q", mirror), 200)
+	worker("POST", "/v1/sessions", gapEvent(after, -60, -5, fmt.Sprintf(`,"previous_event_id":%q`, before)), 201)
+	shop := fmt.Sprintf("/api/businesses/%d", other)
+	cut := call("POST", shop+"/services", otherOwner, `{"name":"Break test","current_price":80}`, 201)["service_id"]
+	call("POST", fmt.Sprintf("%s/service-sessions/%v/confirm", shop, parent), otherOwner,
+		fmt.Sprintf(`{"create_guest":true,"service_ids":[%v],"session_revision":1}`, cut), 201)
+	zone, err := time.LoadLocation("Europe/Istanbul")
+	if err != nil {
+		t.Fatal(err)
+	}
+	day := now.Add(-5 * time.Second).In(zone).Format(time.DateOnly)
+	if summary := call("GET", shop+"/daily-summary?date="+day, otherOwner, "", 200); summary["average_seconds"] != float64(115) {
+		t.Fatalf("break time counted as service: %v", summary)
+	}
+	call("POST", fmt.Sprintf("%s/service-sessions/%v/dismiss?reason=no_service", shop, middle), otherOwner, "", 204)
 	otherSession := worker("POST", "/v1/sessions", secondEvent, 201)
 	var isolated bool
 	if err := db.QueryRow(t.Context(), "SELECT suggested_customer_id IS NULL AND assigned_membership_id=$1 FROM service_sessions WHERE business_id=$2 AND id=$3", secondMember, other, int64(otherSession["session_id"].(float64))).Scan(&isolated); err != nil || !isolated {

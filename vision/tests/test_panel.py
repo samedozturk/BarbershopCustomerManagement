@@ -93,7 +93,7 @@ class PanelTests(unittest.TestCase):
         profile = self.task.pending_samples[1]["embeddings"]
         self.assertEqual(len(profile), 3)
         self.task.pending = self.task.pending_samples = None
-        self.task.recent_session = None
+        self.task.recent_sessions.clear()
         def match(method, route, payload, **kwargs):
             self.assertEqual(route, "/v1/match?panel=1")
             hit = min(1 - np.dot(v, payload["embedding"]) for v in profile) <= .55

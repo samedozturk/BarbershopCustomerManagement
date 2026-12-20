@@ -38,7 +38,12 @@ func (h *Handler) DailySummary() http.Handler {
         )
         SELECT json_build_object('total_amount',coalesce(sum(d.total),0)::text,'visits',count(d.id),
             'customers',count(DISTINCT d.customer_id),'timed_visits',count(s.id),
-            'average_seconds',round(avg(extract(epoch FROM s.ended_at-s.started_at))),
+            'average_seconds',round(avg(extract(epoch FROM coalesce(s.original_ended_at,s.ended_at)-s.started_at)
+                + CASE WHEN s.original_ended_at IS NULL THEN 0 ELSE coalesce((
+                    SELECT sum(extract(epoch FROM part.ended_at-part.started_at))
+                    FROM service_sessions part WHERE part.business_id=s.business_id
+                      AND part.merged_into_session_id=s.id AND part.status='merged'
+                ),0) END)),
             'peak_hours',coalesce((SELECT json_agg(hour ORDER BY hour) FROM hours WHERE n=(SELECT max(n) FROM hours)),'[]'),
             'peak_count',(SELECT max(n) FROM hours))
         FROM member m LEFT JOIN day_visits d ON true
