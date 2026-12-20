@@ -30,11 +30,22 @@ class OccupantIdentity:
                     self.pending.clear()
                     return
             self.pending.append(vector)
-        elif len(self.reference) < 5:
-            # Keep the original anchors and add distinct, compatible views only.
+        else:
+            # Preserve the original trio. Later angles can improve coverage
+            # even when the first seconds already filled both extra slots.
             distances = [distance(vector, saved) for saved in self.reference]
-            if min(distances) >= .05 and max(distances) <= .55:
+            if min(distances) < .05 or max(distances) > .55:
+                return
+            if len(self.reference) < 5:
                 self.reference.append(vector)
+                return
+            # Replace only the most redundant extra view, with a margin
+            # to avoid churn. Every pair must still meet the identity gate.
+            nearest, slot = min((min(distance(self.reference[i], other)
+                                     for j, other in enumerate(self.reference) if j != i), i)
+                                for i in (3, 4))
+            if min(distances) > nearest + .02:
+                self.reference[slot] = vector
 
     def compare(self, vector):
         if len(self.reference) < 3:

@@ -78,6 +78,67 @@ class PanelTests(unittest.TestCase):
         self.assertIn("Onay bekliyor", events[0][1])
         self.assertIn("Oturum #8", events[1][1])
 
+    def test_named_return_keeps_strong_early_match_through_later_misses(self):
+        # Simulate the first guest booking and use its delivered samples as
+        # the only known reference for the second visit.
+        self.client.request.return_value = dict(suggested_customer_id=None)
+        self.models.encode.return_value = ((100, 1, [1., 0.]), None)
+        for n in range(6):
+            self.observe(n)
+        for n in range(6, 34):
+            self.observe(n, Observation.OCCUPIED)
+        for n in range(34, 80):
+            self.observe(n)
+        self.assertIsNone(self.task.pending["suggested_customer_id"])
+        profile = self.task.pending_samples[1]["embeddings"]
+        self.assertEqual(len(profile), 3)
+        self.task.pending = self.task.pending_samples = None
+        self.task.recent_session = None
+        def match(method, route, payload, **kwargs):
+            self.assertEqual(route, "/v1/match?panel=1")
+            hit = min(1 - np.dot(v, payload["embedding"]) for v in profile) <= .55
+            return dict(suggested_customer_id=23 if hit else None, name="İpek" if hit else None)
+        self.client.request.side_effect = match
+        for n in range(80, 83):
+            row = self.observe(n, Observation.OCCUPIED)
+            if n < 82:
+                self.assertIsNone(row["customer"])
+        self.assertEqual(row["customer"], {"id": 23, "name": "İpek"})
+        self.assertNotIn("İpek", str(row["events"]))
+        self.client.request.side_effect = None
+        self.client.request.return_value = dict(suggested_customer_id=None)
+        for n in range(83, 96):
+            row = self.observe(n, Observation.OCCUPIED)
+        self.assertIsNone(row["customer"])
+        self.client.request.side_effect = match
+        row = self.observe(96, Observation.OCCUPIED)
+        self.assertEqual(row["customer"]["id"], 23)
+        self.client.request.side_effect = None
+        for n in range(97, 111):
+            row = self.observe(n, Observation.OCCUPIED)
+        self.assertEqual(row["suggestion"], 23)
+        for n in range(111, 157):
+            self.observe(n)
+        self.assertEqual(self.task.pending["suggested_customer_id"], 23)
+        self.assertNotIn("İpek", str(self.task.pending))
+
+    def test_rival_and_employee_clear_displayed_name(self):
+        for n in range(6):
+            self.observe(n)
+        for n in range(6, 15):
+            row = self.observe(n, Observation.OCCUPIED)
+        self.assertEqual(row["customer"]["name"], "Test")
+        self.client.request.return_value = dict(suggested_customer_id=7, name="Other")
+        row = self.observe(15, Observation.OCCUPIED)
+        self.assertTrue(row["conflict"])
+        self.assertIsNone(row["customer"])
+        self.assertIsNone(row["suggestion"])
+        self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        for n in range(16, 21):
+            row = self.observe(n, Observation.OCCUPIED)
+        self.assertIsNone(row["customer"])
+        self.assertEqual(row["error"], "employee_detected")
+
     def test_verified_return_after_long_break_links_the_next_interval(self):
         for n in range(6):
             self.observe(n)

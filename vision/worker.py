@@ -85,6 +85,7 @@ class CameraTask:
         self.key = camera["business_id"], camera["assignment_id"]
         self.match_failed = False
         self.last_candidate = None
+        self.panel_customer = None
         self.camera = camera
         self.business = camera["business_id"]
         self.client = client
@@ -179,6 +180,7 @@ class CameraTask:
         self.opening = OccupantIdentity()
         self.match_failed = False
         self.last_candidate = None
+        self.panel_customer = None
         self.matches.clear()
         self.candidate_votes.clear()
         self.suggestion = None
@@ -215,10 +217,21 @@ class CameraTask:
             candidate = response["suggested_customer_id"]
             self.last_candidate = dict(id=candidate, distance=response.get("distance"))
             self.report(f"Aday müşteri #{candidate}" if candidate else "Güvenilir eşleşme yok")
+        established = self.suggestion
         self.matches.append(response["suggested_customer_id"])
         self.candidate_votes.append(response.get("candidates") or [])
         positive = {value for value in self.matches if value is not None}
         self.identity_conflict = len(positive) > 1
+        # A good profile match early in the 25s countdown used to age out
+        # after a head turn. Keep it only on the same face, never across rivals.
+        if established:
+            current = response["suggested_customer_id"]
+            rival = (current != established if current is not None else
+                     any(item["customer_id"] != established for item in self.candidate_votes[-1]))
+            if rival:
+                self.identity_conflict = True
+            elif self.identity.votes and self.identity.votes[-1] == "same" and positive <= {established}:
+                return
         if self.identity_conflict:
             self.suggestion = None
             self.report("Çelişkili oylar · öneri yapılmayacak")
@@ -542,6 +555,15 @@ class CameraTask:
                      and self.matches[-1] == self.suggestion else None)
         self.live = observed_at, status, seconds, candidate
         if self.panel:
+            # Names belong only to a fresh direct hit on the selected face.
+            # Do not copy them into votes, event history, or the outbox.
+            if (not self.suggestion or job or error or state is not Observation.OCCUPIED
+                    or self.machine.vacated_at is not None or conflict or now - self.last_match > 1.5):
+                self.panel_customer = None
+            elif response is not None:
+                name = response.get("name")
+                self.panel_customer = (dict(id=self.suggestion, name=name)
+                                       if response.get("suggested_customer_id") == self.suggestion and name else None)
             self.panel.update(self.key, self, state, frame, body, error)
 
     def run(self):

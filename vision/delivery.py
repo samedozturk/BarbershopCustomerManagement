@@ -97,6 +97,7 @@ class Outbox:
         business, event, body, attempts = row
         error = None
         payload = json.loads(body)
+        sample_status = "Yüz örneği yok"
         try:
             result = client.request("POST", "/v1/sessions", payload, business=business)
             with self.lock:
@@ -104,8 +105,10 @@ class Outbox:
             if samples:
                 _, data = samples
                 try:
-                    client.request("POST", f"/v1/sessions/{result['session_id']}/samples", data, business=business)
+                    reply = client.request("POST", f"/v1/sessions/{result['session_id']}/samples", data, business=business)
+                    sample_status = "Yüz örnekleri gönderildi" if reply and reply.get("accepted") else "Yüz örnekleri alınamadı"
                 except APIError as exc:
+                    sample_status = f"Yüz örnekleri gönderilemedi · HTTP {exc.status}"
                     if exc.status == 429 or exc.status >= 500:
                         raise
                 with self.lock:
@@ -121,6 +124,6 @@ class Outbox:
                 db.execute("DELETE FROM outbox WHERE business=? AND event=?", (business, event))
         if panel:
             message = (f"Go API hatası · HTTP {error}" if error else
-                       f"Go API teslim aldı · Oturum #{result['session_id']}")
+                       f"Oturum #{result['session_id']} · {sample_status}")
             panel.event((business, payload["assignment_id"]), message)
         return expired, error

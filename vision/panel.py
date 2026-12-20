@@ -168,7 +168,7 @@ class Panel:
                        job=job.id if job else None, samples=len(job.samples) if job else 0,
                        reference_count=len(task.identity.reference), employee_votes=task.employee_votes.count(True),
                        votes=list(task.matches), suggestion=task.suggestion, conflict=task.identity_conflict,
-                       match=task.last_candidate, match_failed=task.match_failed, candidates=task.candidate_ids(),
+                       customer=task.panel_customer, match=task.last_candidate, match_failed=task.match_failed, candidates=task.candidate_ids(),
                        identity_votes=list(task.identity.votes), error=error, connected=frame is not None)
             row["reader"] = task.reader
             row["body"] = body
@@ -214,7 +214,7 @@ class Panel:
             row["connected"] = frame is not None and now-frame.received_monotonic < TIMEOUT
             if not row["connected"] or last is None or now-last >= TIMEOUT:
                 action = "Analiz bekleniyor" if row["connected"] else "Kamera bekleniyor"
-                row.update(state="unknown", action=action, total=0, fps=0)
+                row.update(state="unknown", action=action, total=0, fps=0, customer=None)
             result["camera"] = row
             return result
 

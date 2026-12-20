@@ -64,6 +64,19 @@ class ChairReplay(TestCase):
         self.assertEqual(event["started_at"], (self.time+timedelta(seconds=40)).isoformat())
         self.assertEqual(event["ended_at"], (self.time+timedelta(seconds=65.5)).isoformat())
 
+    def test_later_angles_improve_guest_profile_without_replacing_anchors(self):
+        self.play(6, [])
+        anchor = [1., 0., 0.]
+        self.play(28, [NEAR], anchor)
+        for view in ([.94, .341, 0.], [.94, -.341, 0.], [.8, 0., .6], [0., 1., 0.]):
+            self.play(2, [NEAR], view)
+        self.play(46, [])
+        vectors = self.events[0][1][1]["embeddings"]
+        self.assertEqual(vectors[:3], [anchor] * 3)
+        self.assertEqual(len(vectors), 5)
+        self.assertIn([.8, 0., .6], vectors)
+        self.assertNotIn([0., 1., 0.], vectors)
+
     def test_small_background_face_and_near_partial_body(self):
         self.play(36, [(.34, .20, .66, .82)], OTHER, [(190, 100, 20, 24)])
         self.assertTrue(self.task.machine.armed)

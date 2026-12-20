@@ -52,7 +52,8 @@ footer i{display:inline-block;width:11px;height:11px;border:2px solid var(--mint
 #faces>div:last-child{padding-bottom:0}
 #faces i{width:10px;height:10px;border-radius:50%;background:currentColor;flex:none}
 #faces strong{font-variant-numeric:tabular-nums}
-#faces span{margin-left:auto;text-align:right}
+#faces span{margin-left:auto;text-align:right;overflow-wrap:anywhere}
+#decision{overflow-wrap:anywhere}
 footer .colors{border:0;background:linear-gradient(135deg,#f176ef 33%,#53adff 33% 66%,#ffba50 66%)}
 #action,#decision{font-size:21px;letter-spacing:-.6px;font-weight:650;line-height:1.28;margin:18px 0 6px}
 #clock{font-size:38px;line-height:1.3;letter-spacing:-1.5px;font-weight:600;color:var(--mint)}
@@ -148,6 +149,9 @@ const messages = {
   model_unavailable:'Yüz modeli kullanılamıyor.',
   preview_face_unavailable:'Önizlemede yüz kutusu çizilemiyor.'
 }
+function customerLabel(customer) {
+  return (presenting ? 'Müşteri' : customer.name)+' · #'+customer.id
+}
 function decision(c) {
   if (!c.connected) return ['Bağlantı bekleniyor','Görüntü geldiğinde yüz analizi başlayacak.']
   if (c.action==='Analiz bekleniyor') return ['Analiz bekleniyor','Güncel ölçüm henüz gelmedi.']
@@ -156,6 +160,7 @@ function decision(c) {
     c.error==='employee_detected'?'Çalışan tanındı':'Çalışan kontrolü',messages[c.error],'warn']
   if (c.face===false || c.person===false) return ['Model hazır değil','Teknik ayrıntılardan model durumunu kontrol edin.','warn']
   if (c.conflict) return ['Farklı eşleşmeler var','Ölçümler farklı müşterileri gösterdi. Tek bir müşteri önerilemiyor.','warn']
+  if (c.customer) return [customerLabel(c.customer),'Kayıtlı müşteriyle eşleşti. Son onay berberde.','ok']
   if (c.suggestion) return ['Müşteri #'+c.suggestion+' önerildi','En az üç tutarlı ölçüm aynı kaydı gösterdi. Son onay berberde.','ok']
   if (c.candidates?.length) return ['Olası müşteri bulundu','Adaylar: '+c.candidates.map(id=>'#'+id).join(', ')+'. Kesin öneri için daha fazla kanıt gerekiyor.','warn']
   if (c.state==='empty' && c.active==null) return ['Müşteri bekleniyor','Numaralı çerçeveler algılanan yüzleri gösterir. Eşleşme için birden fazla ölçüm gerekir.']
@@ -166,7 +171,10 @@ function decision(c) {
   if (c.votes?.length>=3 && c.votes.every(v=>v==null)) return ['Güçlü eşleşme yok','Berber oturumu onaylarken mevcut bir müşteri seçebilir veya yeni kayıt açabilir.']
   return ['Yüz inceleniyor',messages[c.error] || 'Koltuktaki kişinin yüzü kayıtlı müşterilerle karşılaştırılıyor.']
 }
+let currentCamera
 function render(c) {
+  currentCamera=c
+  if (lastFaces) showFaces(lastFaces,true)
   const current = c.connected && c.action!=='Analiz bekleniyor'
   text('link',c.connected?'Bağlı':'Bağlantı yok')
   el('link').dataset.live=String(!!c.connected)
@@ -239,8 +247,8 @@ function render(c) {
 const roles = {staff:'Çalışan', checking:'Çalışan kontrolü', customer:'Müşteri · Oturum aktif',
   candidate:'Müşteri adayı', unknown:'Rol belirsiz'}
 let lastFaces
-function showFaces(data) {
-  if (lastFaces===data) return
+function showFaces(data,refresh=false) {
+  if (!refresh && lastFaces===data) return
   lastFaces=data
   const faces=JSON.parse(data || '[]')
   text('faceCount',faces.length+' yüz')
@@ -251,7 +259,8 @@ function showFaces(data) {
   el('faces').replaceChildren(...faces.map(([number,color,role])=>{
     const row=node('div',''), dot=node('i',''), label=node('strong','#'+number)
     dot.style.color=label.style.color=color
-    row.append(dot,label,node('span',roles[role] || roles.unknown))
+    const customer = (role==='customer' || role==='candidate') && currentCamera?.customer
+    row.append(dot,label,node('span',customer ? customerLabel(customer) : roles[role] || roles.unknown))
     return row
   }))
 }
@@ -319,6 +328,7 @@ function updateOptions() {
 }
 el('present').onclick=()=>{
   presenting=!presenting
+  if (currentCamera) render(currentCamera)
   document.body.classList.toggle('present',presenting)
   el('present').setAttribute('aria-pressed',String(presenting))
   el('present').querySelector('span').textContent=presenting?'Sunumdan çık':'Sunum modu'
