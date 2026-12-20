@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
+import { newSessionIDs } from './session-notices';
 import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as SecureStore from 'expo-secure-store';
@@ -9,7 +10,7 @@ const registrationKey = 'barber-push-registration-v1';
 const platform = Platform.OS;
 const projectId = process.env.EXPO_PUBLIC_EAS_PROJECT_ID?.trim()
   || Constants.expoConfig?.extra?.eas?.projectId;
-const enabled = Boolean(projectId) && Constants.executionEnvironment !== 'storeClient'
+const enabled = Constants.executionEnvironment !== 'storeClient'
   && (platform === 'ios' || platform === 'android');
 
 if (enabled) {
@@ -49,7 +50,9 @@ export async function unregisterPush(server, sessionToken) {
 }
 
 export function usePushRegistration({ api, server, activeMember, sessionToken }) {
+  const [localToken, setLocalToken] = useState(null);
   useEffect(() => {
+    setLocalToken(null);
     if (!enabled || !sessionToken || !activeMember) return;
     const controller = new AbortController();
     const { signal } = controller;
@@ -62,7 +65,7 @@ export function usePushRegistration({ api, server, activeMember, sessionToken })
           name: 'Bekleyen oturumlar', importance: Notifications.AndroidImportance.HIGH,
         });
       }
-      const saved = await savedRegistration();
+      const saved = projectId ? await savedRegistration() : null;
       let permissions = await Notifications.getPermissionsAsync();
       if (!permissions.granted && permissions.canAskAgain && !signal.aborted) {
         permissions = await Notifications.requestPermissionsAsync();
@@ -75,12 +78,26 @@ export function usePushRegistration({ api, server, activeMember, sessionToken })
         }
         return;
       }
-      const { data: token } = await Notifications.getExpoPushTokenAsync({ projectId });
+      if (!projectId) {
+        setLocalToken(sessionToken);
+        return;
+      }
+      const registration = await Notifications.getExpoPushTokenAsync({ projectId }).catch(() => null);
+      if (!registration) {
+        if (!signal.aborted) setLocalToken(sessionToken);
+        return;
+      }
+      const { data: token } = registration;
       if (signal.aborted || (saved?.server === server && saved.projectId === projectId && saved.token === token)) return;
       if (saved?.server === server && saved.token !== token) {
         await api('/push-tokens', { method: 'DELETE', body: { token: saved.token }, signal });
       }
-      await api('/push-tokens', { method: 'POST', body: { platform, token }, signal });
+      try {
+        await api('/push-tokens', { method: 'POST', body: { platform, token }, signal });
+      } catch {
+        if (!signal.aborted) setLocalToken(sessionToken);
+        return;
+      }
       if (!signal.aborted) {
         await SecureStore.setItemAsync(registrationKey, JSON.stringify({ server, projectId, token }));
       }
@@ -88,6 +105,61 @@ export function usePushRegistration({ api, server, activeMember, sessionToken })
     register().catch(() => {});
     return () => controller.abort();
   }, [api, server, activeMember, sessionToken]);
+  return !!sessionToken && localToken === sessionToken;
+}
+
+// Test builds without Expo credentials can still notify while JS is active.
+export function useLocalSessions(api, businessID, enabledLocal) {
+  useEffect(() => {
+    if (!enabledLocal || !businessID) return;
+    const seen = new Set();
+    let initialized = false, timer, current;
+    function pause() {
+      clearTimeout(timer);
+      current?.abort();
+      current = null;
+    }
+    async function poll() {
+      const controller = new AbortController();
+      current = controller;
+      const timeout = setTimeout(() => controller.abort(), 8000);
+      try {
+        const rows = await api('/businesses/' + businessID + '/service-sessions', { signal: controller.signal });
+        if (controller.signal.aborted) return;
+        const ids = newSessionIDs(seen, rows);
+        if (!initialized) {
+          ids.forEach(id => seen.add(id));
+          initialized = true;
+          return;
+        }
+        for (const id of ids) {
+          if (controller.signal.aborted) return;
+          await Notifications.scheduleNotificationAsync({
+            identifier: 'session-' + businessID + '-' + id,
+            content: {
+              title: 'Yeni oturum', body: 'Onay bekleyen bir oturumun var.', sound: 'default',
+              data: { type: 'service_session', business_id: businessID, session_id: id },
+            },
+            trigger: platform === 'android' ? { channelId: 'sessions' } : null,
+          });
+          seen.add(id);
+        }
+      } catch {
+        // Keep the previous snapshot on connection loss.
+      } finally {
+        clearTimeout(timeout);
+        if (current === controller) timer = setTimeout(poll, 10000);
+      }
+    }
+    function onState(state) {
+      pause();
+      if (state === 'active') poll();
+    }
+    const subscription = AppState.addEventListener('change', onState);
+    onState(AppState.currentState ?? 'active');
+    return () => { pause(); subscription.remove(); };
+  }, [api, businessID, enabledLocal]);
+
 }
 
 export function usePushAlert(api, sessionToken, chooseBusiness) {

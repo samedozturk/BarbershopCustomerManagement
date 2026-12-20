@@ -8,7 +8,7 @@ import { Api, Button, ConfirmationProvider, Feedback, Field, IconButton, Label, 
 import { DrawerMenu, GlassOverlay, SoftEntrance, WorkspaceBar, useReduceMotion } from './src/chrome';
 import { palettes } from './src/theme';
 import { Account, BusinessPicker, SignIn } from './src/account';
-import { resetPushRegistration, unregisterPush, usePushAlert, usePushRegistration } from './src/push';
+import { useLocalSessions, resetPushRegistration, unregisterPush, usePushAlert, usePushRegistration } from './src/push';
 import { Workspace } from './src/workspace';
 import { DiagnosticsScreen, ScreenBoundary } from './src/diagnostic-screen';
 import { BackProvider } from './src/navigation';
@@ -183,7 +183,8 @@ function Application() {
     return () => controller.abort();
   }, [api, token]);
   const activeMember = Boolean(business || (memberships?.token === token && memberships.items.length));
-  usePushRegistration({ api, server, activeMember, sessionToken: token });
+  const localSessions = usePushRegistration({ api, server, activeMember, sessionToken: token });
+  useLocalSessions(api, business?.business_id, localSessions);
   const [pushAlert, consumePushAlert] = usePushAlert(api, token, chooseBusiness);
 
   function openDiagnostics() {

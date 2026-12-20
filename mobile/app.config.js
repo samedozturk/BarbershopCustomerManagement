@@ -9,6 +9,7 @@ module.exports = ({ config }) => {
     name: 'Berber Yönetimi Test',
     android: {
       ...config.android,
+      ...(process.env.BARBER_GOOGLE_SERVICES_FILE && { googleServicesFile: process.env.BARBER_GOOGLE_SERVICES_FILE }),
       package: 'com.barbershop.management.test',
       ...(versionCode && { versionCode: Number(versionCode) }),
     },

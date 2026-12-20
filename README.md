@@ -101,6 +101,12 @@ vision/.venv/bin/python -m unittest discover -s vision/tests -p 'test_*.py'
 - **Ana ekran → Gün sonu özeti** üzerinden bugün ve dünü karşılaştır. Gelir, tekil müşteri ve yoğun saatler İstanbul saatine göre ziyaret kayıt zamanını kullanır. Süre ortalaması yalnızca onaylanmış kamera oturumlarını kapsar. İptaller dışarıda kalır.
 - **Patron → Müşteriler → kalacak profil → Mükerrer misafirleri kontrol et** yolunu izle. En az üç ayrı yüz örneği çifti uyuşan aynı işletmedeki misafirler listelenir. İki profilin tarihlerini, ziyaret sayılarını ve son hizmetleri kontrol et. Emin olmadığın kayıtları ayrı bırak. Onay geri alınamaz. Ziyaretler yeniden oluşturulmadan taşınır, özel notlar aynı yazarda kalır ve kalacak profilin yüz kaydı korunur. Kapatılan misafirin yüz örnekleri silinir.
 
+### Mobil oturum bildirimleri
+
+Test APK’sında bildirim iznini ver. Uygulama açıkken seçili işletmede sana atanan bekleyen oturumlar 10 saniyede bir kontrol edilir. İlk yüklemedeki eski kayıtlar için bildirim gönderilmez. Uygulama arka plandayken oluşan oturumlar geri dönünce kontrol edilir. Bildirime dokununca ilgili oturum açılır.
+
+Arka planda anlık push için Expo projesine Android FCM v1 kimlik bilgilerini ekle. GitHub Actions için `EXPO_PUBLIC_EAS_PROJECT_ID` değişkenini ve `ANDROID_TEST_GOOGLE_SERVICES_JSON` secret’ını tanımla. Secret olarak `com.barbershop.management.test` için Firebase’den indirilen istemci `google-services.json` içeriğini kullan. Servis hesabı özel anahtarını APK’ya ekleme. İki değerle derlenen APK yerel kontrol yerine Expo push kullanır.
+
 ### Mobil koltuk takibi
 
 Ana ekranda patron tüm atanmış koltukları, çalışan yalnız kendi koltuğunu görür. Kamera bağlıysa koltuk durumu ve varsa hizmet süresi görünür. Telefon görüntü veya kamera adresi almaz. Vision yaklaşık 2 saniyede bir durum gönderir. API 10 saniye boyunca haber alamazsa koltuğu çevrimdışı gösterir. Mobil ekran açıkken yaklaşık 4 saniyede bir yenilenir.

@@ -1,6 +1,6 @@
 import { quickApproval } from './chair-status';
 import React, { useContext, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { AppState, Pressable, StyleSheet, View } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { useIsFocused } from '@react-navigation/native';
 import { CustomerInsights, ServiceSuggestions } from './customer-insights';
@@ -534,9 +534,12 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
       }
     });
   }
-  function dismiss(session) {
+  const [dismissal, setDismissal] = useState(null);
+  function dismiss(reason) {
+    const session = dismissal;
+    setDismissal(null);
     setSuccess('');
-    const send = reason => action.run(async () => {
+    action.run(async () => {
       try {
         const path = prefix + '/service-sessions/' + session.session_id + '/dismiss?session_revision=' + (session.session_revision ?? 0);
         await api(path + (reason ? '&reason=no_service' : ''), { method: 'POST' });
@@ -547,13 +550,13 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
         refreshWorkspace();
       }
     });
-    Alert.alert('Oturumu reddet', 'Hizmet verilmediyse kayıt kamera hatası olarak sayılır. Her iki ret seçeneği de oturumu listeden kaldırır.', [
-      { text: 'Vazgeç', style: 'cancel' },
-      { text: 'Diğer neden', onPress: () => send(false) },
-      { text: 'Hizmet verilmedi', style: 'destructive', onPress: () => send(true) },
-    ]);
   }
   return <Screen refresh={[list]}>
+    {dismissal && <FilterDialog title="Oturumu neden reddediyorsun?" onClose={() => setDismissal(null)}>
+      <Label muted numeric>{time(dismissal.started_at)} – {time(dismissal.ended_at)}</Label>
+      <Button danger title="Hizmet verilmedi" onPress={() => dismiss(true)} />
+      <Button title="Diğer neden" onPress={() => dismiss(false)} />
+    </FilterDialog>}
     <Title>Bekleyen oturumlar</Title>
     <Label muted>Sana atanan oturumlar</Label>
     <Banner message={success} />
@@ -578,7 +581,7 @@ export function Sessions({ prefix, go, conflict, message, dataVersion, refreshWo
         </>}
         <Row>
           <Button title="İncele" disabled={action.busy || action.uncertain || list.loading} onPress={() => go('form', { session })} />
-          <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => dismiss(session)} />
+          <Button title="Reddet" danger disabled={action.busy || action.uncertain || list.loading} onPress={() => setDismissal(session)} />
         </Row>
       </Box>;
     })}</Result>
