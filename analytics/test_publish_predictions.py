@@ -48,7 +48,8 @@ class PublishPredictionsTest(unittest.TestCase):
     def test_zero_recent_revenue_has_no_employee_shares(self):
         self.assertEqual(allocate_employee_revenue({"point": 2, "low": 1, "high": 3}, {2: 0, None: 0}), [])
 
-    def test_short_history_publishes_intraday_and_return_without_business_forecasts(self):
+    @patch("hybrid_forecast.shared_models", return_value=None)
+    def test_short_history_falls_back_when_shared_models_unavailable(self, shared):
         today = date(2025, 7, 1)
         rows = [
             {"today": today.isoformat(), "day": (today - timedelta(days=offset)).isoformat(),
@@ -103,7 +104,8 @@ class PublishPredictionsTest(unittest.TestCase):
         ]
         with (
             patch("publish_predictions.fit_return_probability", return_value=object()) as fit,
-            patch("publish_predictions.predict_distribution", return_value=np.tile(np.linspace(0, 1, 120), (2, 1))) as predict,
+            patch("hybrid_forecast.shared_models", return_value=None),
+            patch("hybrid_forecast.predict_distribution", return_value=np.tile(np.linspace(0, 1, 120), (2, 1))) as predict,
         ):
             results = publication(rows, today - timedelta(days=30), {})
         fit.assert_called_once()

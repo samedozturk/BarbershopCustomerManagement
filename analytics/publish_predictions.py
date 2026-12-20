@@ -10,11 +10,12 @@ from pathlib import Path
 import subprocess
 
 from customer_return_baseline import observations_from_dates
-from customer_return_model import estimate_customer, fit_return_probability, fit_return_timing, predict_distribution
+from customer_return_model import estimate_customer, fit_return_probability, fit_return_timing
 from daily_baseline import run_local_sql
 from generate_shop_data import date_range
 from intraday_forecast import forecast_slots
-from live_shop_forecast import forecast, load_day_status
+from hybrid_forecast import forecast, return_probabilities
+from live_shop_forecast import load_day_status
 from shop_forecast import DAY, ShopDay
 
 
@@ -145,10 +146,8 @@ def publication(rows: list[dict[str, str]], history_from: date, statuses: dict[d
     timing = fit_return_timing(observations, today - timedelta(days=60), today)
     eligible = [row for row in latest.values() if len(row.prior_intervals) >= 2
                 and row.duration >= (today - row.day).days]
-    distributions = {}
-    if eligible and (model := fit_return_probability(observations, today)) is not None:
-        distributions = {row.customer_id: distribution for row, distribution in
-                         zip(eligible, predict_distribution(model, eligible), strict=True)}
+    model = fit_return_probability(observations, today) if eligible else None
+    distributions = return_probabilities(observations, eligible, today, model)
     for customer, revision in revisions.items():
         estimate = estimate_customer(latest.get(customer), today, timing, distributions.get(customer))
         results.append(("customer", None, customer, revision, estimate))

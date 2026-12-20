@@ -9,7 +9,8 @@ from statistics import mean
 import subprocess
 from zoneinfo import ZoneInfo
 
-from live_shop_forecast import forecast, forecast_history, load_forecast_csv
+from hybrid_forecast import forecast
+from live_shop_forecast import forecast_history, load_forecast_csv
 from shop_forecast import DAY, HORIZONS, METRICS, ShopDay, recent_ticket_cents
 
 

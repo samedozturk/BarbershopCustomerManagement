@@ -360,6 +360,8 @@ Gelir için `recent_ticket_comparison`, beklenen ziyaret sayısı ile önceki 28
 
 Aktif işletme sahibi kapanış uyarılarını `GET /api/businesses/{businessID}/alerts` ile listeler. `?unseen=true` ile yalnızca görülmemiş uyarıları alır. `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` ilk görülme zamanını üyelik bazında kaydeder.
 
+Ortak modeller ilk ihtiyaçta 30 sanal işletmenin 1 Temmuz 2025 öncesi kayıtlarından otomatik eğitilir. İlk çalıştırmayı hızlandırmak için önceden `OMP_NUM_THREADS=2 analytics/output/.venv/bin/python analytics/hybrid_models.py` çalıştırabilirsin. Önbellek kullanıcıya özel `$XDG_CACHE_HOME/barbershop-forecasts` dizinindedir (varsayılan `~/.cache/barbershop-forecasts`). Eğitim veya önbellek kullanılamazsa yeterli geçmişi olan işletmeler kendi modelleriyle devam eder. Deneyi tekrarlamak için yeni bir çıktı diziniyle `OMP_NUM_THREADS=2 analytics/output/.venv/bin/python analytics/compare_synthetic_shops.py analytics/output/comparison` çalıştır.
+
 Mobil API için tahminleri yayınlamak üzere migration'ları uyguladıktan sonra proje kökünde işletmenin kayıt başlangıcını ver:
 
 ```bash
@@ -380,7 +382,7 @@ analytics/output/.venv/bin/python analytics/live_shop_forecast.py \
   --business-id 1 --history-from 2026-06-01
 ```
 
-`--history-from` için düzenli kayıtların başladığı günü seç. İstanbul saatine göre tamamlanmış günler kullanılır. İptaller hariç her ziyaret ayrı sayılır. Gelir ziyaret sırasında kaydedilen hizmet fiyatlarından hesaplanır. Model her işletmenin geçmişiyle yeniden eğitilir. Eksiksiz geçmişte 1 ve 7 günlük tahminler için en az 96, 30 günlük tahmin için en az 166 takvim günü gerekir. Eksik günler bu süreyi uzatabilir. Yeterli geçmişi olan dönemleri seçmek için `--horizon 1 7` kullanabilirsin.
+`--history-from` için düzenli kayıtların başladığı günü seç. İstanbul saatine göre tamamlanmış günler kullanılır. İptaller hariç her ziyaret ayrı sayılır. Gelir ziyaret sırasında kaydedilen hizmet fiyatlarından hesaplanır. Hibrit tahmin ilk ziyaretten itibaren son 28 tamamlanmış gün içinde her hafta gününden en az iki geçerli gözlem ve en az bir ziyaret ister. En erken 14 günde tahmin alınabilir. Eksiksiz geçmişte işletmeye özel model 1 ve 7 günlük hedeflerde 96, 30 günlük hedefte 166 günde devreye girer. Sonraki 90 uygun eğitim örneğinde yerel ağırlık kademeli olarak %100’e çıkar. Yeterli geçmişi olan dönemleri seçmek için `--horizon 1 7` kullanabilirsin.
 
 Kısa geçmiş deneyi, üç yapay işletme ve iki tohumda aynı hedef günleri kullandı. Günlük eşik 108'den 96'ya inerken ziyaret hatası %2,5, gelir hatası %7,8 arttı. Haftalık eşik 120'den 96'ya inerken ziyaret hatası %7,0, gelir hatası %10,8 azaldı. Kapsama ve aralık genişliği de aynı pencerelerde ölçüldü. Sonuçlar eksiksiz yapay geçmiş içindir.
 

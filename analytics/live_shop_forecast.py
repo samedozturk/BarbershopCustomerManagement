@@ -111,6 +111,8 @@ def forecast(
 
 
 def main() -> None:
+    from hybrid_forecast import forecast as hybrid_forecast
+
     parser = argparse.ArgumentParser(description="PostgreSQL veya CSV'den 1, 7 ve 30 günlük tahmin üretir.")
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--business-id", type=int)
@@ -138,7 +140,7 @@ def main() -> None:
                     and (args.history_from is None or day.day >= args.history_from)]
         results = {
             horizon: {name: {"point": result.point, "low": result.low, "high": result.high}
-                      for name, result in forecast(days, start, horizon).items()}
+                      for name, result in hybrid_forecast(days, start, horizon).items()}
             for horizon in args.horizon
         }
     except subprocess.CalledProcessError as exc:

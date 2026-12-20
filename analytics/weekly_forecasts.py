@@ -7,7 +7,7 @@ import subprocess
 from zoneinfo import ZoneInfo
 
 from daily_baseline import run_local_sql
-from live_shop_forecast import forecast, forecast_history, load_day_status
+from live_shop_forecast import forecast_history, load_day_status
 
 
 def main() -> None:
@@ -53,6 +53,8 @@ def main() -> None:
             print(run_local_sql("finalize_weekly_forecast.sql", **variables), end="")
             return
         if args.action == "generate":
+            from hybrid_forecast import forecast
+
             if week_start <= today:
                 raise ValueError("Tahmin hafta başlamadan kaydedilmeli.")
             days = forecast_history(args.business_id, args.history_from, week_start, today, args.day_status)

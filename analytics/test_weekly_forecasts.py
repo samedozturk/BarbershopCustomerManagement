@@ -40,7 +40,7 @@ class WeeklyForecastTest(unittest.TestCase):
                     patch("sys.argv", argv),
                     patch.object(weekly_forecasts, "datetime") as clock,
                     patch.object(weekly_forecasts, "forecast_history"),
-                    patch.object(weekly_forecasts, "forecast", return_value={
+                    patch("hybrid_forecast.forecast", return_value={
                         "visit_count": Forecast(10, 8, 12, 9),
                         "revenue_cents": Forecast(1_000, 800, 1_200, 950),
                     }),
