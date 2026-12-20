@@ -64,6 +64,9 @@ func run() error {
 	workerDone := make(chan struct{})
 	go func() {
 		defer close(workerDone)
+		if err := vision.ReconcilePending(ctx, db); err != nil && ctx.Err() == nil {
+			slog.Error("pending session reconciliation failed", "error", err)
+		}
 		notifications.Run(ctx, db, os.Getenv("EXPO_ACCESS_TOKEN"))
 	}()
 	defer func() {

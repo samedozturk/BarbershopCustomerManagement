@@ -594,6 +594,74 @@ func TestCameraWorkerFlow(t *testing.T) {
 		call("POST", fmt.Sprintf("%s/%v/dismiss?session_revision=1", base, ids[2]), clerk, "", 204)
 		call("POST", fmt.Sprintf("%s/%v/dismiss", base, ids[3]), clerk, "", 204)
 	})
+	t.Run("strong pending returns", func(t *testing.T) {
+		strong := fmt.Sprintf(`,"suggested_customer_id":%v,"match_reason":"strong"`, customer)
+		add := func(start int, extra string) int64 {
+			body := makeEvent(fmt.Sprintf("3e71f398-24ae-48a5-8931-%012d", -start), at(start), at(start+60), extra)
+			id := worker("POST", "/v1/sessions", body, 201)["session_id"]
+			if worker("POST", "/v1/sessions", body, 200)["session_id"] != id {
+				t.Fatal("retry changed event ID")
+			}
+			return int64(id.(float64))
+		}
+		check := func(id, parent int64, rev int) {
+			t.Helper()
+			var ok bool
+			err := db.QueryRow(t.Context(), `SELECT revision=$3 AND
+				CASE WHEN $4::bigint=0 THEN status='pending'
+				ELSE status='merged' AND merged_into_session_id=$4 END
+				FROM service_sessions WHERE business_id=$1 AND id=$2`, business, id, rev, parent).Scan(&ok)
+			if err != nil || !ok {
+				t.Fatalf("session %d expected parent %d revision %d: %v", id, parent, rev, err)
+			}
+		}
+		root := add(-18000, strong)
+		second := add(-17820, strong)
+		check(root, 0, 1)
+		check(second, root, 0)
+		third := add(-16860, strong)
+		check(root, 0, 2)
+		check(third, root, 0)
+		var pushes int
+		if err := db.QueryRow(t.Context(), `SELECT count(*) FROM push_outbox
+			WHERE business_id=$1 AND session_id IN ($2,$3,$4)`, business, root, second, third).Scan(&pushes); err != nil || pushes != 1 {
+			t.Fatalf("expected a single push, got %d: %v", pushes, err)
+		}
+		firstBoundary := add(-6000, strong)
+		check(add(-5895, strong), firstBoundary, 0)
+		check(add(-5791, strong), 0, 0)
+		late := add(-15899, strong)
+		blocker := add(-15800, `,"match_reason":"no_match"`)
+		after := add(-15700, strong)
+		weak := add(-15520, fmt.Sprintf(`,"suggested_customer_id":%v`, customer))
+		different := add(-15340, fmt.Sprintf(`,"suggested_customer_id":%d,"match_reason":"strong"`, matchedGuest))
+		other := add(-15160, strong)
+		// Simulate two pending cards left by an earlier API version.
+		old := add(-9000, strong)
+		backfill := add(-8820, fmt.Sprintf(`,"suggested_customer_id":%v`, customer))
+		tx, err := db.Begin(t.Context())
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer tx.Rollback(t.Context())
+		if _, err = tx.Exec(t.Context(), `UPDATE service_sessions SET match_reason='strong' WHERE business_id=$1 AND id=$2`, business, backfill); err != nil {
+			t.Fatal(err)
+		}
+		if err = tx.Commit(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+		for range 2 {
+			if err := vision.ReconcilePending(t.Context(), db); err != nil {
+				t.Fatal(err)
+			}
+		}
+		check(old, 0, 1)
+		check(backfill, old, 0)
+		check(root, 0, 2)
+		for _, id := range []int64{late, blocker, after, weak, different, other} {
+			check(id, 0, 0)
+		}
+	})
 	diagnosticID := worker("POST", "/v1/sessions", diagnostic, 201)["session_id"]
 	worker("POST", "/v1/sessions", diagnostic, 200)
 	worker("POST", "/v1/sessions", strings.Replace(diagnostic, "match_unavailable", "no_match", 1), 409)

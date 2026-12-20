@@ -283,6 +283,15 @@ func (h handler) session(w http.ResponseWriter, r *http.Request, tx pgx.Tx, busi
 			return result{}, err
 		}
 	}
+	if parentID == 0 && input.Previous == "" && input.MatchReason == "strong" && input.Suggested != nil {
+		merged, err := mergeStrongReturns(ctx, tx, business, a, *input.Suggested, sessionID)
+		if err != nil {
+			return result{}, err
+		}
+		if merged {
+			return result{201, map[string]int64{"session_id": sessionID}}, nil
+		}
+	}
 	notifyID := sessionID
 	if parentID != 0 {
 		var previouslyFlagged bool

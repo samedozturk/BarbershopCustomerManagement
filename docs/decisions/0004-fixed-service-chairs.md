@@ -17,6 +17,7 @@
 ## Müşteri geçişi ve misafir profili
 
 - Görüntü işleme koltuk izini aynı oturumdaki geçici yüz örnekleriyle destekler. Kesin olmayan geçişlerde hizmet aralıkları ayrı kalır. 45–900 saniye içinde başlayan ve yeni oturum sırasında güçlü biçimde doğrulanan dönüş, bekleyen ilk oturumla aynı transaction içinde birleşir. Berber hizmet sonunda müşteri ve hizmetleri onaylar.
+- API, kamera dönüşü bağlayamadıysa yeni güçlü eşleşme geldiğinde ve açılışta bekleyen oturumları denetler. Aynı aktif kamera atamasında aynı üyeye ve aynı müşteriye ait iki güçlü eşleşmede, önceki bitiş ile sonraki başlangıç arasındaki mola 45–900 saniyeyse aralıkları birleştirir. Araya giren ya da çakışan kayıt, şüpheli durum veya etkin dönüş kilidi bu ek kontrolü engeller. Her yeni aralık ilk kayda bağlanır. Daha önce birleşmiş bir grup başka bir grubun altına taşınmaz.
 - Üye ad veya telefon olmadan bir oturumu yeni misafir profiline bağlayabilir. Uygun yüz örnekleri 15 dakikaya kadar bellekte bekler ve onay işlemi sırasında bu profile kaydedilir. Profil bilgileri sonradan aynı müşteri kaydına eklenir.
 
 ## Çalışanın telefonla yüz kaydı
