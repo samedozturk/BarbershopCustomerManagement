@@ -58,6 +58,7 @@ class EmployeeTrack:
         self.samples = deque(maxlen=5)
         self.challengers = deque(maxlen=3)
         self.confirmed = False
+        self.arming_since = None
         self.body = None
         self.last_seen = float("-inf")
 

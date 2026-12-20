@@ -82,6 +82,20 @@ class ChairReplay(TestCase):
         self.assertGreaterEqual(self.task.machine.started_at, self.time+timedelta(seconds=30))
         self.assertEqual(self.task.identity.reference, [OTHER]*3)
 
+    def test_customer_replacing_employee_at_start_does_not_finish_empty_timer(self):
+        self.play(5, [NEAR], employee=True)
+        self.assertFalse(self.task.machine.armed)
+        self.play(8, [NEAR], OTHER)
+        self.assertFalse(self.task.machine.armed)
+        self.play(6, [])
+        self.assertTrue(self.task.machine.armed)
+
+    def test_missed_employee_matches_during_startup_keep_verified_track(self):
+        self.play(3, [NEAR], employee=True)
+        self.play(2.5, [NEAR])
+        self.assertTrue(self.task.machine.armed)
+        self.assertIsNone(self.task.machine.event_id)
+
     def test_employee_missed_matches_and_track_gaps_do_not_start_countdown(self):
         self.play(9, [NEAR], employee=True)
         self.assertTrue(self.task.machine.armed)

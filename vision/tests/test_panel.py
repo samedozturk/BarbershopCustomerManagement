@@ -212,6 +212,29 @@ class PanelTests(unittest.TestCase):
         self.assertEqual(row["votes"], [])
         self.assertEqual(self.task.identity.reference, [])
 
+    def test_employee_start_counts_from_first_hit_and_survives_head_turn(self):
+        self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        for n in range(6):
+            if n == 3:
+                self.models.encode.return_value = (None, "no_face")
+            row = self.observe(n, Observation.OCCUPIED)
+            self.assertEqual(row["total"] - row["elapsed"], 5 - n)
+            self.assertEqual(self.task.machine.armed, n == 5)
+        self.assertEqual(row["action"], "Müşteri bekleniyor")
+        self.assertFalse(self.task.machine.event_id)
+
+    def test_single_employee_hit_cannot_arm_or_shorten_real_empty_period(self):
+        self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
+        self.observe(0, Observation.OCCUPIED)
+        self.models.encode.return_value = (None, "no_face")
+        for n in range(1, 8):
+            self.observe(n, Observation.OCCUPIED)
+        for n in range(8, 13):
+            self.observe(n)
+            self.assertFalse(self.task.machine.armed)
+        self.observe(13)
+        self.assertTrue(self.task.machine.armed)
+
     def test_employee_at_start_with_missed_frames_allows_arming(self):
         self.client.request.return_value = dict(suggested_customer_id=None, employee_match=True)
         for n in range(65):

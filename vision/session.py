@@ -54,7 +54,7 @@ class ChairSession:
             self._clear_streak()
 
     def observe(self, state, now, observed_at, *, identity=None, center=None, track_changed=False,
-                defer_start=False):
+                defer_start=False, verified_empty_since=None):
         if self.last_valid is not None:
             gap = now - self.last_valid
             if gap > 10:
@@ -87,6 +87,8 @@ class ChairSession:
         self.last_valid = now
         if state is not self.streak:
             self.streak, self.since, self.first_at = state, now, observed_at
+        if not self.armed and state is Observation.EMPTY and verified_empty_since is not None:
+            self.since = min(self.since, verified_empty_since)
         elapsed = now - self.since
         if (self.event_id is None or self.vacated_at is not None) and state is Observation.OCCUPIED and center is not None:
             if elapsed == 0 or self.candidate_center is None:

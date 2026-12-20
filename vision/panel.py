@@ -144,6 +144,9 @@ class Panel:
         machine = task.machine
         at = frame.received_monotonic if frame else monotonic()
         action, total, elapsed = timers(machine, state, at)
+        if not machine.armed and error == "employee_checking" and task.staff_track.arming_since is not None:
+            # Stay above zero until the worker confirms the employee.
+            elapsed = min(ARM_SECONDS - 1, at - task.staff_track.arming_since)
         active = None
         if machine.started_at:
             end = machine.vacated_at or (frame.received_at if frame else datetime.now(machine.started_at.tzinfo))

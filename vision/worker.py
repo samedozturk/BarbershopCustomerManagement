@@ -376,7 +376,17 @@ class CameraTask:
         # Ignore short detection gaps, but never transfer votes across tracks.
         employee = (not job and self.employee_votes.count(True) >= 3
                     and any(list(self.employee_votes)[-2:]))
-        if employee:
+        # Only a lone, continuous track can earn startup time during verification.
+        # Never use provisional hits to finish a service or ignore a second person.
+        lone = (not self.machine.armed and not job and body is not None and len(boxes) == 1
+                and not staff.challengers and state is Observation.OCCUPIED)
+        if not lone or not (staff.confirmed or (self.employee_votes and self.employee_votes[-1])):
+            staff.arming_since = None
+        elif staff.arming_since is None and staff_sample:
+            staff.arming_since = frame.received_monotonic
+        if not self.machine.armed and staff.challengers:
+            employee = False
+        if employee or (staff.confirmed and staff.arming_since is not None):
             staff.confirmed = True
             self.employee_body = body
             self.employee_seen_at = now
@@ -438,6 +448,7 @@ class CameraTask:
         conflict = self.identity.votes and self.identity.votes[-1] == "different"
         event = self.machine.observe(state, observed_at, utc,
                                      identity=self.returning, center=center, track_changed=track_changed,
+                                     verified_empty_since=staff.arming_since if staff.confirmed else None,
                                      defer_start=bool(conflict and now - self.last_match <= 3))
         # Keep votes only for the uninterrupted occupied streak that opens this session.
         starting = self.machine.armed and state is Observation.OCCUPIED and not self.machine.event_id
