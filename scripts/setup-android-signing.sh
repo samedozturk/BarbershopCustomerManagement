@@ -18,8 +18,9 @@ done
 if ! gh auth status --hostname github.com >/dev/null 2>&1; then
     gh auth login --hostname github.com --web
 fi
-can_configure=$(gh api repos/samedozturk/BarbershopCustomerManagement --hostname github.com --jq '.private and .permissions.admin')
-[[ "$can_configure" == true ]] || fail 'Özel BarbershopCustomerManagement deposunda yönetici yetkisi gerekiyor.'
+can_configure=$(gh api repos/samedozturk/BarbershopCustomerManagement --hostname github.com \
+    --jq '.id == 1444274582 and .permissions.admin == true')
+[[ "$can_configure" == true ]] || fail 'BarbershopCustomerManagement depo kimliğini ve yönetici yetkisini doğrula.'
 
 get_fingerprint() {
     gh variable list --repo "$repo" --json name,value --jq '.[] | select(.name == "ANDROID_SIGNER_SHA256") | .value'

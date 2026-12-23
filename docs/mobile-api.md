@@ -109,7 +109,7 @@ Ziyaret listeleri geçerli üye için `can_edit` ve `can_rate_return` alanların
 | `POST /api/businesses/{businessID}/ai/customer-match` | Gelecekteki kamera entegrasyonu. Yüz verisi içeren istekleri mobil ekranın normal akışına bağlama. |
 | `POST /api/businesses/{businessID}/ai/service-sessions` | Kamera veya görüntü işleme bileşeni. İşletme sahibi yetkisiyle `camera_key`, `started_at` ve `ended_at` gönderir. Aktif koltuk ataması yoksa `409` alır. |
 
-Python tahmin komutları PostgreSQL'e sonuç yazar. Mobil uygulama yalnız Go API'sine bağlanır. Otomatik üretim için günlük yayın ve haftalık üretim/kapanış komutları sunucuda zamanlanır. İşletme kayıtlarının tamamlandığı saate göre kapanış ayarlanır. Yerel komutlar için [README'ye](../README.md) bak.
+Python tahmin komutları PostgreSQL'e sonuç yazar. Mobil uygulama yalnız Go API'sine bağlanır. Otomatik üretim için günlük yayın ve haftalık üretim/kapanış komutları sunucuda zamanlanır. İşletme kayıtlarının tamamlandığı saate göre kapanış ayarlanır. Yerel komutlar için [analiz kılavuzuna](analytics.md) bak.
 
 Uygulama içi haftalık uyarılar `GET /api/businesses/{businessID}/alerts` ile listelenir ve `POST /api/businesses/{businessID}/alerts/{weekStart}/seen` ile görüldü olarak işaretlenir. Expo cihaz kaydı ve push gönderimi için aşağıdaki Haftalık uyarı bildirimleri bölümüne bak.
 

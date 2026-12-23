@@ -16,6 +16,9 @@ permissions:
 
 jobs:
   apk:
+    if: >-
+      github.repository_id == '1444274582' &&
+      (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/android-test-v'))
     runs-on: ubuntu-latest
     timeout-minutes: 40
     defaults:
@@ -23,6 +26,8 @@ jobs:
         working-directory: mobile
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: '24'
@@ -77,6 +82,7 @@ jobs:
   sign:
     needs: apk
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/setup-java@v5
         with:
@@ -123,12 +129,14 @@ jobs:
         with:
           name: android-test-apk
           path: Berber-Yonetimi-Android-Test.apk
+          retention-days: 14
           if-no-files-found: error
 
   release:
     if: github.ref_type == 'tag'
     needs: sign
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     permissions:
       contents: write
     steps:

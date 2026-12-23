@@ -76,8 +76,8 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $repoInfo = Invoke-GitHub api repos/samedozturk/BarbershopCustomerManagement --hostname github.com | ConvertFrom-Json
-if (!$repoInfo.private -or !$repoInfo.permissions.admin) {
-    throw 'This setup requires admin access to the private BarbershopCustomerManagement repository.'
+if ($repoInfo.id -ne 1444274582 -or $repoInfo.permissions.admin -isnot [bool] -or !$repoInfo.permissions.admin) {
+    throw 'Check the BarbershopCustomerManagement repository ID and your admin permissions.'
 }
 
 function Get-PublishedFingerprint {
